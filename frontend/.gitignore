@@ -1,0 +1,22 @@
+node_modules/
+dist/
+coverage/
+.vite/
+*.tsbuildinfo
+
+# Local environment overrides (VITE_* values are public; never put secrets here)
+.env
+.env.local
+.env.*.local
+
+# Playwright artifacts and local stack state
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+e2e/.auth/
+
+# Editor / OS noise
+.DS_Store
+.idea/
+.vscode/

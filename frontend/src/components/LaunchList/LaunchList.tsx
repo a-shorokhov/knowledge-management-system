@@ -1,0 +1,113 @@
+import type { LaunchMap, LaunchResponse } from '../../redux/api/kmsApi.generated';
+import type { LaunchView } from '../../routes/routes';
+import { formatDateRange } from '../../utils/date';
+import { launchOriginLabel, launchStatusLabel, sortLaunchesDescending } from '../../utils/launch';
+import { Badge, Icon } from '../ui';
+import styles from './LaunchList.module.scss';
+
+export type CountState = number | null | undefined;
+
+interface LaunchListProps {
+  launches: LaunchMap;
+  view: LaunchView;
+  materialCounts?: ReadonlyMap<number, CountState>;
+  noteCounts?: ReadonlyMap<number, CountState>;
+  onOpenActions: (launch: LaunchResponse) => void;
+}
+
+function countLabel(prefix: string, count: CountState): string {
+  if (count === undefined) {
+    return `${prefix}: …`;
+  }
+
+  return count === null ? `${prefix}: —` : `${prefix}: ${count}`;
+}
+
+function statusTone(status: LaunchResponse['status']) {
+  return status === 'active' ? 'active' : status === 'completed' ? 'completed' : 'draft';
+}
+
+export function LaunchList({ launches, view, materialCounts, noteCounts, onOpenActions }: LaunchListProps) {
+  const ordered = sortLaunchesDescending(launches);
+
+  if (view === 'table') {
+    return (
+      <div className={styles.tableWrap} role="region" aria-label="Запуски: таблица" tabIndex={0}>
+        <table className={styles.table}>
+          <thead>
+            <tr>
+              <th scope="col">Название</th>
+              <th scope="col">Даты</th>
+              <th scope="col">Статус</th>
+              <th scope="col">Участники</th>
+              <th scope="col">
+                <span className="visually-hidden">Действия</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {ordered.map((launch) => (
+              <tr key={launch.id} data-testid={`launch-row-${launch.id}`}>
+                <td>
+                  <div className={styles.rowTitle}>{launch.title}</div>
+                  <div className={styles.rowSub}>{launchOriginLabel(launch, launches)}</div>
+                </td>
+                <td>{formatDateRange(launch.starts_on, launch.ends_on)}</td>
+                <td>
+                  <Badge tone={statusTone(launch.status)}>{launchStatusLabel(launch.status)}</Badge>
+                </td>
+                <td>{launch.participant_count ?? '—'}</td>
+                <td className={styles.actionsCell}>
+                  <button
+                    type="button"
+                    className={styles.actionsButton}
+                    aria-label={`Меню ${launch.title}`}
+                    data-testid={`launch-actions-${launch.id}`}
+                    onClick={() => onOpenActions(launch)}
+                  >
+                    <Icon name="more" className={styles.icon} />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  return (
+    <section className={styles.grid} aria-label="Запуски: карточки">
+      {ordered.map((launch) => (
+        <article key={launch.id} className={styles.card} data-testid={`launch-card-${launch.id}`}>
+          <div className={styles.cardBody}>
+            <div className={styles.cardHeader}>
+              <Badge tone={statusTone(launch.status)}>{launchStatusLabel(launch.status)}</Badge>
+              <button
+                type="button"
+                className={styles.actionsButton}
+                aria-label={`Меню ${launch.title}`}
+                data-testid={`launch-actions-${launch.id}`}
+                onClick={() => onOpenActions(launch)}
+              >
+                <Icon name="more" className={styles.icon} />
+              </button>
+            </div>
+            <div className={styles.metaStack}>
+              <h3 className={styles.cardTitle}>{launch.title}</h3>
+              <div className={styles.meta}>
+                {formatDateRange(launch.starts_on, launch.ends_on)} • Участники: {launch.participant_count ?? '—'}
+              </div>
+            </div>
+            {launch.changes_summary ? <p className={styles.description}>{launch.changes_summary}</p> : null}
+            <div className={styles.badgeRow}>
+              <Badge tone="meta">{countLabel('Материалы', materialCounts?.get(launch.id))}</Badge>
+              <Badge tone="meta">{countLabel('Заметки', noteCounts?.get(launch.id))}</Badge>
+            </div>
+          </div>
+          <div className={styles.cardFooter}>{launchOriginLabel(launch, launches)}</div>
+        </article>
+      ))}
+    </section>
+  );
+}

@@ -1,0 +1,32 @@
+@use '../../styles/tokens' as *;
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  width: 100%;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dateRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: $breakpoint-compact) {
+  .columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: $breakpoint-narrow) {
+  .dateRow {
+    grid-template-columns: 1fr;
+  }
+}

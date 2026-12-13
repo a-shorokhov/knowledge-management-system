@@ -1,0 +1,116 @@
+@use '../../styles/mixins' as *;
+
+.card {
+  @include panel-surface;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  padding: 20px;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 24px;
+}
+
+.empty {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-text-secondary);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-card-bg);
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.rowChecked {
+  border-color: transparent;
+  background: var(--color-surface-subtle);
+  color: var(--color-text-primary);
+}
+
+.checkbox {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.checkboxVisual {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-page-bg);
+}
+
+.checkIcon {
+  width: 16px;
+  height: 16px;
+  display: none;
+}
+
+.rowChecked .checkboxVisual {
+  background: var(--color-text-primary);
+  border-color: var(--color-text-primary);
+}
+
+.rowChecked .checkIcon {
+  display: block;
+  filter: invert(1);
+}
+
+.checkbox:focus-visible + .checkboxVisual {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: 2px;
+}
+
+.checkbox:disabled + .checkboxVisual {
+  opacity: 0.6;
+}
+
+.label {
+  flex: 1;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.feedbackNote {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-text-muted);
+}
