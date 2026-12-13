@@ -109,9 +109,9 @@ generated hooks, real store/middleware and MSW at the HTTP boundary.
 | Material rows sorted by `position` then `id`; filename enrichment; feedback disabled and uncounted | `src/test/copy/copyMaterials.test.tsx`, `src/test/cross-cutting/screenLabels.test.tsx` | D4, D6 | PP (page), G (component labels) |
 | Eligibility refresh keeps still-eligible choices, drops ineligible, never counts unseen additions | `src/test/copy/copySelection.test.tsx` | D4 | PP |
 | Single-flight submission with persisted snapshot before one `copy_launch` POST; no POST from 07 | `src/test/copy/copySubmit.test.tsx`, `src/test/copy/copyFields.test.tsx` | D4 | PP |
-| `create_uncertain` with zero/one/multiple candidates, explicit confirmation only, no auto-retry | `src/test/copy/copyUncertain.test.tsx` | D4 | PP |
+| `create_uncertain` with zero/one/multiple post-dispatch candidates, preflight look-alikes kept inconclusive, explicit confirmation only, no auto-retry | `src/test/copy/copyUncertain.test.tsx` | D4 | PP |
 | Known `new_id` reconciliation: fresh destination read, only confirmed eligible unselected copies deleted | `src/test/copy/copyReconciliation.test.tsx`, `src/test/copy/copyCleanup.test.tsx` | D4 | PP |
-| `404 MATERIAL_NOT_FOUND`, `503 DELETED_MATERIAL_CLEANUP_FAILED`, `503 FILE_CLEANUP_FAILED`, `409 FILE_IN_USE` handling | `src/test/copy/copyCleanup.test.tsx`, `e2e/specs/faults.spec.ts` | D4, D5 | PP |
+| `404 MATERIAL_NOT_FOUND`, `503 DELETED_MATERIAL_CLEANUP_FAILED` (`file_id` only, never a selected/source file), safe rejection of parent-only `503 FILE_CLEANUP_FAILED` on material delete, `409 FILE_IN_USE` handling | `src/test/copy/copyCleanup.test.tsx`, `e2e/specs/faults.spec.ts` | D4, D5 | PP |
 | Verified success shown once with one toast, list refresh, no replay on refresh/navigation | `src/test/copy/copySuccess.test.tsx`, `src/test/cross-cutting/announcements.test.tsx` | D4, D6 | PP |
 
 ### Environments and Playwright harness (SPEC.md "Environments and Playwright harness")
@@ -174,7 +174,7 @@ ownership is exclusive: a zone writes its own fixture module; only D1 may extend
 | D4 | `src/test/copy/copySourceGuard.test.tsx` | 7 | 2 | D4 |
 | D4 | `src/test/copy/copySubmit.test.tsx` | 8 | 8 | D4 |
 | D4 | `src/test/copy/copySuccess.test.tsx` | 3 | 3 | D4 |
-| D4 | `src/test/copy/copyUncertain.test.tsx` | 8 | 8 | D4 |
+| D4 | `src/test/copy/copyUncertain.test.tsx` | 9 | 9 | D4 |
 | D4 | `src/test/copy/copyYear.test.tsx` | 5 | 5 | D4 |
 | D6 | `src/test/cross-cutting/a11yFixtures.tsx` | fixture module, 0 tests | — | D6 |
 | D6 | `src/test/cross-cutting/announcements.test.tsx` | 4 | 3 | D6 |
@@ -204,7 +204,7 @@ Run from `frontend/`.
 
 | Command | Purpose | Expected result before implementation |
 |---|---|---|
-| `npm run test -- --run` | full unit suite | 50 files, 296 tests collected and executed; 175 expected placeholder failures, 121 passing; no import/config/discovery error |
+| `npm run test -- --run` | full unit suite | 50 files, 297 tests collected and executed; 176 expected placeholder failures, 121 passing; no import/config/discovery error |
 | `npm run test -- --run src/test/cross-cutting` | D6 focused suite | 9 files, 53 tests; 20 expected placeholder failures, 33 passing |
 | `npm run typecheck` | strict TS (`tsc -p tsconfig.json` + node config) | passes |
 | `npm run test:coverage` | v8 coverage over `src/**` | runs the suite; Vitest prints the v8 report only for a green run, so pre-implementation it produces no numbers. The pipeline is verified with a green subset: `npx vitest run --coverage src/test/cross-cutting/testSuiteHygiene.test.ts` prints a coverage summary |
@@ -220,7 +220,7 @@ Run from `frontend/`.
 | `src/test/handlers.ts` | C, extensible by D1 only | shared default handlers; other zones add handlers with `server.use` inside their own files |
 | `src/test/modules/moduleFixtures.tsx` | D2 | module maps, request log, module page render helpers |
 | `src/test/launches/launchFixtures.tsx` | D3 | module/launch/material/note fixtures, launch-screen server, location probe helpers |
-| `src/test/copy/copyFixtures.tsx` | D4 | stateful copy server (source reads, POST, destination reads, cleanup deletes), draft/journal fixtures |
+| `src/test/copy/copyFixtures.tsx` | D4 | stateful copy server (source reads, POST, destination reads, cleanup deletes), preflight/post-dispatch candidate helpers, draft/journal fixtures |
 | `src/test/cross-cutting/a11yFixtures.tsx` | D6 | module area read handlers, viewport/`matchMedia` stubs, keyboard-reachability helper, focus helper |
 | `src/test/cross-cutting/repositorySources.ts` | D6 | raw Vite glob of `src/**` and `e2e/**` for the hygiene and matrix meta tests |
 | `e2e/seed/api.ts`, `e2e/seed/workspace.ts`, `e2e/seed/assertions.ts`, `e2e/seed/cli.ts`, `e2e/seed/types.ts` | D5 | REST seeding, isolated accounts, API assertions |
@@ -246,14 +246,14 @@ Other zones (themes; counts in "Frozen baseline"):
 - D1 (19 of 96): registration dialog and login submission, login error copy, verified-session restore, protected-`401` return route, stale-session generation, bearer on protected calls.
 - D2 (25 of 25): module cards/search/empty-vs-no-match, count fan-out, create/edit/delete dialogs and post-commit cleanup.
 - D3 (51 of 52): both launch views, sorting/origin/date/zero display, counts, create/edit/delete, merged date validation, menus and cleanup warnings.
-- D4 (60 of 68): draft persistence, year fallback, selection policy, single POST, uncertain outcomes, known-ID reconciliation/cleanup, one-time success.
+- D4 (61 of 69): draft persistence, year fallback, selection policy, single POST, uncertain outcomes, known-ID reconciliation/cleanup, one-time success.
 - D5: not executed in Phase D; `npx playwright test --list` succeeds, the flows need the disposable Docker stack.
 
 ## Frozen baseline
 
 Measured with `npm run test -- --run` (Vitest 5.1.2, jsdom, MSW at the HTTP boundary):
 
-- 50 test files, 296 tests, 175 expected failures, 121 passing, 0 skipped, 0 todo.
+- 50 test files, 297 tests, 176 expected failures, 121 passing, 0 skipped, 0 todo.
 - Per file (tests / expected failures): see the "Zone and file coverage" table above.
 - `npx playwright test --list`: 12 tests in 7 files.
 - `npm run typecheck`: clean.

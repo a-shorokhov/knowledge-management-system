@@ -73,12 +73,21 @@ describe('copy launch — cleanup recovery', () => {
     await waitFor(() => expect(controller.fileDeletes()).toEqual([5002]));
     expect(controller.materialDeletes()).toEqual([2102]);
     expect(controller.copyPosts()).toBe(1);
+    // Only the deleted material's own file may be cleaned: 5001/5003/5004 belong
+    // to selected or source materials and must survive.
+    expect(controller.log.paths('DELETE')).toEqual(['/materials/2102', '/stored-files/5002']);
+    expect(controller.state.sourceMaterials.map((material) => material.id)).toEqual([
+      1004, 1001, 1003, 1002,
+    ]);
+    await screen.findByText(/успешно создан/i);
   });
 
-  it('keeps retryable file ids from FILE_CLEANUP_FAILED without repeating material deletes', async () => {
+  it('ignores a parent-only FILE_CLEANUP_FAILED on a material delete and never deletes a selected file', async () => {
     const user = userEvent.setup();
     const controller = serveCopyWizard();
 
+    // `FILE_CLEANUP_FAILED` (`file_ids`) belongs to module/launch/section deletion;
+    // material deletion may only report `DELETED_MATERIAL_CLEANUP_FAILED` (`file_id`).
     overrideMaterialDelete(controller, () =>
       businessError(503, 'FILE_CLEANUP_FAILED', 'Материал удалён, но очистка файлов не завершена', {
         context: { file_ids: [5002, 5003] },
@@ -92,16 +101,19 @@ describe('copy launch — cleanup recovery', () => {
 
     const recovery = await findRecoveryRegion();
 
-    expect(recovery).toHaveTextContent('5002');
-    expect(recovery).toHaveTextContent('5003');
+    expect(recovery).toHaveTextContent(/очистк/i);
     expect(controller.materialDeletes()).toEqual([2102]);
+    expect(controller.fileDeletes()).toHaveLength(0);
+    expectNoCopySuccess();
 
     await retryFileCleanup(user);
 
-    await waitFor(() => expect(controller.fileDeletes().sort()).toEqual([5002, 5003]));
-    expect(controller.materialDeletes()).toEqual([2102]);
+    // 5003 belongs to the selected material 1003, so no id from this response is
+    // safe to clean up and the warning must stay.
+    expect(controller.fileDeletes()).toHaveLength(0);
+    expect(controller.log.paths('DELETE')).toEqual(['/materials/2102']);
     expect(controller.copyPosts()).toBe(1);
-    await screen.findByText(/успешно создан/i);
+    expectNoCopySuccess();
   });
 
   it('protects a FILE_IN_USE file, reports it and stops retrying it', async () => {

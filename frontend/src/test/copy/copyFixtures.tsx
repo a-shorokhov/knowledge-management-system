@@ -361,8 +361,13 @@ export function serveCopyWizard(options: CopyWizardOptions = {}): CopyWizardCont
       }
 
       const launchesInModule = state.launches.filter((launch) => launch.module_id === moduleId);
+      // One row per launch id: a row the attempt created must not duplicate a
+      // look-alike that already existed before the attempt.
       const visible = state.created
-        ? [...launchesInModule, { ...state.createdLaunch, module_id: moduleId }]
+        ? [
+            ...launchesInModule.filter((launch) => launch.id !== state.createdLaunch.id),
+            { ...state.createdLaunch, module_id: moduleId },
+          ]
         : launchesInModule;
 
       return HttpResponse.json(toLaunchMap(visible));
@@ -446,6 +451,67 @@ export function serveCopyWizard(options: CopyWizardOptions = {}): CopyWizardCont
 
 function idFromPath(path: string): number {
   return Number(path.split('/').pop());
+}
+
+/**
+ * Creation time for a launch the current attempt produced: strictly after the
+ * attempt started, so it can be evaluated as a post-dispatch candidate.
+ */
+export function attemptCreationTimestamp(): string {
+  return new Date(Date.now() + 1000).toISOString();
+}
+
+/**
+ * Seeds a look-alike launch that already existed before the attempt.
+ * Preflight rows are inconclusive evidence: they may never be adopted, confirmed
+ * or pruned, so this helper refuses to run once the copy POST is dispatched.
+ */
+export function addPreexistingLaunch(
+  controller: CopyWizardController,
+  launchId: number,
+  overrides: Partial<LaunchResponse> = {},
+): LaunchResponse {
+  if (controller.copyPosts() > 0) {
+    throw new Error('pre-existing launches must be seeded before the copy POST is dispatched');
+  }
+
+  const launch = makeLaunch(controller.state.modules[0]?.id ?? MODULE_ID, launchId, {
+    title: DRAFT_TITLE,
+    copied_from_launch_id: controller.state.sourceLaunchId,
+    ...overrides,
+  });
+
+  controller.state.launches.push(launch);
+
+  return launch;
+}
+
+/**
+ * Adds the launch the attempt actually created. Only valid once the copy POST has
+ * been dispatched, which keeps the row out of the preflight launch list; the
+ * timestamp is tied to that attempt start.
+ */
+export function addCreatedCandidate(
+  controller: CopyWizardController,
+  launchId: number,
+  overrides: Partial<LaunchResponse> = {},
+): LaunchResponse {
+  if (controller.copyPosts() === 0) {
+    throw new Error('created candidates may only appear after the copy POST is dispatched');
+  }
+
+  const createdAt = attemptCreationTimestamp();
+  const launch = makeLaunch(controller.state.modules[0]?.id ?? MODULE_ID, launchId, {
+    title: DRAFT_TITLE,
+    copied_from_launch_id: controller.state.sourceLaunchId,
+    created_at: createdAt,
+    updated_at: createdAt,
+    ...overrides,
+  });
+
+  controller.state.launches.push(launch);
+
+  return launch;
 }
 
 /** Renders the real route tree under a per-test store and memory router. */
