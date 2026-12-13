@@ -34,6 +34,13 @@ app.add_middleware(
     allow_headers=["Content-Type", "Authorization"],
     allow_credentials=False,
 )
+# Observation-only validation of the canonical docs/openapi.yaml; disabled mode
+# must not import openapi-core or read the YAML. Legacy test fixtures replace
+# core.config.settings with a partial stub, where the flag simply means "off".
+if getattr(settings, "OPENAPI_CONTRACT_VALIDATION", False):
+    from core.openapi_contract_validation import install_contract_validation
+
+    install_contract_validation(app)
 register_exception_handlers(app)
 
 

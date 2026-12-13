@@ -19,6 +19,7 @@ class Settings(BaseSettings):
 
     CORS_ORIGINS: list[str] = Field(default_factory=list)
     FILE_CLEANUP_DIR: Path = Field(default_factory=lambda: Path.home() / '.local/state/kms/file-cleanup')
+    OPENAPI_CONTRACT_VALIDATION: bool = False
 
     AI_ENABLED: bool = False
     YANDEX_AI_FOLDER_ID: str = ""

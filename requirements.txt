@@ -40,3 +40,22 @@ pypdf==6.21.4
 openpyxl==3.1.5
 python-docx==1.2.0
 python-pptx==1.0.2
+
+# Opt-in observation-only contract validation (OPENAPI_CONTRACT_VALIDATION).
+# Core only: openapi-core[starlette]/[fastapi] require older FastAPI/Starlette.
+attrs==26.1.0
+isodate==0.7.2
+jsonschema==4.26.0
+jsonschema-path==0.4.6
+jsonschema-specifications==2025.9.1
+lazy-object-proxy==1.13.1
+more-itertools==11.2.1
+openapi-core==0.23.1
+openapi-schema-validator==0.8.1
+openapi-spec-validator==0.8.5
+pathable==0.5.0
+PyYAML==6.0.4
+referencing==0.37.0
+rfc3339-validator==0.1.4
+rpds-py==2026.9.1
+Werkzeug==3.1.9
