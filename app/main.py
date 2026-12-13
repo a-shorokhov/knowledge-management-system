@@ -24,6 +24,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+# FastAPI is 3.1-native; the canonical strict 3.0.3 contract lives in docs/openapi.yaml.
+# This declaration only relabels the live projection at the operator's request.
+app.openapi_version = "3.0.3"
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
