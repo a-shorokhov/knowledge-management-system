@@ -251,9 +251,14 @@ function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
           Основные сведения
         </Link>
         {DISABLED_TABS.map((label) => (
-          <span key={label} className={classNames(styles.tab, styles.tabDisabled)} aria-disabled="true">
+          <button
+            key={label}
+            type="button"
+            className={classNames(styles.tab, styles.tabDisabled)}
+            aria-disabled="true"
+          >
             {label}
-          </span>
+          </button>
         ))}
         <Link
           to={paths.copyMaterials(moduleId, sourceLaunchId)}

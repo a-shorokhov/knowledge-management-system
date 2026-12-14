@@ -98,6 +98,11 @@ built from the root Dockerfile (Alembic migrations run in `app/start.py`). `AI_E
 no worker, API bound to `127.0.0.1:18000`, `CORS_ORIGINS` = exactly
 `["http://127.0.0.1:15173"]`, S3 pointed at `http://minio:9000`.
 
+MinIO's entrypoint stops the server once after its own setup phase, so its healthcheck can
+go green just before that stop. `bucket-init` therefore retries the idempotent alias and
+bucket creation in a bounded loop instead of failing on the first refused connection;
+exhausting the loop still exits non-zero so the API never starts without its bucket.
+
 All values come from `e2e/e2e.env` (test-only credentials, disposable project). Playwright
 starts Vite on `http://127.0.0.1:15173` with `VITE_API_URL=http://127.0.0.1:18000`
 (override both sides with `E2E_API_URL` only if you also change the Compose env).
@@ -135,11 +140,34 @@ Notes:
 - Readiness requires a successful authenticated read; `/docs` returning 200 is not enough.
 - Compose logs on failure: `$COMPOSE logs --no-color api minio bucket-init`.
 - Playwright traces/reports, test output and storage state stay out of git.
-- `npx playwright test --list` works without a browser download. Executing the browser
-  spec needs a runnable Chromium: plain Linux/CI uses the `playwright install` download,
-  while NixOS hosts must run Playwright in an FHS/nix-ld shell or the CI Playwright image.
+- `npx playwright test --list` works without a browser download; it only lists the 12
+  tests and is not an E2E run. See "Browser execution on NixOS" below for a runnable
+  Chromium.
 - The seed helper authenticates as `e2e-teacher` with the credentials in
   `e2e/seed/api.ts`; they are independent of the Compose service credentials.
+
+### Browser execution on NixOS
+
+Executing the browser specs needs a Chromium that can start on the host. Plain Linux/CI
+installs Playwright's bundled browser with `npx playwright install --with-deps chromium`.
+On NixOS that download cannot load its FHS loader and shared libraries, so Playwright must
+run inside a `buildFHSEnv` wrapper that provides `libgbm`, GTK, NSS, ALSA and the X
+libraries.
+
+The working wrapper on this host is
+`/nix/store/ck5c1xpcph6ljxzhl1ngwppbhmm6x938-kms-playwright-fhs/bin/kms-playwright-fhs`;
+the older `/nix/store/9cdd613988w9qg39y1brnva2xn2b9ljx-kms-playwright-fhs` build cannot
+load `libgbm.so.1` and must not be used. With the Compose stack up and seeded, execute the
+specs from the repository root as:
+
+```bash
+/nix/store/ck5c1xpcph6ljxzhl1ngwppbhmm6x938-kms-playwright-fhs/bin/kms-playwright-fhs \
+  -c 'cd frontend && npm run e2e'
+```
+
+The store hash is host-specific: rebuild the wrapper with the same package list on another
+NixOS machine, or use the CI Playwright image. Report only commands that actually started
+Chromium as executed E2E runs; `--list` output proves discovery alone.
 
 ## Not implemented in the scaffold
 

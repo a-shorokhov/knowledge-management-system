@@ -42,11 +42,27 @@ services:
       MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?Set S3_SECRET_KEY in the E2E env file}
       S3_BUCKET: ${S3_BUCKET:?Set S3_BUCKET in the E2E env file}
     entrypoint: ["/bin/sh", "-c"]
+    # MinIO's container entrypoint stops the server after its own setup phase, so the
+    # service_healthy gate can still race with that stop. Retry the idempotent alias
+    # and bucket creation a bounded number of times instead of failing on one refusal.
     command:
       - |
         set -eu
-        mc --config-dir /tmp/mc alias set e2e "http://minio:9000" "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
-        mc --config-dir /tmp/mc mb --ignore-existing "e2e/$$S3_BUCKET"
+        attempt=0
+        max_attempts=30
+        while [ "$$attempt" -lt "$$max_attempts" ]; do
+          attempt=$$((attempt + 1))
+          if mc --config-dir /tmp/mc alias set e2e "http://minio:9000" "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" \
+            && mc --config-dir /tmp/mc mb --ignore-existing "e2e/$$S3_BUCKET"; then
+            exit 0
+          fi
+          if [ "$$attempt" -lt "$$max_attempts" ]; then
+            echo "bucket-init: MinIO not ready (attempt $$attempt/$$max_attempts); retrying" >&2
+            sleep 1
+          fi
+        done
+        echo "bucket-init: MinIO bucket setup failed after $$max_attempts attempts" >&2
+        exit 1
     restart: "no"
 
 volumes:

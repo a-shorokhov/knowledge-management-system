@@ -111,11 +111,18 @@ export function AuthForm({
           <button
             type="button"
             className={styles.passwordToggle}
-            aria-label={passwordVisible ? 'Скрыть пароль' : 'Показать пароль'}
             aria-pressed={passwordVisible}
             onClick={() => setPasswordVisible((visible) => !visible)}
           >
             <Icon name="eye" className={styles.passwordIcon} />
+            {/*
+             * The name comes from the hidden text, not `aria-label`: a labelled
+             * "Пароль" would make the toggle the second control matched by the
+             * password field's own label.
+             */}
+            <span className="visually-hidden">
+              {passwordVisible ? 'Скрыть пароль' : 'Показать пароль'}
+            </span>
           </button>
         }
       />
