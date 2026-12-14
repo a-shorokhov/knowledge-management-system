@@ -1,6 +1,8 @@
 """Observation-only validation of JSON traffic against the canonical contract.
 
-The canonical input is ``docs/openapi.yaml`` (strict OpenAPI 3.0.3), never the
+The canonical input is ``docs/openapi.yaml`` (strict OpenAPI 3.1.0: its
+validator, unmarshaller and participant roles are the V31 variants selected by
+``openapi-core`` from the document version), never the
 live FastAPI projection.  Validation is opt-in through the
 ``OPENAPI_CONTRACT_VALIDATION`` setting and disabled by default; when disabled
 neither this module nor the YAML is imported or read.
@@ -16,6 +18,7 @@ downstream exceptions.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urljoin
@@ -53,6 +56,12 @@ JSON_MEDIA_TYPE = 'application/json'
 #: Methods whose operations never carry a body here: their documented
 #: path/query/header parameters are observed without touching receive.
 BODYLESS_METHODS = frozenset({'get', 'delete'})
+
+#: Path Item keys that are HTTP operations rather than path-level metadata
+#: (``parameters``, ``summary``, ``description``, ``servers``, extensions).
+HTTP_METHODS = frozenset({
+    'get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace',
+})
 
 
 class ContractUnavailableError(RuntimeError):
@@ -92,6 +101,17 @@ def _canonical_server_url(contract: OpenAPI) -> str:
     return url.rstrip('/')
 
 
+def _count_operations(spec: Mapping[str, Any]) -> int:
+    """Count documented HTTP operations, not path items or their metadata."""
+    return sum(
+        1
+        for path_item in (spec.get('paths') or {}).values()
+        if isinstance(path_item, Mapping)
+        for key in path_item
+        if str(key).lower() in HTTP_METHODS
+    )
+
+
 def load_contract(path: Path = CONTRACT_PATH) -> tuple[OpenAPI, str]:
     """Parse and validate the canonical spec once; fail loudly if unusable."""
     try:
@@ -111,11 +131,12 @@ def load_contract(path: Path = CONTRACT_PATH) -> tuple[OpenAPI, str]:
         raise ContractUnavailableError(
             f'canonical OpenAPI contract {path.name} has no absolute server URL',
         )
+    spec = contract.spec.read_value()
     logger.info(
         'openapi-contract-validation enabled: spec=%s version=%s operations=%s',
         path.name,
         contract.version,
-        len(contract.spec.read_value().get('paths') or {}),
+        _count_operations(spec),
     )
     return contract, server_url
 

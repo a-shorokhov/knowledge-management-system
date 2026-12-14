@@ -1,7 +1,7 @@
-openapi: 3.0.3
+openapi: 3.1.0
 info:
   title: KMS API
-  version: 1.0.0
+  version: 2.0.0
   description: 'Контракт API системы управления знаниями преподавателя. Источник истины для полей, ограничений, кодов ошибок и поведения эндпоинтов. Реализация: FastAPI + PostgreSQL + S3 + Yandex AI Studio.'
 servers:
   - url: http://127.0.0.1:8000
@@ -119,8 +119,7 @@ paths:
                   format: password
                   description: Обязателен.
                 grant_type:
-                  type: string
-                  nullable: true
+                  type: [string, 'null']
                   pattern: ^password$
                   description: Необязателен; если передан, должен быть ровно password.
                 scope:
@@ -128,13 +127,11 @@ paths:
                   default: ""
                   description: Необязателен; по умолчанию пустая строка.
                 client_id:
-                  type: string
-                  nullable: true
+                  type: [string, 'null']
                   description: Необязателен; по умолчанию null.
                 client_secret:
-                  type: string
+                  type: [string, 'null']
                   format: password
-                  nullable: true
                   description: Необязателен; по умолчанию null.
   /auth/me:
     get:
@@ -2589,7 +2586,7 @@ paths:
             schema:
               oneOf:
                 - $ref: '#/components/schemas/RetrospectiveGenerateRequest'
-                - $ref: '#/components/schemas/NullValue'
+                - type: 'null'
     get:
       tags:
         - ai-retrospectives
@@ -2680,14 +2677,14 @@ components:
           type: string
           description: Сообщение для пользователя; может содержать префикс о частично выполненном удалении.
         ErrorField:
-          type: string
+          type: [string, 'null']
           description: Поле запроса, к которому относится ошибка.
-          nullable: true
         ErrorContext:
-          type: object
-          additionalProperties: true
           description: Дополнительный контекст, например file_ids или file_id.
-          nullable: true
+          oneOf:
+            - type: object
+              additionalProperties: true
+            - type: 'null'
     ErrorEnvelope:
       type: object
       description: Единый конверт бизнес-ошибок AppException и AIError.
@@ -2697,12 +2694,6 @@ components:
       properties:
         error:
           $ref: '#/components/schemas/ErrorDetail'
-    NullValue:
-      type: object
-      nullable: true
-      enum:
-        - null
-      description: Явный JSON null; используется только там, где поле или тело допускает null.
     TransportErrorDetail:
       type: object
       description: Framework HTTPException до бизнес-валидации, например ошибка парсинга multipart. detail — строка.
@@ -2787,15 +2778,13 @@ components:
       description: 'Неизвестные поля игнорируются. null для email/password игнорируется: очистить поле нельзя; пустые строки не проходят валидацию.'
       properties:
         email:
-          type: string
+          type: [string, 'null']
           format: email
           maxLength: 320
-          nullable: true
         password:
-          type: string
+          type: [string, 'null']
           minLength: 8
           description: Те же правила, что при регистрации.
-          nullable: true
     UserResponse:
       type: object
       required:
@@ -2897,25 +2886,20 @@ components:
             - completed
           default: draft
         starts_on:
-          type: string
+          type: [string, 'null']
           format: date
-          nullable: true
         ends_on:
-          type: string
+          type: [string, 'null']
           format: date
-          nullable: true
         participant_count:
-          type: integer
+          type: [integer, 'null']
           minimum: 0
           maximum: 2147483647
           description: Строго целое число; boolean, строка и дробное значение не принимаются.
-          nullable: true
         changes_summary:
-          type: string
-          nullable: true
+          type: [string, 'null']
         changes_reason:
-          type: string
-          nullable: true
+          type: [string, 'null']
     LaunchUpdateRequest:
       type: object
       description: 'PATCH: переданные поля заменяются, отсутствующие не меняются. null запрещён для title, description, year, semester, status; null допустим для дат, participant_count, changes_summary и changes_reason и очищает их.'
@@ -2942,25 +2926,20 @@ components:
             - active
             - completed
         starts_on:
-          type: string
+          type: [string, 'null']
           format: date
-          nullable: true
         ends_on:
-          type: string
+          type: [string, 'null']
           format: date
-          nullable: true
         participant_count:
-          type: integer
+          type: [integer, 'null']
           minimum: 0
           maximum: 2147483647
           description: Строго целое число; boolean, строка и дробное значение не принимаются.
-          nullable: true
         changes_summary:
-          type: string
-          nullable: true
+          type: [string, 'null']
         changes_reason:
-          type: string
-          nullable: true
+          type: [string, 'null']
     LaunchResponse:
       type: object
       required:
@@ -3006,27 +2985,21 @@ components:
             - active
             - completed
         copied_from_launch_id:
-          type: integer
-          nullable: true
+          type: [integer, 'null']
         starts_on:
-          type: string
+          type: [string, 'null']
           format: date
-          nullable: true
         ends_on:
-          type: string
+          type: [string, 'null']
           format: date
-          nullable: true
         participant_count:
-          type: integer
+          type: [integer, 'null']
           minimum: 0
           maximum: 2147483647
-          nullable: true
         changes_summary:
-          type: string
-          nullable: true
+          type: [string, 'null']
         changes_reason:
-          type: string
-          nullable: true
+          type: [string, 'null']
         created_at:
           type: string
           format: date-time
@@ -3045,11 +3018,11 @@ components:
         source_launch:
           oneOf:
             - $ref: '#/components/schemas/LaunchResponse'
-            - $ref: '#/components/schemas/NullValue'
+            - type: 'null'
         design:
           oneOf:
             - $ref: '#/components/schemas/LaunchDesignResponse'
-            - $ref: '#/components/schemas/NullValue'
+            - type: 'null'
         notes:
           type: object
           additionalProperties:
@@ -3057,7 +3030,7 @@ components:
         reflection:
           oneOf:
             - $ref: '#/components/schemas/LaunchReflectionResponse'
-            - $ref: '#/components/schemas/NullValue'
+            - type: 'null'
     SectionCreateRequest:
       type: object
       required:
@@ -3069,8 +3042,7 @@ components:
           minLength: 1
           maxLength: 255
         description:
-          type: string
-          nullable: true
+          type: [string, 'null']
         position:
           type: integer
           minimum: 0
@@ -3085,8 +3057,7 @@ components:
           minLength: 1
           maxLength: 255
         description:
-          type: string
-          nullable: true
+          type: [string, 'null']
         position:
           type: integer
           minimum: 0
@@ -3109,8 +3080,7 @@ components:
           minLength: 1
           maxLength: 255
         description:
-          type: string
-          nullable: true
+          type: [string, 'null']
         position:
           type: integer
           minimum: 0
@@ -3125,16 +3095,14 @@ components:
           minLength: 1
           maxLength: 255
         description:
-          type: string
-          nullable: true
+          type: [string, 'null']
         file:
           type: string
           format: binary
           description: Файл; обязателен.
         section_id:
-          type: integer
+          type: [integer, 'null']
           minimum: 1
-          nullable: true
         kind:
           type: string
           enum:
@@ -3167,12 +3135,10 @@ components:
           minLength: 1
           maxLength: 255
         description:
-          type: string
-          nullable: true
+          type: [string, 'null']
         section_id:
-          type: integer
+          type: [integer, 'null']
           minimum: 1
-          nullable: true
         kind:
           type: string
           enum:
@@ -3195,9 +3161,8 @@ components:
           type: integer
           minimum: 1
         section_id:
-          type: integer
+          type: [integer, 'null']
           minimum: 1
-          nullable: true
         position:
           type: integer
           minimum: 0
@@ -3223,8 +3188,7 @@ components:
         launch_id:
           type: integer
         section_id:
-          type: integer
-          nullable: true
+          type: [integer, 'null']
         stored_file_id:
           type: integer
         title:
@@ -3232,8 +3196,7 @@ components:
           minLength: 1
           maxLength: 255
         description:
-          type: string
-          nullable: true
+          type: [string, 'null']
         kind:
           type: string
           enum:
@@ -3247,8 +3210,7 @@ components:
           type: integer
           minimum: 0
         copied_from_material_id:
-          type: integer
-          nullable: true
+          type: [integer, 'null']
         created_at:
           type: string
           format: date-time
@@ -3270,14 +3232,11 @@ components:
           type: string
           minLength: 1
         problem_or_practice:
-          type: string
-          nullable: true
+          type: [string, 'null']
         cause:
-          type: string
-          nullable: true
+          type: [string, 'null']
         proposed_solution:
-          type: string
-          nullable: true
+          type: [string, 'null']
         priority:
           type: string
           enum:
@@ -3293,13 +3252,11 @@ components:
             - done
           default: open
         material_id:
-          type: integer
+          type: [integer, 'null']
           minimum: 1
-          nullable: true
         section_id:
-          type: integer
+          type: [integer, 'null']
           minimum: 1
-          nullable: true
     NoteUpdateRequest:
       type: object
       description: 'PATCH: переданные поля заменяются, отсутствующие не меняются. null запрещён для title, content, priority, status; null допустим для текстовых полей, material_id и section_id.'
@@ -3313,14 +3270,11 @@ components:
           type: string
           minLength: 1
         problem_or_practice:
-          type: string
-          nullable: true
+          type: [string, 'null']
         cause:
-          type: string
-          nullable: true
+          type: [string, 'null']
         proposed_solution:
-          type: string
-          nullable: true
+          type: [string, 'null']
         priority:
           type: string
           enum:
@@ -3334,13 +3288,11 @@ components:
             - in_progress
             - done
         material_id:
-          type: integer
+          type: [integer, 'null']
           minimum: 1
-          nullable: true
         section_id:
-          type: integer
+          type: [integer, 'null']
           minimum: 1
-          nullable: true
     NoteResponse:
       type: object
       required:
@@ -3365,11 +3317,9 @@ components:
         launch_id:
           type: integer
         material_id:
-          type: integer
-          nullable: true
+          type: [integer, 'null']
         section_id:
-          type: integer
-          nullable: true
+          type: [integer, 'null']
         author_id:
           type: integer
         title:
@@ -3380,14 +3330,11 @@ components:
           type: string
           minLength: 1
         problem_or_practice:
-          type: string
-          nullable: true
+          type: [string, 'null']
         cause:
-          type: string
-          nullable: true
+          type: [string, 'null']
         proposed_solution:
-          type: string
-          nullable: true
+          type: [string, 'null']
         priority:
           type: string
           enum:
@@ -3445,14 +3392,12 @@ components:
             - ready
             - failed
         indexing_error_code:
-          type: string
+          type: [string, 'null']
           maxLength: 100
-          nullable: true
           description: 'Код ошибки индексации: INDEX_* или AI_*; полный набор — в docs/api-contract.md, раздел 6.3.'
         indexed_at:
-          type: string
+          type: [string, 'null']
           format: date-time
-          nullable: true
         created_at:
           type: string
           format: date-time
@@ -3469,7 +3414,7 @@ components:
         expires_in:
           type: integer
           description: Время жизни ссылки в секундах; всегда 3600.
-          example: 3600
+          examples: [3600]
     LaunchDesignTemplateResponse:
       type: object
       required:
@@ -3565,8 +3510,7 @@ components:
         context:
           type: string
         partner:
-          type: string
-          nullable: true
+          type: [string, 'null']
         expected_output:
           type: string
         work_format:
@@ -3624,30 +3568,24 @@ components:
         data:
           $ref: '#/components/schemas/LaunchDesignData'
         created_at:
-          type: string
+          type: [string, 'null']
           format: date-time
-          nullable: true
         updated_at:
-          type: string
+          type: [string, 'null']
           format: date-time
-          nullable: true
     LaunchReflectionReplaceRequest:
       type: object
       description: 'PUT полностью заменяет рефлексию: отсутствующие поля сохраняются как null. Пустой объект очищает все поля.'
       additionalProperties: false
       properties:
         what_went_well:
-          type: string
-          nullable: true
+          type: [string, 'null']
         recurring_problems:
-          type: string
-          nullable: true
+          type: [string, 'null']
         materials_to_update:
-          type: string
-          nullable: true
+          type: [string, 'null']
         decisions_to_keep:
-          type: string
-          nullable: true
+          type: [string, 'null']
     LaunchReflectionResponse:
       type: object
       required:
@@ -3663,25 +3601,19 @@ components:
         launch_id:
           type: integer
         what_went_well:
-          type: string
-          nullable: true
+          type: [string, 'null']
         recurring_problems:
-          type: string
-          nullable: true
+          type: [string, 'null']
         materials_to_update:
-          type: string
-          nullable: true
+          type: [string, 'null']
         decisions_to_keep:
-          type: string
-          nullable: true
+          type: [string, 'null']
         created_at:
-          type: string
+          type: [string, 'null']
           format: date-time
-          nullable: true
         updated_at:
-          type: string
+          type: [string, 'null']
           format: date-time
-          nullable: true
     AskRequest:
       type: object
       description: Неизвестные поля игнорируются.
@@ -3693,9 +3625,8 @@ components:
           type: integer
           minimum: 1
         launch_id:
-          type: integer
+          type: [integer, 'null']
           minimum: 1
-          nullable: true
         question:
           type: string
           minLength: 1
@@ -3729,17 +3660,13 @@ components:
         title:
           type: string
         page_number:
-          type: integer
-          nullable: true
+          type: [integer, 'null']
         slide_number:
-          type: integer
-          nullable: true
+          type: [integer, 'null']
         sheet_name:
-          type: string
-          nullable: true
+          type: [string, 'null']
         cell_range:
-          type: string
-          nullable: true
+          type: [string, 'null']
         chunk_index:
           type: integer
           minimum: 0
@@ -3772,10 +3699,9 @@ components:
       additionalProperties: false
       properties:
         compared_to_launch_id:
-          type: integer
+          type: [integer, 'null']
           minimum: 1
           description: Строго целое число; запуск того же модуля.
-          nullable: true
     RetrospectiveResponse:
       type: object
       required:
@@ -3792,8 +3718,7 @@ components:
         launch_id:
           type: integer
         compared_to_launch_id:
-          type: integer
-          nullable: true
+          type: [integer, 'null']
         generated_by_id:
           type: integer
         content:
