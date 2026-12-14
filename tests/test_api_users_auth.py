@@ -424,9 +424,10 @@ class ProfileUpdateTests(HTTPTestCase):
         self.app.dependency_overrides[runtime.get_current_user] = lambda: {
             'id': 7, 'username': 'ghost', 'email': 'ghost@example.com'}
 
-        self.assert_error(
+        error = self.assert_error(
             self.request('PATCH', '/users/7', {'email': 'ghost@example.com'}),
             404, 'USER_NOT_FOUND')
+        self.assertEqual(error['ErrorMessage'], 'Пользователь не найден')
 
 
 class AccountDeletionTests(HTTPTestCase):
@@ -478,7 +479,8 @@ class AccountDeletionTests(HTTPTestCase):
         self.app.dependency_overrides[runtime.get_current_user] = lambda: {
             'id': 7, 'username': 'ghost', 'email': 'ghost@example.com'}
 
-        self.assert_error(self.request('DELETE', '/users/7'), 404, 'USER_NOT_FOUND')
+        error = self.assert_error(self.request('DELETE', '/users/7'), 404, 'USER_NOT_FOUND')
+        self.assertEqual(error['ErrorMessage'], 'Пользователь не найден')
 
 
 class AccountLifecycleFlowTests(HTTPTestCase):

@@ -1,10 +1,11 @@
 # Backend contract models (Phase A2)
 
 Generation and runtime validation both read the frozen contract
-`docs/openapi.yaml` (strict OpenAPI 3.0.3, 50 operations). The generated package
-is never built from `app.openapi()` and never from `docs/api-contract.md`. This
-note records which generated DTOs the FastAPI boundary uses, why the others are
-retained, and how to reproduce the checks. It is not a second API contract.
+`docs/openapi.yaml` (strict OpenAPI 3.1.0 with the default JSON Schema 2020-12
+dialect, 48 operations). The generated package is never built from
+`app.openapi()` and never from `docs/api-contract.md`. This note records which
+generated DTOs the FastAPI boundary uses, why the others are retained, and how to
+reproduce the checks. It is not a second API contract.
 
 ## Generated package
 
@@ -23,8 +24,8 @@ checks belong in the API image, not in the tool environment.
 ### Regenerate and prove no drift
 
 ```bash
-# Dev tool environment (isolated; not the API image)
-python3.12 -m venv .venv-codegen
+# Dev tool environment (isolated; not the API image): Python 3.13
+python3.13 -m venv .venv-codegen
 .venv-codegen/bin/pip install -r requirements-codegen.txt
 PYTHON=.venv-codegen/bin/python scripts/gen-contract-models.sh
 git diff --exit-code -- app/contract_models/models.py
@@ -35,16 +36,16 @@ Without a host venv, use a scratch container against a copy of the tree:
 ```bash
 rm -rf /tmp/kms-a2-gen && mkdir -p /tmp/kms-a2-gen
 cp -r app docs scripts requirements-codegen.txt /tmp/kms-a2-gen/
-docker run --rm -v /tmp/kms-a2-gen:/src -w /src python:3.12-slim bash -c \
+docker run --rm -v /tmp/kms-a2-gen:/src -w /src python:3.13-slim bash -c \
   'python -m venv /tmp/venv && /tmp/venv/bin/pip install -q -r requirements-codegen.txt \
    && PYTHON=/tmp/venv/bin/python scripts/gen-contract-models.sh'
 diff -u app/contract_models/models.py /tmp/kms-a2-gen/app/contract_models/models.py
 ```
 
-Repeat with `python:3.13-slim` to confirm the output does not depend on the
-generation interpreter. Both interpreters reproduce the checked-in file
-byte-for-byte (verified on this branch), and the script writes no timestamp or
-checkout path.
+The script targets Python 3.13 and writes no timestamp or checkout path, so
+re-running it on an unchanged contract reproduces the checked-in file
+byte-for-byte. `just gen-check` from the pinned shells does the same for both
+generated artifacts and restores them afterwards.
 
 ## Adoption matrix
 
@@ -114,24 +115,30 @@ public schema description.
   difference stays documented rather than accidental.
 - `Token`: generated `extra="forbid"` rejects the `success` field the auth
   service adds to the response payload.
-- `NullValue`: the generated model does not describe a JSON `null`; adopting it
-  in a union would narrow accepted input.
+- Generated response DTOs (`PreviousLaunchContextResponse`, `LaunchResponse`) are
+  asserted but not adopted: under the 3.1 dialect their required members keep a
+  `type: [..., 'null']` arm, so explicit `null`, omission and wrong types stay
+  distinguishable (`GeneratedNullableResponseTests`). The hand-written response
+  models remain the serialization boundary until a separate response-side proof
+  exists; adopting them now would add `extra="forbid"` and `AwareDatetime`
+  constraints to every response.
 
 ## Commands
 
 ```bash
-source /tmp/kms-backend-test-env.sh
-run python -m unittest discover -s tests -p test_contract_models.py -v
-run python -m unittest discover -s tests -p test_api_modules_launches.py -v
+nix develop .#backend --no-update-lock-file --command just be-install be-test-contract
+nix develop .#backend --no-update-lock-file --command just be-install be-test
 ```
 
-Expected: 9 and 52 tests, `OK`, zero skips. The API image must be rebuilt after
-`app/contract_models/` changes so the package is present in `/app/app`:
+`be-test-contract` discovers 11 tests in `test_contract_models.py`; `be-test`
+runs the whole suite on the disposable PostgreSQL container (no skips). The API
+image must be rebuilt after `app/contract_models/` changes so the package is
+present in `/app/app`:
 
 ```bash
 docker build -t kms-api-test .
 docker run --rm -w /tmp kms-api-test python -c 'import sys; sys.path.insert(0, "/app/app"); from contract_models.models import ModuleCreateRequest; from schemas.modules import CreateModuleRequest; assert issubclass(CreateModuleRequest, ModuleCreateRequest); print("ok")'
 ```
 
-`docs/openapi.yaml` is not yet part of the image; copying it there belongs to
-the opt-in runtime validation step.
+`docs/openapi.yaml` is part of the image (`COPY docs/openapi.yaml`), so the same
+build also serves the opt-in runtime validation without the checkout.

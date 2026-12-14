@@ -1,8 +1,8 @@
 """HTTP contract tests for the modules/launches/design/reflection zone.
 
-Covers operations 8-19 and 43-47 of docs/openapi.yaml: module CRUD, module
-launch listing/creation, launch CRUD, launch copy, previous-context, the design
-template/form and the manual reflection. Tests run against the real ASGI app
+Covers the documented module CRUD, module launch listing/creation, launch CRUD,
+launch copy, previous-context, design template/form and manual reflection
+operations of docs/openapi.yaml. Tests run against the real ASGI app
 through the shared harness in tests/test_http_errors_cors.py (which reuses the
 in-process SQLite fixture from tests/test_erd.py), so statuses, error envelopes
 and response field sets are observed on the wire.

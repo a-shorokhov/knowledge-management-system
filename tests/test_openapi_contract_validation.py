@@ -1,6 +1,6 @@
 """A2-4 evidence: opt-in observation of real JSON wire traffic.
 
-The canonical input is ``docs/openapi.yaml`` (strict OpenAPI 3.0.3, 48
+The canonical input is ``docs/openapi.yaml`` (strict OpenAPI 3.1.0, 48
 operations); the observed HTTP surface is the production FastAPI app built from
 the real ``core.config.Settings``. Against the installed ``openapi-core`` this
 module proves:
@@ -14,7 +14,10 @@ module proves:
   chunk forwarding, multipart upload/replace, presigned downloads, login form
   request, non-JSON bodies, undocumented routes and preflights) hold in both
   directions;
-* status, headers and body bytes are identical with validation off and on.
+* status, headers and body bytes are identical with validation off and on;
+* the 3.1 schema dialect accepts the documented null forms and rejects the
+  missing/wrong-typed ones, both in the canonical schema and through the
+  observer on a required-but-nullable response member.
 
 Two seams are deliberate and test-only: the fixture ASGI apps below manufacture
 wire payloads (including invalid ones) without touching product code, and the
@@ -38,6 +41,13 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+
+import yaml
+from openapi_core.validation.request.validators import V31RequestValidator
+from openapi_core.validation.response.validators import V31ResponseValidator
+from openapi_schema_validator import OAS31Validator
+from referencing import Registry, Resource
+from referencing.jsonschema import DRAFT202012
 
 ROOT = Path(__file__).resolve().parents[1]
 APP_DIR = ROOT / 'app'
@@ -75,6 +85,48 @@ CONFORMING_DESIGN = {
     'updated_at': None,
 }
 CONFORMING_TOKEN = {'access_token': 'header.payload.signature', 'token_type': 'bearer'}
+CONFORMING_LAUNCH = {
+    'id': 7,
+    'module_id': 3,
+    'title': 'Запуск',
+    'description': '',
+    'year': 2026,
+    'semester': 'Осень',
+    'status': 'draft',
+    'copied_from_launch_id': None,
+    'starts_on': None,
+    'ends_on': None,
+    'participant_count': None,
+    'changes_summary': None,
+    'changes_reason': None,
+    'created_at': '2026-01-02T03:04:05Z',
+    'updated_at': '2026-01-02T03:04:05+00:00',
+}
+CONFORMING_REFLECTION = {
+    'launch_id': 7,
+    'what_went_well': None,
+    'recurring_problems': None,
+    'materials_to_update': None,
+    'decisions_to_keep': None,
+    'created_at': None,
+    'updated_at': None,
+}
+CONFORMING_NOTE = {
+    'id': 5,
+    'launch_id': 7,
+    'material_id': None,
+    'section_id': None,
+    'author_id': 3,
+    'title': 'Заметка',
+    'content': 'Текст',
+    'problem_or_practice': None,
+    'cause': None,
+    'proposed_solution': None,
+    'priority': 'medium',
+    'status': 'open',
+    'created_at': '2026-01-02T03:04:05Z',
+    'updated_at': '2026-01-02T03:04:05Z',
+}
 ERROR_ENVELOPE = {'error': {
     'ErrorCode': 'MODULE_NOT_FOUND',
     'ErrorMessage': 'Модуль не найден',
@@ -98,6 +150,48 @@ JWT = re.compile(rb'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+')
 def canonical_contract():
     """The real openapi-core contract loaded from the canonical YAML once."""
     return load_contract()
+
+
+@functools.lru_cache(maxsize=1)
+def canonical_document():
+    """The canonical YAML as plain data, parsed with the pinned PyYAML."""
+    return yaml.safe_load(OPENAPI.read_text(encoding='utf-8'))
+
+
+CONTRACT_URI = 'urn:kms:openapi'
+
+
+@functools.lru_cache(maxsize=1)
+def v31_registry():
+    """The canonical document as the only 2020-12 resource for ``$ref`` lookups."""
+    return Registry().with_resource(
+        CONTRACT_URI,
+        Resource.from_contents(
+            canonical_document(), default_specification=DRAFT202012,
+        ),
+    )
+
+
+def schema_validator(*pointer):
+    """A pinned V31 schema validator for one schema inside the canonical document."""
+    reference = '/'.join(
+        str(part).replace('~', '~0').replace('/', '~1') for part in pointer
+    )
+    return OAS31Validator(
+        {'$ref': f'{CONTRACT_URI}#/{reference}'},
+        registry=v31_registry(),
+        format_checker=OAS31Validator.FORMAT_CHECKER,
+    )
+
+
+def schema_errors(validator, instance):
+    """Every V31 schema violation message for one instance."""
+    return [error.message for error in validator.iter_errors(instance)]
+
+
+def without(mapping, key):
+    """A copy of ``mapping`` with ``key`` omitted (distinct from explicit null)."""
+    return {name: value for name, value in mapping.items() if name != key}
 
 
 def setUpModule():
@@ -229,13 +323,13 @@ def observing(app):
 
 
 class ContractLoadingTests(unittest.TestCase):
-    """Enabled processes load the canonical 3.0.3 document, not a projection."""
+    """Enabled processes load the canonical 3.1.0 document, not a projection."""
 
     def test_contract_path_is_the_canonical_yaml(self):
         self.assertEqual(CONTRACT_PATH, OPENAPI)
         self.assertTrue(OPENAPI.is_file())
         self.assertEqual(OPENAPI.read_text(encoding='utf-8').splitlines()[0],
-                         'openapi: 3.0.3')
+                         'openapi: 3.1.0')
 
     def test_loaded_contract_covers_all_canonical_operations(self):
         contract, server_url = canonical_contract()
@@ -246,9 +340,13 @@ class ContractLoadingTests(unittest.TestCase):
             for operation in path_item.values()
             if isinstance(operation, dict) and 'operationId' in operation
         }
-        self.assertEqual(document['openapi'], '3.0.3')
+        self.assertEqual(document['openapi'], '3.1.0')
         self.assertEqual(len(operation_ids), 48)
-        self.assertEqual(str(contract.version), 'OpenAPIV3.0')
+        self.assertEqual(str(contract.version), 'OpenAPIV3.1')
+        # The dialect is selected from the document version, so assert the real
+        # participant classes instead of only the version label.
+        self.assertIsInstance(contract.request_validator, V31RequestValidator)
+        self.assertIsInstance(contract.response_validator, V31ResponseValidator)
         self.assertEqual(server_url, document['servers'][0]['url'].rstrip('/'))
 
     def test_excluded_operations_are_documented(self):
@@ -260,6 +358,142 @@ class ContractLoadingTests(unittest.TestCase):
             if isinstance(operation, dict) and 'operationId' in operation
         }
         self.assertEqual(EXCLUDED_OPERATION_IDS - operation_ids, set())
+
+
+class CanonicalSchemaInstanceTests(unittest.TestCase):
+    """The 2020-12 schema dialect behind OpenAPI 3.1, checked on real instances."""
+
+    def test_v31_instances_follow_the_documented_null_rules(self):
+        launch = schema_validator('components', 'schemas', 'LaunchResponse')
+        self.assertEqual(schema_errors(launch, CONFORMING_LAUNCH), [])
+        for member in ('copied_from_launch_id', 'starts_on', 'ends_on',
+                       'participant_count', 'changes_summary', 'changes_reason'):
+            with self.subTest(member=member):
+                self.assertIn(
+                    f"'{member}' is a required property",
+                    schema_errors(launch, without(CONFORMING_LAUNCH, member)),
+                )
+        self.assertTrue(schema_errors(
+            launch, dict(CONFORMING_LAUNCH, participant_count='many')))
+        self.assertTrue(schema_errors(
+            launch, dict(CONFORMING_LAUNCH, participant_count=-1)))
+        self.assertTrue(schema_errors(launch, dict(CONFORMING_LAUNCH, starts_on=5)))
+        for broken_date in ('2026-09-31', '01.09.2026', '2026-09-01T00:00:00Z'):
+            with self.subTest(date=broken_date):
+                self.assertTrue(schema_errors(
+                    launch, dict(CONFORMING_LAUNCH, starts_on=broken_date)))
+        self.assertEqual(
+            schema_errors(launch, dict(CONFORMING_LAUNCH, starts_on='2026-09-01')), [])
+        self.assertTrue(schema_errors(launch, dict(CONFORMING_LAUNCH, owner_id=1)))
+
+        emails = schema_validator('components', 'schemas', 'UserCreateRequest')
+        self.assertEqual(schema_errors(emails, {
+            'username': 'owner', 'email': 'owner@example.com',
+            'password': 'Owner-password-123'}), [])
+        self.assertTrue(schema_errors(emails, {
+            'username': 'owner', 'email': 'not-an-email',
+            'password': 'Owner-password-123'}))
+
+        # Nullable referenced objects are a union outside the reference; the
+        # notes map stays a non-null ID-keyed map of NoteResponse.
+        context = schema_validator(
+            'components', 'schemas', 'PreviousLaunchContextResponse')
+        self.assertEqual(schema_errors(context, {
+            'source_launch': None, 'design': None, 'notes': {}, 'reflection': None}), [])
+        self.assertEqual(schema_errors(context, {
+            'source_launch': CONFORMING_LAUNCH, 'design': CONFORMING_DESIGN,
+            'notes': {'5': CONFORMING_NOTE}, 'reflection': CONFORMING_REFLECTION}), [])
+        for member in ('source_launch', 'design', 'notes', 'reflection'):
+            with self.subTest(member=member):
+                self.assertIn(
+                    f"'{member}' is a required property",
+                    schema_errors(context, without({
+                        'source_launch': None, 'design': None,
+                        'notes': {}, 'reflection': None}, member)),
+                )
+        self.assertTrue(schema_errors(context, {
+            'source_launch': 5, 'design': None, 'notes': {}, 'reflection': None}))
+        self.assertTrue(schema_errors(context, {
+            'source_launch': None, 'design': None, 'notes': None,
+            'reflection': None}))
+
+        # The retrospective body is optional: omission, {} and explicit null are
+        # distinct accepted cases, other types and unknown fields are not.
+        retrospective = canonical_document()['paths'][
+            '/launches/{launch_id}/ai-retrospectives']['post']
+        self.assertIs(retrospective['requestBody']['required'], False)
+        body = schema_validator(
+            'paths', '/launches/{launch_id}/ai-retrospectives', 'post', 'requestBody',
+            'content', 'application/json', 'schema')
+        for accepted in ({}, None, {'compared_to_launch_id': None},
+                         {'compared_to_launch_id': 9}):
+            with self.subTest(accepted=accepted):
+                self.assertEqual(schema_errors(body, accepted), [])
+        for rejected in ({'compared_to_launch_id': '9'}, {'unknown': True}, [], 'null'):
+            with self.subTest(rejected=rejected):
+                self.assertTrue(schema_errors(body, rejected))
+
+        # allOf is an intersection with a default, never a nullable union.
+        design = schema_validator('components', 'schemas', 'LaunchDesignReplaceRequest')
+        for accepted in ({}, {'data': {}}, {'data': {'passport': {}}},
+                         {'template_version': 1, 'data': {'project': {'partner': None}}}):
+            with self.subTest(accepted=accepted):
+                self.assertEqual(schema_errors(design, accepted), [])
+        for rejected in ({'data': None}, {'data': {'unknown': 1}},
+                         {'template_version': 2}):
+            with self.subTest(rejected=rejected):
+                self.assertTrue(schema_errors(design, rejected))
+
+        # Business, transport and validation shapes stay disjoint: the exactly
+        # one matching branch rule of oneOf rejects every sibling payload.
+        validation = {'detail': [{'type': 'missing', 'loc': ['body', 'title'],
+                                  'msg': 'Field required'}]}
+        transport = {'detail': 'Missing boundary in multipart.'}
+        # 400 of a JSON-body operation: business envelope or transport string.
+        bad_request = schema_validator(
+            'paths', '/auth/register', 'post', 'responses', '400',
+            'content', 'application/json', 'schema')
+        for accepted in (ERROR_ENVELOPE, transport):
+            with self.subTest(status=400, accepted=accepted):
+                self.assertEqual(schema_errors(bad_request, accepted), [])
+        for rejected in (validation, {'error': {'ErrorCode': 'MODULE_NOT_FOUND'}}):
+            with self.subTest(status=400, rejected=rejected):
+                self.assertTrue(schema_errors(bad_request, rejected))
+        # 422 of the retrospective generator: business envelope or validation.
+        unprocessable = schema_validator(
+            'paths', '/launches/{launch_id}/ai-retrospectives', 'post',
+            'responses', '422', 'content', 'application/json', 'schema')
+        for accepted in (ERROR_ENVELOPE, validation):
+            with self.subTest(status=422, accepted=accepted):
+                self.assertEqual(schema_errors(unprocessable, accepted), [])
+        for rejected in (transport, {'error': {'ErrorCode': 'LAUNCH_NOT_FOUND'}}):
+            with self.subTest(status=422, rejected=rejected):
+                self.assertTrue(schema_errors(unprocessable, rejected))
+
+
+class RequiredNullableTrafficTests(unittest.TestCase):
+    """A required-but-null response member survives real observation."""
+
+    def test_required_nullable_members_pass_real_observation(self):
+        valid = json_app(CONFORMING_LAUNCH)
+        with diagnostics() as messages:
+            exchange = call(valid, 'GET', '/launches/7')
+        self.assertEqual(exchange.status, 200)
+        self.assertEqual(json.loads(exchange.body), CONFORMING_LAUNCH)
+        self.assertEqual(messages, [])
+
+        broken = {
+            'missing_member': json_payload(without(CONFORMING_LAUNCH, 'starts_on')),
+            'wrong_type': json_payload(dict(CONFORMING_LAUNCH, participant_count='many')),
+        }
+        for label, body in broken.items():
+            with self.subTest(payload=label), diagnostics() as messages:
+                exchange = call(observing(json_app(body)), 'GET', '/launches/7')
+                self.assertEqual(exchange.status, 200)
+                self.assertEqual(exchange.body, body)
+                self.assertEqual(parse_diagnostics(messages), [
+                    ('response', 'get_launch', 'InvalidData', '200'),
+                ])
 
 
 class ConformingTrafficTests(unittest.TestCase):
@@ -842,6 +1076,8 @@ def probe():
             'contract_path': str(CONTRACT_PATH),
             'operation_count': len(operation_ids),
             'max_body_bytes': MAX_OBSERVED_BODY_BYTES,
+            'request_validator': type(contract.request_validator).__name__,
+            'response_validator': type(contract.response_validator).__name__,
         })
     return meta
 
@@ -918,7 +1154,9 @@ class IsolatedApplicationTests(unittest.TestCase):
         self.assertEqual(meta['observer_count'], 1)
         self.assertIs(meta['module_imported'], True)
         self.assertEqual(meta['server_url'], 'http://127.0.0.1:8000')
-        self.assertEqual(meta['contract_version'], 'OpenAPIV3.0')
+        self.assertEqual(meta['contract_version'], 'OpenAPIV3.1')
+        self.assertEqual(meta['request_validator'], 'V31RequestValidator')
+        self.assertEqual(meta['response_validator'], 'V31ResponseValidator')
         self.assertEqual(meta['operation_count'], 48)
         self.assertEqual(Path(meta['contract_path']), OPENAPI)
         self.assertEqual(meta['max_body_bytes'], MAX_OBSERVED_BODY_BYTES)

@@ -1,4 +1,4 @@
-"""HTTP contract tests for the AI zone (operations 48-50 of docs/openapi.yaml).
+"""HTTP contract tests for the AI zone of docs/openapi.yaml.
 
 Covers `POST /ai/ask`, `POST /launches/{id}/ai-retrospectives` and
 `GET /launches/{id}/ai-retrospectives` on the wire: request bounds, the

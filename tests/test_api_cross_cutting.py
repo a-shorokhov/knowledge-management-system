@@ -25,6 +25,7 @@ instead of re-testing a single endpoint's error code.
 """
 
 import asyncio
+import functools
 import json
 import os
 import re
@@ -34,6 +35,7 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 import sqlalchemy as sa
+import yaml
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import text
@@ -53,80 +55,29 @@ API_CONTRACT = ROOT / 'docs' / 'api-contract.md'
 APP_DIR = ROOT / 'app'
 ENVELOPE_KEYS = {'ErrorCode', 'ErrorMessage', 'ErrorField', 'ErrorContext'}
 PUBLIC_OPERATIONS = {('post', '/auth/register'), ('post', '/auth/login')}
+HTTP_METHODS = frozenset({'get', 'post', 'put', 'patch', 'delete'})
+DOCUMENTED_OPERATIONS = 48
+
+
+@functools.lru_cache(maxsize=1)
+def canonical_document():
+    """docs/openapi.yaml parsed with the already-pinned runtime PyYAML."""
+    return yaml.safe_load(OPENAPI.read_text(encoding='utf-8'))
 
 
 def documented_operations():
-    """Return {(method, path): operation} parsed from docs/openapi.yaml.
-
-    No YAML package is installed in the runtime image and the contract file must
-    not be modified, so the small, stable block structure of the frozen document
-    is read line by line. Every operation is asserted to be found by the caller.
-    """
-    operations = {}
-    path_key = None
-    block = None
-    field = None
-    inside_paths = False
-    for line in OPENAPI.read_text(encoding='utf-8').splitlines():
-        if line.startswith('paths:'):
-            inside_paths = True
-            continue
-        if inside_paths and line and not line.startswith(' '):
-            break
-        if not inside_paths:
-            continue
-        match = re.match(r'^  (/\S*):$', line)
-        if match:
-            path_key = match.group(1)
-            block = None
-            continue
-        match = re.match(r'^    (get|post|put|patch|delete):$', line)
-        if match:
-            block = {'tags': [], 'text': '', 'security': False,
-                     'responses': set(), 'summary': None, 'operationId': None}
-            operations[(match.group(1), path_key)] = block
-            continue
-        if block is None:
-            continue
-        block['text'] += line + '\n'
-        match = re.match(r'^      summary: (\S.*)$', line)
-        if match:
-            block['summary'] = match.group(1)
-            continue
-        match = re.match(r'^      operationId: (\S+)$', line)
-        if match:
-            block['operationId'] = match.group(1)
-            continue
-        match = re.match(r'^      (\w+):', line)
-        if match:
-            field = match.group(1)
-            if field == 'security':
-                block['security'] = True
-            continue
-        if field == 'tags':
-            match = re.match(r'^        - (\S+)$', line)
-            if match:
-                block['tags'].append(match.group(1))
-        match = re.match(r'^        "(\d{3})":$', line)
-        if match:
-            block['responses'].add(match.group(1))
-    return operations
+    """Return {(method, path): operation} parsed from docs/openapi.yaml."""
+    return {
+        (method, path): operation
+        for path, item in canonical_document()['paths'].items()
+        for method, operation in item.items()
+        if method in HTTP_METHODS
+    }
 
 
 def documented_tag_names():
-    names = []
-    inside_tags = False
-    for line in OPENAPI.read_text(encoding='utf-8').splitlines():
-        if line.startswith('tags:'):
-            inside_tags = True
-            continue
-        if inside_tags and line and not line.startswith(' '):
-            break
-        if inside_tags:
-            match = re.match(r'^  - name: (\S+)$', line)
-            if match:
-                names.append(match.group(1))
-    return names
+    """Return the top-level tag names declared by docs/openapi.yaml."""
+    return [tag['name'] for tag in canonical_document()['tags']]
 
 
 def documented_error_codes():
@@ -598,29 +549,37 @@ class ConcurrencyContractTests(ZoneTestCase):
 
 
 class OpenAPIContractTests(unittest.TestCase):
+    """The canonical YAML and the live projection document the same surface."""
+
     @classmethod
     def setUpClass(cls):
+        cls.document = canonical_document()
         cls.schema = runtime.app.openapi()
         cls.documented = documented_operations()
         cls.live = {
             (method, path): operation
             for path, item in cls.schema['paths'].items()
             for method, operation in item.items()
-            if method in {'get', 'post', 'put', 'patch', 'delete'}
+            if method in HTTP_METHODS
         }
 
     def test_documented_operations_match_the_live_projection(self):
-        self.assertEqual(len(self.documented), 48)
+        self.assertEqual(self.document['openapi'], '3.1.0')
+        self.assertEqual(self.schema['openapi'], '3.1.0')
+        self.assertEqual(len(self.documented), DOCUMENTED_OPERATIONS)
         self.assertEqual(set(self.documented), set(self.live))
+        # The projection is FastAPI-native 3.1 for the same method/path set; it
+        # is never a byte-identical copy of the canonical document.
+        self.assertNotEqual(self.document['components'], self.schema['components'])
 
     def test_every_operation_has_summary_operation_id_and_documented_tag(self):
         documented_tags = set(documented_tag_names())
         self.assertEqual(len(documented_tags), 11)
-        self.assertFalse([op for op, block in self.documented.items() if not block['tags']])
+        self.assertFalse([op for op, block in self.documented.items() if not block.get('tags')])
         self.assertEqual({tag for block in self.documented.values() for tag in block['tags']},
                          documented_tags)
-        self.assertFalse([op for op, block in self.documented.items() if not block['summary']])
-        operation_ids = [block['operationId'] for block in self.documented.values()]
+        self.assertFalse([op for op, block in self.documented.items() if not block.get('summary')])
+        operation_ids = [block.get('operationId') for block in self.documented.values()]
         self.assertFalse([value for value in operation_ids if not value])
         self.assertEqual(len(operation_ids), len(set(operation_ids)))
         self.assertEqual({tag for operation in self.live.values() for tag in operation['tags']},
@@ -628,11 +587,11 @@ class OpenAPIContractTests(unittest.TestCase):
         self.assertEqual([operation['operationId'] for operation in self.live.values()].count(None), 0)
 
     def test_security_marks_exactly_the_public_operations_as_open(self):
-        documented_public = {op for op, block in self.documented.items() if not block['security']}
+        documented_public = {op for op, block in self.documented.items() if not block.get('security')}
         live_public = {op for op, operation in self.live.items() if not operation.get('security')}
         self.assertEqual(documented_public, PUBLIC_OPERATIONS)
         self.assertEqual(live_public, PUBLIC_OPERATIONS)
-        self.assertEqual(len(self.documented), 48)
+        self.assertEqual(len(self.documented), DOCUMENTED_OPERATIONS)
 
     def test_protected_operations_document_401_with_bearer_challenge(self):
         for operation, block in self.documented.items():
@@ -640,7 +599,7 @@ class OpenAPIContractTests(unittest.TestCase):
                 continue
             with self.subTest(operation=operation):
                 self.assertIn('401', block['responses'])
-                self.assertIn('WWW-Authenticate', block['text'])
+                self.assertIn('WWW-Authenticate', block['responses']['401'].get('headers', {}))
         for operation, live in self.live.items():
             if operation in PUBLIC_OPERATIONS:
                 continue
@@ -652,7 +611,7 @@ class OpenAPIContractTests(unittest.TestCase):
                     '#/components/schemas/ErrorEnvelope')
 
     def test_live_projection_declares_the_documented_security_scheme(self):
-        self.assertEqual(runtime.app.openapi_version, '3.0.3')
+        self.assertEqual(runtime.app.openapi_version, self.document['openapi'])
         schemes = self.schema['components']['securitySchemes']
         self.assertEqual(list(schemes), ['OAuth2PasswordBearer'])
         scheme = schemes['OAuth2PasswordBearer']

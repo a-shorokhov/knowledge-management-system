@@ -8,7 +8,7 @@ API построен на **FastAPI**, данные хранятся в **Postgr
 
 ## Возможности
 
-- **Пользователи:** регистрация, вход, JWT-аутентификация, операции с профилем.
+- **Пользователи:** регистрация, вход, JWT-аутентификация, чтение своего профиля (`GET /auth/me`) и операции с аккаунтом владельца. Каталога пользователей нет.
 - **Модули:** создание, просмотр, изменение и удаление собственных образовательных модулей.
 - **Запуски модулей:** учебный год, семестр, статус, даты, количество участников, описание изменений; копирование предыдущего запуска.
 - **Проектирование запуска:** структурированная форма (JSONB) с возможностью сохранения черновика.
@@ -171,9 +171,11 @@ docker compose down
 
 ### Контракт API
 
-Канонический контракт — [`docs/openapi.yaml`](docs/openapi.yaml), **OpenAPI 3.0.3**. Человекочитаемое описание, правила доступа, коды ошибок и обязанности клиента — [`docs/api-contract.md`](docs/api-contract.md). Группы эндпоинтов: `users`, `modules`, `launches`, `sections`, `materials`, `notes`, `stored-files`, `launch-designs`, `launch-reflections`, `ai`, `ai-retrospectives`.
+Канонический контракт — [`docs/openapi.yaml`](docs/openapi.yaml), **OpenAPI 3.1.0** с диалектом JSON Schema 2020-12 и версией контракта **2.0.0**; в 2.0.0 удалены каталоговые чтения пользователей. Человекочитаемое описание, правила доступа, коды ошибок и обязанности клиента — [`docs/api-contract.md`](docs/api-contract.md). Группы эндпоинтов: `users`, `modules`, `launches`, `sections`, `materials`, `notes`, `stored-files`, `launch-designs`, `launch-reflections`, `ai`, `ai-retrospectives`; всего 48 операций.
 
-`/docs`, `/redoc` и `/openapi.json` — живая проекция FastAPI. В `app/main.py` выставлено `app.openapi_version = "3.0.3"`, но генератор FastAPI 3.1-совместим по внутренним схемам; строгим источником истины остаётся `docs/openapi.yaml`. Для кодогенерации и проверки используйте YAML, для ручного просмотра — `/docs`.
+`/docs`, `/redoc` и `/openapi.json` — живая проекция FastAPI. Она тоже 3.1.0, но не является входом кодогенерации или строгой валидации: для генерации и проверки используйте YAML, для ручного просмотра — `/docs`. Набор `(method, path)` у проекции и канонического документа совпадает; схемы компонентов FastAPI строит из Pydantic, поэтому байтового равенства между YAML и `/openapi.json` нет.
+
+Свой профиль читается только через `GET /auth/me`; каталога пользователей (`GET /users`, `GET /users/{id}`) нет, алиасов тоже.
 
 ### Наблюдательная проверка контракта (опционально)
 
@@ -197,6 +199,7 @@ docker compose down
 ## Безопасность и обработка ошибок
 
 - Пароли хешируются с помощью **Argon2**; API использует подписанные **JWT**.
+- На клиенте JWT хранится в памяти вкладки и в `sessionStorage` этой вкладки (не в `localStorage` и не в cookie); перезагрузка страницы восстанавливает сессию только после успешного `GET /auth/me`. Эндпоинта обновления токена нет, срок жизни — `TOKEN_LIFETIME_MINUTES` (по умолчанию 30 минут); на истечении защищённые запросы получают `401`, клиент очищает сессию. Выход локальный: сервер JWT не отзывает. Подробнее — `docs/api-contract.md`, § 3.5.
 - Роутеры определяют пользователя через `get_current_user()`.
 - Репозитории проверяют принадлежность модуля владельцу при доступе к его содержимому.
 - Pydantic проверяет типы, обязательные и запрещённые поля.
@@ -209,7 +212,13 @@ docker compose down
 
 Автоматизированные проверки находятся в `tests/` и запускаются в GitHub Actions с PostgreSQL 18 и pgvector. Workflow: [`.github/workflows/tests.yml`](.github/workflows/tests.yml).
 
-Для локального запуска тестов нужны установленные зависимости и отдельно настроенная тестовая PostgreSQL с pgvector. После подготовки тестового окружения:
+Для локального запуска тестов используйте рецепт pinned окружения — он сам поднимает и удаляет одноразовый контейнер `kms-test-db`:
+
+```bash
+nix develop .#backend --no-update-lock-file --command just be-install be-test
+```
+
+Вне Nix нужны Python 3.13 и отдельно настроенная тестовая PostgreSQL с pgvector:
 
 ```bash
 PYTHONPATH=app python -m unittest discover -s tests -p 'test_*.py' -v
@@ -219,11 +228,11 @@ PYTHONPATH=app python -m unittest discover -s tests -p 'test_*.py' -v
 
 ## Воспроизводимые окружения (Nix)
 
-`flake.nix` фиксирует nixpkgs (`flake.lock`) и даёт три devshell-а. Nix ставит только интерпретаторы и инструменты; зависимости проекта создаются рецептами `just`.
+`flake.nix` фиксирует nixpkgs (`flake.lock`) и даёт три devshell-а. Nix ставит только интерпретаторы и инструменты; зависимости проекта создаются рецептами `just`. Python в shell-ах — 3.13 (как `FROM python:3.13-slim-bookworm`), Node — 24, npm — 11. Версии зависимостей по-прежнему принадлежат pip и npm: `requirements.txt`, `requirements-codegen.txt` и `package-lock.json`; production-образ Docker собирается обычным `pip install -r requirements.txt` и Nix для этого не нужен.
 
 ```bash
 nix develop .#frontend   # Node 24/npm 11, just, git — фронтенд и кодогенерация клиента
-nix develop .#backend    # Python 3.12 (как в CI), pip/venv, psql, docker и docker compose
+nix develop .#backend    # Python 3.13, pip/venv, psql, docker и docker compose
 nix develop              # обе цепочки инструментов
 ```
 
@@ -243,7 +252,7 @@ nix develop            --command just gen-check # проверить, что г�
 | `just fe-install`, `fe-dev`, `fe-typecheck`, `fe-build`, `fe-lint` | `npm ci`, Vite на `127.0.0.1:15173`, `tsc`, сборка, `eslint` |
 | `just fe-test`, `fe-test-coverage` | Vitest в однократном режиме, покрытие |
 | `just e2e-up`, `fe-e2e-seed`, `fe-e2e`, `e2e-down` | одноразовый Compose-стенд (PostgreSQL + Garage), фикстуры, Playwright в FHS-песочнице, удаление стенда |
-| `just be-venv`, `be-install` | `.venv` на Python 3.12 и `requirements.txt` |
+| `just be-venv`, `be-install` | `.venv` на Python 3.13 и `requirements.txt` |
 | `just be-test` | весь `tests/` на одноразовом PostgreSQL 18 + pgvector |
 | `just be-test-contract` | контрактные и модельные тесты без БД |
 | `just gen-setup` | `.venv-codegen` из `requirements-codegen.txt` |
@@ -256,7 +265,8 @@ nix develop            --command just gen-check # проверить, что г�
 - `just be-test` сам создаёт и удаляет контейнер `kms-test-db` (`pgvector/pgvector:0.8.7-pg18-bookworm`, `127.0.0.1:55432`) с теми же переменными, что в GitHub Actions; хостовый PostgreSQL не нужен и в рабочую БД тесты не попадают.
 - `just gen-check` перегенерирует оба файла и восстанавливает их даже при ошибке генерации; нужны `node_modules` (`just fe-install`) и `.venv-codegen` (`just gen-setup`).
 - `just fe-e2e` запускает Chromium в FHS-песочнице из `flake.nix` (`nix build .#playwright-fhs`, путь доступен как `$KMS_PLAYWRIGHT_FHS`): Nix даёт загрузчик, библиотеки Chromium и Node 24/npm, а сам браузер Playwright скачивается отдельно (`npx playwright install chromium`). Вне shell-ов рецепт откатывается на обычный `npm run e2e`; подробности — `frontend/README.md`, раздел «Browser execution on NixOS».
-- `python3` в shell-е — 3.12 (интерпретатор CI), интерпретатор образа API (3.13) доступен как `$KMS_PYTHON_313`.
+- Все команды выше используют зафиксированный `flake.lock`; для проверок добавляйте `--no-update-lock-file`, чтобы Nix не трогал lock.
+- `python3` в shell-ах — 3.13, тот же минор, что в образе API; отдельных переменных для второго интерпретатора нет. Если старый `.venv`/`.venv-codegen` создан другим интерпретатором, рецепт падает с подсказкой удалить только этот игнорируемый Git-ом каталог и повторить `just be-install`/`gen-setup`.
 
 ## Служебная очистка S3
 

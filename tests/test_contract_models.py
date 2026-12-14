@@ -27,13 +27,78 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 import test_erd as runtime
 import test_http_errors_cors as http_runtime
-from contract_models.models import ModuleCreateRequest, ModuleUpdateRequest
+from contract_models.models import (
+    LaunchResponse,
+    ModuleCreateRequest,
+    ModuleUpdateRequest,
+    PreviousLaunchContextResponse,
+)
 from models.modules import Module
 from schemas.modules import CreateModuleRequest, ModuleResponse, UpdateModuleRequest
 
 
 MODULE_FIELDS = {'id', 'owner_id', 'title', 'description', 'created_at', 'updated_at'}
 CANONICAL_DESCRIPTION = 'Может быть пустой строкой.'
+
+#: Generated 3.1 response models whose members are required *and* nullable.
+LAUNCH_RESPONSE = {
+    'id': 7,
+    'module_id': 3,
+    'title': 'Запуск',
+    'description': '',
+    'year': 2026,
+    'semester': 'Осень',
+    'status': 'draft',
+    'copied_from_launch_id': None,
+    'starts_on': None,
+    'ends_on': None,
+    'participant_count': None,
+    'changes_summary': None,
+    'changes_reason': None,
+    'created_at': '2026-01-02T03:04:05Z',
+    'updated_at': '2026-01-02T03:04:05+00:00',
+}
+NULLABLE_LAUNCH_MEMBERS = (
+    'copied_from_launch_id', 'starts_on', 'ends_on',
+    'participant_count', 'changes_summary', 'changes_reason',
+)
+LAUNCH_DESIGN_RESPONSE = {
+    'launch_id': 7,
+    'template_version': 1,
+    'data': {},
+    'created_at': None,
+    'updated_at': None,
+}
+LAUNCH_REFLECTION_RESPONSE = {
+    'launch_id': 7,
+    'what_went_well': None,
+    'recurring_problems': None,
+    'materials_to_update': None,
+    'decisions_to_keep': None,
+    'created_at': None,
+    'updated_at': None,
+}
+NOTE_RESPONSE = {
+    'id': 5,
+    'launch_id': 7,
+    'material_id': None,
+    'section_id': None,
+    'author_id': 3,
+    'title': 'Заметка',
+    'content': 'Текст',
+    'problem_or_practice': None,
+    'cause': None,
+    'proposed_solution': None,
+    'priority': 'medium',
+    'status': 'open',
+    'created_at': '2026-01-02T03:04:05Z',
+    'updated_at': '2026-01-02T03:04:05Z',
+}
+
+
+def without(mapping, key):
+    """A copy of ``mapping`` with ``key`` omitted (distinct from explicit null)."""
+    return {name: value for name, value in mapping.items() if name != key}
 
 VALID_PAYLOADS = [
     {'title': 'Модуль', 'description': ''},
@@ -184,6 +249,94 @@ class GeneratedModuleCreateSchemaTests(unittest.TestCase):
                     live.exception.errors(include_url=False),
                     generated.exception.errors(include_url=False),
                 )
+
+
+class GeneratedNullableResponseTests(unittest.TestCase):
+    """The generated 3.1 DTOs keep required-but-nullable response members."""
+
+    def test_launch_response_requires_nullable_members(self):
+        model = LaunchResponse
+        parsed = model.model_validate(LAUNCH_RESPONSE)
+        for member in NULLABLE_LAUNCH_MEMBERS:
+            with self.subTest(member=member):
+                self.assertIn(member, model.model_fields)
+                self.assertTrue(model.model_fields[member].is_required())
+                self.assertIsNone(getattr(parsed, member))
+                with self.assertRaises(ValidationError) as omitted:
+                    model.model_validate(without(LAUNCH_RESPONSE, member))
+                self.assertEqual(
+                    [(error['type'], error['loc']) for error in omitted.exception.errors()],
+                    [('missing', (member,))],
+                )
+        wrong_types = {
+            'copied_from_launch_id': 'not-an-integer',
+            'starts_on': 5,
+            'ends_on': {'date': '2026-09-30'},
+            'participant_count': 'many',
+            'changes_summary': 5,
+            'changes_reason': ['Причина'],
+        }
+        for member, value in wrong_types.items():
+            with self.subTest(member=member, value=value):
+                with self.assertRaises(ValidationError) as wrong:
+                    model.model_validate(dict(LAUNCH_RESPONSE, **{member: value}))
+                self.assertEqual(wrong.exception.errors()[0]['loc'], (member,))
+
+        filled = model.model_validate(dict(
+            LAUNCH_RESPONSE,
+            copied_from_launch_id=4,
+            starts_on='2026-09-01',
+            ends_on='2026-09-30',
+            participant_count=0,
+            changes_summary='Изменения',
+            changes_reason='Причина',
+        ))
+        self.assertEqual(filled.copied_from_launch_id, 4)
+        self.assertEqual(filled.starts_on.isoformat(), '2026-09-01')
+        self.assertEqual(filled.ends_on.isoformat(), '2026-09-30')
+        self.assertEqual(filled.participant_count, 0)
+        self.assertEqual(filled.changes_summary, 'Изменения')
+        self.assertEqual(filled.changes_reason, 'Причина')
+
+    def test_previous_launch_context_requires_nullable_references(self):
+        model = PreviousLaunchContextResponse
+        nulls = {'source_launch': None, 'design': None, 'notes': {}, 'reflection': None}
+        parsed = model.model_validate(nulls)
+        for member in ('source_launch', 'design', 'notes', 'reflection'):
+            with self.subTest(member=member):
+                self.assertTrue(model.model_fields[member].is_required())
+                with self.assertRaises(ValidationError) as omitted:
+                    model.model_validate(without(nulls, member))
+                self.assertEqual(
+                    [(error['type'], error['loc']) for error in omitted.exception.errors()],
+                    [('missing', (member,))],
+                )
+        for member in ('source_launch', 'design', 'reflection'):
+            self.assertIsNone(getattr(parsed, member))
+        # The notes map is required and non-null; the three references accept
+        # their own object or null and reject any other type.
+        self.assertEqual(parsed.notes, {})
+        with self.assertRaises(ValidationError):
+            model.model_validate(dict(nulls, notes=None))
+        for member in ('source_launch', 'design', 'reflection'):
+            with self.subTest(member=member):
+                with self.assertRaises(ValidationError) as wrong:
+                    model.model_validate(dict(nulls, **{member: 5}))
+                self.assertEqual(wrong.exception.errors()[0]['loc'], (member,))
+
+        filled = model.model_validate({
+            'source_launch': LAUNCH_RESPONSE,
+            'design': LAUNCH_DESIGN_RESPONSE,
+            'notes': {'5': NOTE_RESPONSE},
+            'reflection': LAUNCH_REFLECTION_RESPONSE,
+        })
+        self.assertEqual(filled.source_launch.id, 7)
+        self.assertEqual(filled.source_launch.starts_on, None)
+        self.assertEqual(filled.design.template_version, 1)
+        self.assertEqual(filled.design.data.model_dump(exclude_none=True), {})
+        self.assertEqual(list(filled.notes), ['5'])
+        self.assertEqual(filled.notes['5'].title, 'Заметка')
+        self.assertIsNone(filled.reflection.what_went_well)
 
 
 class ModuleCreateHTTPParityTests(http_runtime.HTTPTestCase):

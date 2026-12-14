@@ -1,9 +1,9 @@
 """HTTP contract tests for the sections/materials/stored-files zone.
 
-Covers operations 20-32 and 38-42 of docs/openapi.yaml: section CRUD, material
-CRUD, multipart upload/replacement validation, material copy, material and
-stored-file downloads, stored-file listing/reindex/two-phase deletion, the
-durable upload journal and the 503 cleanup-recovery paths.
+Covers the documented section CRUD, material CRUD, multipart
+upload/replacement validation, material copy, material and stored-file
+downloads, stored-file listing/reindex/two-phase deletion, the durable upload
+journal and the 503 cleanup-recovery paths of docs/openapi.yaml.
 
 The suite runs the real ASGI app through the shared client in
 tests/test_http_errors_cors.py (which reuses the in-process SQLite fixture from
