@@ -1,4 +1,4 @@
-name: Backend tests (Python + PostgreSQL)
+name: CI
 
 on:
   push:
@@ -9,10 +9,25 @@ on:
 permissions:
   contents: read
 
+# Every job checks out the repository, installs the pinned Nix and then runs one
+# section of the release gate inside the dev shells defined by flake.nix. The
+# shells — not hosted toolchains — provide Python 3.13, Node 24 and npm 11, and
+# flake.lock is never written here (`--no-update-lock-file`): a lockfile that
+# would have to move is a review finding, not something CI silently updates.
+#
+# Jobs are independent (no `needs`), each with a finite timeout, so a slow or
+# failing unit job cannot turn the heavier Docker E2E gate into a skip. No job
+# reads a repository secret or uses `pull_request_target`; every value below is
+# test-only. No cache is carried between jobs: the pinned lock resolves to
+# immutable store paths from cache.nixos.org, while a cached .venv or
+# node_modules could hide an interpreter/toolchain drift this workflow exists to
+# catch.
+
 jobs:
   backend-tests:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    name: Backend tests (Python 3.13 + PostgreSQL 18)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
 
     services:
       postgres:
@@ -48,20 +63,21 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v4.2.2 # v4.2.2
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+      - name: Install Nix
+        uses: cachix/install-nix-action@2126ae7fc54c9df00dd18f7f18754393182c73cd # v31.9.1
         with:
-          python-version: '3.12'
-          cache: pip
+          install_url: https://releases.nixos.org/nix/nix-2.35.6/install
+          enable_kvm: false
+          extra_nix_config: experimental-features = nix-command flakes
 
-      - name: Install dependencies
-        run: python -m pip install -r requirements.txt
+      - name: Install backend dependencies into .venv (Python 3.13)
+        run: nix develop .#backend --no-update-lock-file --command just be-install
 
       - name: Check PostgreSQL 18 and server-side pgvector availability
         run: |
-          python - <<'PYCODE'
+          nix develop .#backend --no-update-lock-file --command .venv/bin/python - <<'PYCODE'
           import os
           from sqlalchemy import create_engine, text
 
@@ -76,7 +92,7 @@ jobs:
       - name: Run all tests (fail on errors, zero tests, or skips)
         shell: bash
         run: |
-          python - <<'PY'
+          nix develop .#backend --no-update-lock-file --command .venv/bin/python - <<'PYCODE'
           import sys
           import unittest
 
@@ -90,4 +106,175 @@ jobs:
                 f"errors: {len(result.errors)}; skipped: {len(result.skipped)}")
           if not result.wasSuccessful() or result.skipped:
               sys.exit(1)
-          PY
+          PYCODE
+
+  frontend-checks:
+    name: Frontend checks (Node 24 + npm 11)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4.2.2 # v4.2.2
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@2126ae7fc54c9df00dd18f7f18754393182c73cd # v31.9.1
+        with:
+          install_url: https://releases.nixos.org/nix/nix-2.35.6/install
+          enable_kvm: false
+          extra_nix_config: experimental-features = nix-command flakes
+
+      - name: Install frontend dependencies (npm ci)
+        run: nix develop .#frontend --no-update-lock-file --command just fe-install
+
+      - name: Typecheck, build, lint and unit tests
+        run: nix develop .#frontend --no-update-lock-file --command just fe-test fe-typecheck fe-build fe-lint
+
+      - name: Unit test coverage gate
+        run: nix develop .#frontend --no-update-lock-file --command just fe-test-coverage
+
+  contract-drift:
+    name: Contract drift (OpenAPI 3.1 + generated artifacts)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4.2.2 # v4.2.2
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@2126ae7fc54c9df00dd18f7f18754393182c73cd # v31.9.1
+        with:
+          install_url: https://releases.nixos.org/nix/nix-2.35.6/install
+          enable_kvm: false
+          extra_nix_config: experimental-features = nix-command flakes
+
+      - name: Install runtime, frontend and codegen toolchains
+        run: nix develop --no-update-lock-file --command just be-install fe-install gen-setup
+
+      - name: Validate the canonical contract with the OpenAPI 3.1 schema
+        run: >-
+          nix develop --no-update-lock-file --command
+          .venv/bin/openapi-spec-validator --schema 3.1 --validation-errors all docs/openapi.yaml
+
+      # gen-check regenerates both artifacts before its own `git diff --exit-code`
+      # and restores them afterwards, so two runs prove determinism as well as
+      # freshness. The standalone diff then has to see clean tracked bytes: a wrong
+      # generated byte fails here even when the suites would still pass.
+      - name: Regenerate twice and verify the tracked artifacts are clean
+        run: |
+          nix develop --no-update-lock-file --command just gen-check
+          nix develop --no-update-lock-file --command just gen-check
+          git diff --exit-code -- app/contract_models/models.py frontend/src/redux/api/kmsApi.generated.ts
+
+  nix-checks:
+    name: Nix flake and dev shells
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4.2.2 # v4.2.2
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@2126ae7fc54c9df00dd18f7f18754393182c73cd # v31.9.1
+        with:
+          install_url: https://releases.nixos.org/nix/nix-2.35.6/install
+          enable_kvm: false
+          extra_nix_config: experimental-features = nix-command flakes
+
+      - name: Check the flake
+        run: nix flake check --no-update-lock-file
+
+      # These probe the realized shells the other jobs run in; they claim nothing
+      # about Darwin/ARM outputs, which the native runners do not execute.
+      - name: Probe the backend shell
+        run: |
+          nix develop .#backend --no-update-lock-file --command bash -euc '
+            python3 -c "import sys; assert sys.version_info[:2] == (3, 13), sys.version"
+            python3 -m pip --version
+            psql --version
+            docker --version
+            just --list
+          '
+
+      - name: Probe the frontend shell
+        run: |
+          nix develop .#frontend --no-update-lock-file --command bash -euc '
+            node -e "if (process.versions.node.split(\".\")[0] !== \"24\") process.exit(1)"
+            [[ $(npm --version) == 11.* ]]
+            test -x "$KMS_PLAYWRIGHT_FHS"
+            just --list
+          '
+
+      - name: Probe the combined shell
+        run: |
+          nix develop --no-update-lock-file --command bash -euc '
+            python3 -c "import sys; assert sys.version_info[:2] == (3, 13), sys.version"
+            node --version
+            npm --version
+            just --list
+          '
+
+      - name: Verify flake.lock is unchanged
+        run: git diff --exit-code -- flake.lock
+
+  docker-e2e:
+    # Ubuntu 22.04 avoids the Ubuntu 24.04 default AppArmor policy, which restricts
+    # unprivileged user namespaces and breaks Playwright's Chromium sandbox. Recheck
+    # that policy before moving this job to another image. The FHS wrapper is
+    # preflighted before any browser run, so a changed runner cannot silently skip
+    # the sandbox or run Chromium as root.
+    name: Docker E2E (Garage + Playwright)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4.2.2 # v4.2.2
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@2126ae7fc54c9df00dd18f7f18754393182c73cd # v31.9.1
+        with:
+          install_url: https://releases.nixos.org/nix/nix-2.35.6/install
+          enable_kvm: false
+          extra_nix_config: experimental-features = nix-command flakes
+
+      - name: Run the Garage stack for the real Playwright suite
+        run: |
+          set -euo pipefail
+          docker info >/dev/null
+          docker compose version
+          project="kms-e2e-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          compose=(docker compose --env-file frontend/e2e/e2e.env -p "$project" -f compose.yaml -f frontend/e2e/compose.yaml)
+          cleanup() {
+            rc=$?
+            if (( rc != 0 )); then
+              "${compose[@]}" ps -a || true
+              "${compose[@]}" logs --no-color --tail=200 api db garage garage-init || true
+            fi
+            "${compose[@]}" down -v --remove-orphans || { if (( rc == 0 )); then rc=1; fi; }
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          export API_PORT=18000 E2E_API_URL=http://127.0.0.1:18000 AI_ENABLED=false
+          export CORS_ORIGINS='["http://127.0.0.1:15173"]'
+          nix develop .#frontend --no-update-lock-file --command just fe-install
+          nix develop .#frontend --no-update-lock-file --command bash -euc 'test -x "$KMS_PLAYWRIGHT_FHS"; "$KMS_PLAYWRIGHT_FHS" -c "cd frontend && npx playwright install chromium && npx playwright test --list"'
+          timeout 10m "${compose[@]}" up -d --build api garage garage-init
+          init_id=$("${compose[@]}" ps -a -q garage-init)
+          test -n "$init_id"
+          test "$(docker inspect --format '{{.State.Status}}:{{.State.ExitCode}}' "$init_id")" = exited:0
+          nix develop .#frontend --no-update-lock-file --command timeout 5m npm --prefix frontend run e2e:seed -- --api "$E2E_API_URL"
+          export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/kms-playwright.json"
+          nix develop .#frontend --no-update-lock-file --command bash -euc '"$KMS_PLAYWRIGHT_FHS" -c "cd frontend && npm run e2e -- --reporter=list,json --fail-on-flaky-tests"'
+          nix develop .#frontend --no-update-lock-file --command node -e 'const s=require(process.argv[1]).stats; if (!s.expected || s.skipped || s.unexpected || s.flaky) process.exit(1)' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+
+      # Fallback for an interrupted main step (a killed step does not run its own
+      # trap). Same project name, files and env file, so nothing from another
+      # project or a developer's stack is touched.
+      - name: Tear down the disposable stack
+        if: always()
+        run: |
+          project="kms-e2e-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          docker compose --env-file frontend/e2e/e2e.env -p "$project" -f compose.yaml -f frontend/e2e/compose.yaml down -v --remove-orphans || true
