@@ -70,7 +70,7 @@ generated hooks, real store/middleware and MSW at the HTTP boundary.
 | Requirement | Tests | Owner | State |
 |---|---|---|---|
 | `VITE_API_URL` base resolution, bearer on protected calls, URL-encoded public login, no credentials in JSON/query | `src/test/transport/apiBase.test.ts`, `src/test/transport/loginSerialization.test.ts` | D1 | G (public login), PP (bearer on protected) |
-| All 50 generated operations usable; representative nullable/optional/`oneOf` types | `src/test/transport/generatedHooks.test.tsx`, `src/test/transport/contractFixtures.test.ts` | D1 | G |
+| All 48 generated operations usable (the inventory pins no `listUsers`/`getUser` and keeps `getMe`, login/register, update/delete); representative nullable/optional/`oneOf` types | `src/test/transport/generatedHooks.test.tsx`, `src/test/transport/contractFixtures.test.ts` | D1 | G |
 | ID-keyed maps, no pagination, module cards ascending, launches descending | `src/test/modules/modulesList.test.tsx`, `src/test/launches/launchesCards.test.tsx`, `src/test/launches/launchesTable.test.tsx` | D2, D3 | PP |
 | Origin label, status labels, date ranges, `—` endpoints, `0` participants | `src/test/launches/launchesCards.test.tsx`, `src/test/launches/launchesTable.test.tsx`, `src/test/cross-cutting/formatting.test.tsx` | D3, D6 | PP (rendered), G (formatters) |
 | Count fan-out bounded to four reads, deduplicated, `—` on failure | `src/test/modules/moduleCounts.test.tsx`, `src/test/launches/launchesCounts.test.tsx` | D2, D3 | PP |
@@ -134,7 +134,7 @@ ownership is exclusive: a zone writes its own fixture module; only D1 may extend
 | D1 | File | Tests | PP | Fixture owner |
 |---|---|---|---|---|
 | D1 | `src/test/transport/apiBase.test.ts` | 16 | 0 | none (env module) |
-| D1 | `src/test/transport/contractFixtures.test.ts` | 10 | 0 | D1 |
+| D1 | `src/test/transport/contractFixtures.test.ts` | 11 | 0 | D1 |
 | D1 | `src/test/transport/errorEnvelopes.test.ts` | 8 | 0 | D1 |
 | D1 | `src/test/transport/generatedHooks.test.tsx` | 5 | 0 | D1 |
 | D1 | `src/test/transport/loginSerialization.test.ts` | 7 | 2 | D1 |
@@ -211,6 +211,15 @@ Run from `frontend/`.
 | `npx playwright test --list` | E2E discovery only | 12 tests in 7 files |
 | `npm run lint` | ESLint | 0 errors, 1 pre-existing warning in `src/test/copy/locationProbe.tsx` |
 | `npm run e2e` | real Docker browser suite | not run in Phase D (no Docker browser suite); see D5 |
+
+Present-day result of the same commands on the migration branch (PR #15: OpenAPI 3.1.0,
+API version 2.0.0, 48 operations): `npm run test -- --run` = 58 files, 312 tests, 0 failed,
+0 skipped; `npm run typecheck`, `npm run build` and `npm run lint` clean;
+`npx playwright test --list` = 14 tests in 9 files. The single transport case added since the
+freeze is the generated endpoint inventory in `src/test/transport/contractFixtures.test.ts`
+(10 → 11). The pinned gate is the same recipes in the flake shell:
+`nix develop .#frontend --no-update-lock-file --command just fe-install fe-test fe-typecheck
+fe-build fe-lint`, plus `just fe-test-coverage`.
 
 ## Fixture ownership
 
@@ -324,6 +333,6 @@ root as described in [`README.md`](README.md).
 | `npx playwright test --list` | browser discovery | 14 tests in 9 files |
 | `npm run e2e -- e2e/specs/copyLoginRegression.spec.ts e2e/specs/launchTableViewport.spec.ts` | R03/R10 in real Chromium | 2 tests, both red on the product bugs above |
 
-After the ordered G-F1…G-F7 fixes the extended gate expects **311 Vitest in 58 files and 14
+After the ordered G-F1…G-F7 fixes the extended gate expects **312 Vitest in 58 files and 14
 Playwright in 9 specs**, zero skips or focused tests. The fixes must not edit these added files,
 the frozen files or this inventory.

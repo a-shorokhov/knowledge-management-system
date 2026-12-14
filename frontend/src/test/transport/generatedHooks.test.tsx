@@ -1,6 +1,7 @@
 import { screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
+import { useEffect } from 'react';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -11,6 +12,7 @@ import {
   useUpdateLaunchMutation,
   type LaunchResponse,
   type LaunchUpdateRequest,
+  type ModuleMap,
   type ModuleResponse,
 } from '../../redux/api';
 import { writeSessionToken } from '../../utils/sessionToken';
@@ -74,8 +76,14 @@ function MeProbe() {
   return <p>{data ? `${data.id}|${data.username}|${data.email}` : 'загрузка'}</p>;
 }
 
-function ModulesProbe() {
+function ModulesProbe({ capture }: { capture: (modules: ModuleMap) => void }) {
   const { data } = useListModulesQuery();
+
+  useEffect(() => {
+    if (data) {
+      capture(data);
+    }
+  }, [capture, data]);
 
   if (!data) {
     return <p>загрузка</p>;
@@ -226,6 +234,7 @@ describe('generated hooks over the real store and HTTP boundary', () => {
 
   it('reads ID-keyed maps as objects rather than arrays', async () => {
     const transport = recordRequests();
+    const observed: ModuleMap[] = [];
     writeSessionToken('jwt-token');
 
     server.use(
@@ -238,11 +247,19 @@ describe('generated hooks over the real store and HTTP boundary', () => {
       }),
     );
 
-    renderWithProviders(<ModulesProbe />);
+    renderWithProviders(<ModulesProbe capture={(modules) => observed.push(modules)} />);
 
     expect(await screen.findByText('10|2=>Модуль 10|Модуль 2')).toBeInTheDocument();
     expect(transport.requests).toEqual([
       { method: 'GET', path: '/modules', authorization: 'Bearer jwt-token', body: '' },
     ]);
+
+    const modules = observed[observed.length - 1];
+
+    expect(modules).toBeDefined();
+    expect(Array.isArray(modules)).toBe(false);
+    expect(Object.keys(modules ?? {}).sort()).toEqual(['10', '2']);
+    expect(modules?.['10']).toMatchObject({ id: 10, title: 'Модуль 10' });
+    expect(modules?.['2']).toMatchObject({ id: 2, title: 'Модуль 2' });
   });
 });

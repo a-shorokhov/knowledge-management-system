@@ -2,8 +2,9 @@
 
 React + TypeScript (strict) + Vite application for KMS.
 `SPEC.md` is the product/behavior specification; `../docs/openapi.yaml` is the canonical
-OpenAPI 3.0.3 contract. The app implements the nine design screens, the generated RTK Query
-client, the copy workflow and recovery journal, and the real-backend Vitest/Playwright suite.
+OpenAPI 3.1.0 contract (API version 2.0.0, 48 operations). The app implements the nine
+design screens, the generated RTK Query client, the copy workflow and recovery journal, and
+the real-backend Vitest/Playwright suite.
 
 ## Prerequisites
 
@@ -12,6 +13,13 @@ client, the copy workflow and recovery journal, and the real-backend Vitest/Play
 - Playwright Chromium: `npx playwright install chromium`
   (CI on a bare Linux image: `npx playwright install --with-deps chromium`;
   NixOS runs the specs through the flake's `playwright-fhs` sandbox, see below)
+
+The pinned toolchain is `flake.nix`'s frontend shell (Node 24, npm 11, the Playwright FHS
+wrapper). Neither Nix nor its packages own the npm dependencies — `frontend/package-lock.json`
+does — and every test, typecheck, build and lint gate is a plain `npm` script, so a host
+Node 24/npm 11 install without Nix runs the identical commands. The frontend's production
+artifact is the static `dist/` bundle from `npm run build`; the root `Dockerfile` builds only
+the API image (with `docs/openapi.yaml` copied in for the opt-in runtime validation).
 
 ## Install and scripts
 
@@ -27,6 +35,15 @@ npm run e2e          # Playwright; starts Vite itself with VITE_API_URL
 npm run gen:api      # regenerate src/redux/api/kmsApi.generated.ts
 npm run lint
 ```
+
+The required gate is one recipe chain, also what CI runs:
+
+```bash
+nix develop .#frontend --no-update-lock-file --command just fe-install fe-test fe-typecheck fe-build fe-lint
+```
+
+`fe-test` is `npm run test -- --run` (single run, no watch); `fe-test-coverage` adds the v8
+coverage gate.
 
 ## Environment
 
@@ -62,7 +79,7 @@ src/
 
 ## API client generation
 
-`rtk-query-codegen.config.ts` points at `../docs/openapi.yaml`, injects all 50 operations
+`rtk-query-codegen.config.ts` points at `../docs/openapi.yaml`, injects all 48 operations
 into the single hand-written `src/redux/api/baseApi.ts` and emits
 `src/redux/api/kmsApi.generated.ts` with React hooks. Never edit generated code, the
 contract or the YAML to satisfy tooling.
@@ -78,9 +95,30 @@ contract or the YAML to satisfy tooling.
   hand-written.
 - `src/redux/api/cacheTags.ts` owns the tag vocabulary. The generated endpoints declare no
   automatic tags so cache ownership stays explicit.
-- JWT is attached in `prepareHeaders`; a protected `401` clears the tab-scoped token and
-  session state. Error bodies are normalised into `NormalizedApiError` (business envelope,
-  validation `detail[]`, transport `detail`, network/parsing) by shape, not status alone.
+- Error bodies are normalised into `NormalizedApiError` (business envelope, validation
+  `detail[]`, transport `detail`, network/parsing) by shape, not status alone.
+
+## Session, token and logout
+
+- The JWT lives in Redux memory plus tab-scoped `sessionStorage` — not `localStorage` and
+  not a cookie — and `prepareHeaders` attaches it as `Authorization: Bearer <JWT>` on
+  protected calls only. Passwords are never persisted and the token is never logged.
+- Any script on the origin can read `sessionStorage`, so an XSS bug could exfiltrate the
+  token. That is the deliberate trade-off for surviving a reload without a cookie/CSRF
+  surface: server and user text is rendered as React text (never raw HTML) and `VITE_*`
+  values stay public and secret-free.
+- A reload restores the stored token only after `GET /auth/me` confirms it, so protected
+  screens never render from an unverified token; a transient verification failure offers
+  retry instead of a false credential error.
+- Tokens live `TOKEN_LIFETIME_MINUTES` (server default 30 minutes; the repository
+  `.env.example` demonstrates 15). There is no refresh endpoint and no refresh token, so
+  expiry simply ends the session.
+- Expiry behaves like any protected `401`: the token, account data and RTK Query cache are
+  cleared and login is offered with the internal return route preserved. A public login
+  `401` stays a form error and keeps the form usable.
+- Logout is local: it clears the same client state and replaces the route with `/login`.
+  The API keeps no session store, so this is not server-side JWT revocation — a leaked
+  token stays valid until it expires.
 
 ## Test harness
 
@@ -89,7 +127,11 @@ endpoints. `src/test/setup.ts` fails any unhandled request, resets MSW handlers,
 storage and timers after each test; `renderWithProviders` creates a per-test store and a
 memory router. The suite covers transport/auth/session, modules, launches, the copy
 draft/readiness/recovery paths, accessibility and responsive behavior; `TEST_MATRIX.md`
-maps requirements and post-review cases to files.
+maps requirements and post-review cases to files. `npm run test -- --run` runs 312 tests in
+58 files and `npx playwright test --list` lists 14 browser cases in 9 files.
+`src/test/transport/contractFixtures.test.ts` also pins the generated surface itself: 48
+endpoints, no `listUsers`/`getUser`, and the retained `getMe`, login/register and
+update/delete operations.
 
 ## Real-backend E2E stack
 

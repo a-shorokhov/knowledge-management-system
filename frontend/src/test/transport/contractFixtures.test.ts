@@ -6,6 +6,7 @@ import {
   type AskResponse,
   type ErrorDetail,
   type GenerateAiRetrospectiveApiArg,
+  type LaunchDesignResponse,
   type LaunchMap,
   type LaunchReflectionResponse,
   type LaunchResponse,
@@ -15,6 +16,7 @@ import {
   type PreviousLaunchContextResponse,
   type RetrospectiveGenerateRequest,
 } from '../../redux/api';
+import * as generatedApi from '../../redux/api/kmsApi.generated';
 import { kmsApi } from '../../redux/api/kmsApi.generated';
 import { createAppStore } from '../../redux/store';
 import { server } from '../server';
@@ -149,6 +151,9 @@ describe('representative oneOf and nullable components', () => {
     expectTypeOf<PreviousLaunchContextResponse['source_launch']>().toEqualTypeOf<
       LaunchResponse | null
     >();
+    expectTypeOf<PreviousLaunchContextResponse['design']>().toEqualTypeOf<
+      LaunchDesignResponse | null
+    >();
     expectTypeOf<PreviousLaunchContextResponse['reflection']>().toEqualTypeOf<
       LaunchReflectionResponse | null
     >();
@@ -164,6 +169,13 @@ describe('representative oneOf and nullable components', () => {
     expect(emptyContext.design).toBeNull();
     expect(emptyContext.notes).toEqual({});
     expect(emptyContext.reflection).toBeNull();
+
+    const withoutReflection = { source_launch: null, design: null, notes: {} };
+
+    // @ts-expect-error: reflection is required and nullable, so omission is not accepted.
+    const context: PreviousLaunchContextResponse = withoutReflection;
+
+    expect(Object.keys(context)).not.toContain('reflection');
   });
 
   it('keeps the optional retrospective body representable as an explicit null', () => {
@@ -234,5 +246,31 @@ describe('representative oneOf and nullable components', () => {
     expect(context.notes).toEqual({});
     expect(context.design?.template_version).toBe(1);
     expect(context.design?.created_at).toBeNull();
+  });
+});
+
+describe('generated endpoint inventory', () => {
+  it('exposes the 48 surviving operations without the retired user directory reads', () => {
+    expect(Object.keys(kmsApi.endpoints)).toHaveLength(48);
+    expect(kmsApi.endpoints).not.toHaveProperty('listUsers');
+    expect(kmsApi.endpoints).not.toHaveProperty('getUser');
+    expect(kmsApi.endpoints).toHaveProperty('getMe');
+    expect(kmsApi.endpoints).toHaveProperty('loginUser');
+    expect(kmsApi.endpoints).toHaveProperty('registerUser');
+    expect(kmsApi.endpoints).toHaveProperty('updateUser');
+    expect(kmsApi.endpoints).toHaveProperty('deleteUser');
+
+    // @ts-expect-error: `list_users` was removed from the canonical contract.
+    const retiredListUsersHook = generatedApi.useListUsersQuery;
+    // @ts-expect-error: `get_user` was removed from the canonical contract.
+    const retiredGetUserHook = generatedApi.useGetUserQuery;
+
+    expect(retiredListUsersHook).toBeUndefined();
+    expect(retiredGetUserHook).toBeUndefined();
+    expect(generatedApi.useGetMeQuery).toBeTypeOf('function');
+    expect(generatedApi.useLoginUserMutation).toBeTypeOf('function');
+    expect(generatedApi.useRegisterUserMutation).toBeTypeOf('function');
+    expect(generatedApi.useUpdateUserMutation).toBeTypeOf('function');
+    expect(generatedApi.useDeleteUserMutation).toBeTypeOf('function');
   });
 });
