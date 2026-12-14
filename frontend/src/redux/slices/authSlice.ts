@@ -34,6 +34,15 @@ const authSlice = createSlice({
       state.user = null;
       state.status = 'unknown';
     },
+    /**
+     * A successful login already authenticated the credentials on the server, so
+     * the protected area may open before the account snapshot is read.
+     */
+    sessionStarted(state, action: PayloadAction<string>) {
+      state.token = action.payload;
+      state.user = null;
+      state.status = 'authenticated';
+    },
     sessionVerified(state, action: PayloadAction<{ token: string; user: UserResponse }>) {
       state.token = action.payload.token;
       state.user = action.payload.user;
@@ -50,5 +59,6 @@ const authSlice = createSlice({
   },
 });
 
-export const { setSessionToken, sessionVerified, profileLoaded, sessionCleared } = authSlice.actions;
+export const { setSessionToken, sessionStarted, sessionVerified, profileLoaded, sessionCleared } =
+  authSlice.actions;
 export const authReducer = authSlice.reducer;

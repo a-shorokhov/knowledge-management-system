@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 
 import { Button, Icon, TextField } from '../ui';
 import styles from './AuthForm.module.scss';
@@ -21,6 +21,11 @@ interface AuthFormProps {
   pending?: boolean;
   fieldErrors?: AuthFormErrors;
   formError?: string;
+  /**
+   * Field that should take focus after this render: the first invalid control
+   * after a local validation failure, or the password after registration.
+   */
+  focusField?: keyof AuthFormValues | null;
 }
 
 const SUBMIT_LABELS: Record<AuthFormMode, string> = {
@@ -28,7 +33,7 @@ const SUBMIT_LABELS: Record<AuthFormMode, string> = {
   register: 'Зарегистрироваться',
 };
 
-/** Shared login/registration form. Submission is wired by the implementation phase. */
+/** Shared login/registration form. Submission is owned by the calling screen. */
 export function AuthForm({
   mode,
   values,
@@ -37,8 +42,24 @@ export function AuthForm({
   pending = false,
   fieldErrors,
   formError,
+  focusField = null,
 }: AuthFormProps) {
   const [passwordVisible, setPasswordVisible] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  // Layout effect: the focus request belongs to the commit that renders the field
+  // state, including the commit that removes the registration dialog.
+  useLayoutEffect(() => {
+    if (!focusField) {
+      return;
+    }
+
+    const control = formRef.current?.elements.namedItem(focusField);
+
+    if (control instanceof HTMLElement) {
+      control.focus();
+    }
+  }, [focusField]);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -46,7 +67,13 @@ export function AuthForm({
   };
 
   return (
-    <form className={styles.form} onSubmit={handleSubmit} noValidate data-testid={`auth-form-${mode}`}>
+    <form
+      ref={formRef}
+      className={styles.form}
+      onSubmit={handleSubmit}
+      noValidate
+      data-testid={`auth-form-${mode}`}
+    >
       <TextField
         label="Имя пользователя"
         name="username"

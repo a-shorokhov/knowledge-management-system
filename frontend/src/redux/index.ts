@@ -6,6 +6,7 @@ export {
   authReducer,
   profileLoaded,
   sessionCleared,
+  sessionStarted,
   sessionVerified,
   setSessionToken,
 } from './slices/authSlice';

@@ -30,6 +30,36 @@ export const paths = {
   profile: () => ROUTES.profile,
 };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+/**
+ * Only a validated internal protected location may be honored after login.
+ * Anything else — an external, protocol-relative or login location — falls back
+ * to the module area.
+ */
+export function resolveReturnPath(state: unknown): string {
+  const from = (state as { from?: unknown } | null | undefined)?.from;
+  const candidate = isRecord(from)
+    ? `${typeof from.pathname === 'string' ? from.pathname : ''}${
+        typeof from.search === 'string' ? from.search : ''
+      }`
+    : typeof from === 'string'
+      ? from
+      : '';
+
+  if (!candidate.startsWith('/') || candidate.startsWith('//')) {
+    return paths.modules();
+  }
+
+  if (candidate === paths.login() || candidate.startsWith(`${paths.login()}?`)) {
+    return paths.modules();
+  }
+
+  return candidate;
+}
+
 /** Reads the reloadable `?view=` switch; anything unknown falls back to cards. */
 export function parseLaunchView(value: string | null): LaunchView {
   return value === 'table' ? 'table' : DEFAULT_LAUNCH_VIEW;

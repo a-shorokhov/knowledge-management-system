@@ -4,7 +4,7 @@ import type { LoginUserApiArg } from './kmsApi.generated';
 import { sessionCleared } from '../slices/authSlice';
 import { API_BASE_URL } from '../../utils/env';
 import { normalizeApiError, type NormalizedApiError } from '../../utils/errors';
-import { clearSessionToken, readSessionToken } from '../../utils/sessionToken';
+import { clearSessionToken, readSessionEpoch, readSessionToken } from '../../utils/sessionToken';
 
 /**
  * Typed transport seam: one `fetchBaseQuery` instance, JWT attachment, and
@@ -17,22 +17,27 @@ export type KmsBaseQuery = BaseQueryFn<string | FetchArgs, unknown, KmsBaseQuery
 const LOGIN_URL = '/auth/login';
 const PUBLIC_URLS: readonly string[] = [LOGIN_URL, '/auth/register'];
 
+function isPublicRequest(url: string): boolean {
+  return PUBLIC_URLS.some((publicUrl) => url === publicUrl || url.startsWith(`${publicUrl}/`));
+}
+
+function requestUrl(args: string | FetchArgs): string {
+  return typeof args === 'string' ? args : args.url;
+}
+
 const rawBaseQuery = fetchBaseQuery({
   baseUrl: API_BASE_URL,
-  prepareHeaders: (headers) => {
+  prepareHeaders: (headers, { arg }) => {
     const token = readSessionToken();
 
-    if (token) {
+    // Only protected calls carry the JWT: login and registration are public.
+    if (token && !isPublicRequest(requestUrl(arg))) {
       headers.set('authorization', `Bearer ${token}`);
     }
 
     return headers;
   },
 });
-
-function isPublicRequest(url: string): boolean {
-  return PUBLIC_URLS.some((publicUrl) => url === publicUrl || url.startsWith(`${publicUrl}/`));
-}
 
 type RequestHeaders = FetchArgs['headers'];
 
@@ -99,14 +104,17 @@ export function serializeLoginRequest(args: string | FetchArgs): string | FetchA
 }
 
 export const kmsBaseQuery: KmsBaseQuery = async (args, api, extraOptions) => {
+  // Session identity when the request starts; a late failure from an earlier
+  // session must not end the one that replaced it.
+  const requestEpoch = readSessionEpoch();
   const result = await rawBaseQuery(serializeLoginRequest(args), api, extraOptions);
 
   if (result.error) {
     const error = normalizeApiError(result.error);
-    const url = typeof args === 'string' ? args : args.url;
+    const stillCurrentSession = readSessionEpoch() === requestEpoch;
 
     // Protected 401 ends the session; a rejected login stays on the form.
-    if (error.httpStatus === 401 && !isPublicRequest(url)) {
+    if (error.httpStatus === 401 && !isPublicRequest(requestUrl(args)) && stillCurrentSession) {
       clearSessionToken();
       api.dispatch(sessionCleared());
     }
