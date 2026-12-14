@@ -1,44 +1,209 @@
-import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { CopyFields } from '../components/CopyFields';
-import { CopyMaterials } from '../components/CopyMaterials';
+import { CopyMaterials, selectableMaterialIds } from '../components/CopyMaterials';
 import { StatusNotice } from '../components/StatusNotice';
 import { Button, Icon } from '../components/ui';
-import { EMPTY_LAUNCH_FORM_VALUES, type LaunchFormValues } from '../components/LaunchForm';
-import { parseRouteId, paths } from '../routes/routes';
+import {
+  semesterOptions,
+  validateLaunchForm,
+  type LaunchFormErrors,
+  type LaunchFormValues,
+} from '../components/LaunchForm';
+import { useCopyDraft } from '../hooks';
+import { useGetLaunchQuery, useListMaterialsQuery, useListStoredFilesQuery } from '../redux/api';
+import { DEFAULT_LAUNCH_VIEW, parseRouteId, paths, type LaunchView } from '../routes/routes';
 import { classNames } from '../utils/classNames';
+import { normalizeApiError } from '../utils/errors';
 import styles from './pages.module.scss';
 
+type WizardStep = 'fields' | 'materials';
+
 interface CopyLaunchPageProps {
-  step: 'fields' | 'materials';
+  step: WizardStep;
 }
 
 const DISABLED_TABS = ['Паспорт', 'Образовательный замысел', 'Проект'];
 
-/** Screens 07/08 shell. Draft persistence, submission and recovery are implementation tasks. */
-export function CopyLaunchPage({ step }: CopyLaunchPageProps) {
-  const { moduleId: moduleIdParam, launchId: launchIdParam } = useParams();
-  const moduleId = parseRouteId(moduleIdParam);
-  const launchId = parseRouteId(launchIdParam);
-  const [values, setValues] = useState<LaunchFormValues>(EMPTY_LAUNCH_FORM_VALUES);
+/** Only the list view the wizard was opened from may be offered as a return target. */
+function readOriginView(state: unknown): LaunchView | null {
+  if (typeof state !== 'object' || state === null) {
+    return null;
+  }
 
-  if (moduleId === null || launchId === null) {
+  const origin = (state as { originView?: unknown }).originView;
+
+  return origin === 'cards' || origin === 'table' ? origin : null;
+}
+
+/** Neutral state for an invalid, missing or foreign source: no ownership disclosure. */
+function CopyNotFound() {
+  return (
+    <StatusNotice title="Не найдено" action={<Link to={paths.modules()}>Все модули</Link>}>
+      Запуск не найден.
+    </StatusNotice>
+  );
+}
+
+/**
+ * Entering step 08 from step 07 creates the draft's default material selection;
+ * a direct materials view only reviews or edits the saved selection.
+ */
+function readArrivedFromFields(state: unknown): boolean {
+  return typeof state === 'object' && state !== null && (state as { fromFields?: unknown }).fromFields === true;
+}
+
+interface CopyWizardProps {
+  moduleId: number;
+  sourceLaunchId: number;
+  step: WizardStep;
+}
+
+function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const sourceQuery = useGetLaunchQuery({ launchId: sourceLaunchId });
+  const materialsQuery = useListMaterialsQuery(
+    { launchId: sourceLaunchId },
+    { skip: step !== 'materials' },
+  );
+  const storedFilesQuery = useListStoredFilesQuery(undefined, { skip: step !== 'materials' });
+  const copyDraft = useCopyDraft({
+    moduleId,
+    sourceLaunchId,
+    originView: readOriginView(location.state) ?? DEFAULT_LAUNCH_VIEW,
+  });
+  const [errors, setErrors] = useState<LaunchFormErrors>({});
+  const formRef = useRef<HTMLFormElement>(null);
+  const pendingFocus = useRef<keyof LaunchFormValues | null>(null);
+
+  const seasons = useMemo(() => semesterOptions(), []);
+  const source = sourceQuery.data;
+  const sourceError = sourceQuery.error ? normalizeApiError(sourceQuery.error) : null;
+  const materials = materialsQuery.data;
+  const materialsError = materialsQuery.error ? normalizeApiError(materialsQuery.error) : null;
+  const draft = copyDraft.draft;
+  const { reconcileMaterials } = copyDraft;
+  const arrivedFromFields = readArrivedFromFields(location.state);
+
+  const originalFilenames = useMemo(() => {
+    const filenames = new Map<number, string>();
+    const files = storedFilesQuery.data;
+
+    if (!files || !materials) {
+      return filenames;
+    }
+
+    for (const material of Object.values(materials)) {
+      const file = files[String(material.stored_file_id)];
+
+      if (file) {
+        filenames.set(material.id, file.original_filename);
+      }
+    }
+
+    return filenames;
+  }, [materials, storedFilesQuery.data]);
+
+  useEffect(() => {
+    const name = pendingFocus.current;
+
+    if (!name) {
+      return;
+    }
+
+    pendingFocus.current = null;
+    formRef.current?.querySelector<HTMLElement>(`[name="${name}"]`)?.focus();
+  }, [errors]);
+
+  useEffect(() => {
+    if (step !== 'materials' || !materials) {
+      return;
+    }
+
+    reconcileMaterials(selectableMaterialIds(materials), arrivedFromFields);
+  }, [step, materials, arrivedFromFields, reconcileMaterials]);
+
+  function handleSubmit() {
+    if (!draft) {
+      return;
+    }
+
+    const problems = validateLaunchForm(draft.fields);
+
+    if (problems) {
+      pendingFocus.current = Object.keys(problems)[0] as keyof LaunchFormValues;
+      setErrors(problems);
+
+      if (step === 'materials') {
+        navigate(paths.copyFields(moduleId, sourceLaunchId));
+      }
+
+      return;
+    }
+
+    setErrors({});
+
+    if (step === 'fields') {
+      // Step 07 only validates and moves on; nothing is sent from this screen.
+      navigate(paths.copyMaterials(moduleId, sourceLaunchId), { state: { fromFields: true } });
+    }
+  }
+
+  if (source === undefined && !sourceError) {
     return (
-      <div className={styles.page} data-testid="copy-launch-page">
-        <StatusNotice title="Не найдено" action={<Link to={paths.modules()}>К списку модулей</Link>}>
-          Запуск не найден.
-        </StatusNotice>
+      <div className={styles.page} data-testid="copy-launch-page" data-step={step}>
+        <StatusNotice title="Загрузка запуска…">Проверяем источник копирования.</StatusNotice>
       </div>
     );
   }
 
+  if (source === undefined) {
+    return (
+      <div className={styles.page} data-testid="copy-launch-page" data-step={step}>
+        {sourceError?.httpStatus === 404 ? (
+          <CopyNotFound />
+        ) : (
+          <StatusNotice
+            tone="error"
+            title="Не удалось загрузить запуск"
+            onRetry={() => {
+              void sourceQuery.refetch();
+            }}
+            action={<Link to={paths.modules()}>К списку модулей</Link>}
+          >
+            Проверьте подключение и повторите попытку.
+          </StatusNotice>
+        )}
+      </div>
+    );
+  }
+
+  if (source.module_id !== moduleId) {
+    return (
+      <div className={styles.page} data-testid="copy-launch-page" data-step={step}>
+        <CopyNotFound />
+      </div>
+    );
+  }
+
+  if (!draft) {
+    return (
+      <div className={styles.page} data-testid="copy-launch-page" data-step={step}>
+        <StatusNotice title="Загрузка черновика…" />
+      </div>
+    );
+  }
+
+  const materialsReadFailed = materialsError !== null && materials === undefined;
+
   return (
     <div className={styles.page} data-testid="copy-launch-page" data-step={step}>
       <div className={styles.pageHeader}>
-        <Link className={styles.backLink} to={paths.launches(moduleId, 'table')}>
+        <Link className={styles.backLink} to={paths.launches(moduleId, draft.originView)}>
           <Icon name="arrowLeft" className={styles.backIcon} />
-          <span>Модуль</span>
+          <span>Запуски модуля</span>
         </Link>
         <div className={styles.pageHeaderRow}>
           <div className={styles.titleStack}>
@@ -52,19 +217,20 @@ export function CopyLaunchPage({ step }: CopyLaunchPageProps) {
 
       <nav className={styles.tabs} aria-label="Разделы формы">
         <Link
-          to={paths.copyFields(moduleId, launchId)}
+          to={paths.copyFields(moduleId, sourceLaunchId)}
           className={classNames(styles.tab, step === 'fields' ? styles.tabActive : undefined)}
           aria-current={step === 'fields' ? 'step' : undefined}
         >
           Основные сведения
         </Link>
         {DISABLED_TABS.map((label) => (
-          <span key={label} className={styles.tab} aria-disabled="true">
+          <span key={label} className={classNames(styles.tab, styles.tabDisabled)} aria-disabled="true">
             {label}
           </span>
         ))}
         <Link
-          to={paths.copyMaterials(moduleId, launchId)}
+          to={paths.copyMaterials(moduleId, sourceLaunchId)}
+          state={step === 'fields' ? { fromFields: true } : undefined}
           className={classNames(styles.tab, step === 'materials' ? styles.tabActive : undefined)}
           aria-current={step === 'materials' ? 'step' : undefined}
         >
@@ -72,27 +238,100 @@ export function CopyLaunchPage({ step }: CopyLaunchPageProps) {
         </Link>
       </nav>
 
-      <form className={styles.formSection} onSubmit={(event) => event.preventDefault()}>
+      <form
+        ref={formRef}
+        className={styles.formSection}
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          handleSubmit();
+        }}
+      >
         {step === 'fields' ? (
           <CopyFields
-            values={values}
-            onChange={(patch) => setValues((current) => ({ ...current, ...patch }))}
-            semesterOptions={[]}
-            sourceTitle=""
+            values={draft.fields}
+            onChange={copyDraft.changeFields}
+            semesterOptions={seasons}
+            errors={errors}
+            sourceTitle={source.title}
           />
+        ) : materialsReadFailed ? (
+          <CopyMaterials
+            materials={{}}
+            selectedMaterialIds={draft.selectedMaterialIds}
+            originalFilenames={originalFilenames}
+            onToggle={copyDraft.toggleMaterial}
+            countedMaterialIds={draft.eligibleMaterialIds}
+            error="Не удалось загрузить материалы источника"
+            onRetry={() => {
+              void materialsQuery.refetch();
+            }}
+          />
+        ) : materials === undefined ? (
+          <StatusNotice title="Загрузка материалов…" />
         ) : (
-          <CopyMaterials materials={{}} selectedMaterialIds={[]} originalFilenames={new Map()} onToggle={() => {}} />
+          <>
+            {materialsError ? (
+              <StatusNotice
+                tone="error"
+                title="Не удалось обновить список материалов. Показаны ранее загруженные данные."
+                onRetry={() => {
+                  void materialsQuery.refetch();
+                }}
+              />
+            ) : null}
+            <CopyMaterials
+              materials={materials}
+              selectedMaterialIds={draft.selectedMaterialIds}
+              originalFilenames={originalFilenames}
+              onToggle={copyDraft.toggleMaterial}
+              countedMaterialIds={draft.eligibleMaterialIds}
+              onSelectAll={() => copyDraft.selectMaterials(selectableMaterialIds(materials))}
+              onSelectNone={copyDraft.selectNone}
+            />
+          </>
         )}
 
         <div className={styles.formActions}>
-          <Link className={styles.cancelLink} to={paths.launches(moduleId, 'table')}>
+          <Link
+            className={styles.cancelLink}
+            to={paths.launches(moduleId, draft.originView)}
+            onClick={copyDraft.discard}
+          >
             Отмена
           </Link>
+          {step === 'fields' ? (
+            <p className={styles.hint}>На следующем шаге можно проверить перенос материалов.</p>
+          ) : null}
           <Button type="submit" data-testid="submit-copy">
             Создать копию
           </Button>
         </div>
       </form>
     </div>
+  );
+}
+
+/** Screens 07/08: one two-step draft of the launch copy wizard. */
+export function CopyLaunchPage({ step }: CopyLaunchPageProps) {
+  const { moduleId: moduleIdParam, launchId: launchIdParam } = useParams();
+  const moduleId = parseRouteId(moduleIdParam);
+  const sourceLaunchId = parseRouteId(launchIdParam);
+
+  if (moduleId === null || sourceLaunchId === null) {
+    return (
+      <div className={styles.page} data-testid="copy-launch-page" data-step={step}>
+        <CopyNotFound />
+      </div>
+    );
+  }
+
+  return (
+    <CopyWizard
+      key={`${String(moduleId)}:${String(sourceLaunchId)}`}
+      moduleId={moduleId}
+      sourceLaunchId={sourceLaunchId}
+      step={step}
+    />
   );
 }

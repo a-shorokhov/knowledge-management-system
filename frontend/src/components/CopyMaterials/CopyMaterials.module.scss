@@ -31,6 +31,12 @@
   color: var(--color-text-secondary);
 }
 
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .list {
   display: flex;
   flex-direction: column;

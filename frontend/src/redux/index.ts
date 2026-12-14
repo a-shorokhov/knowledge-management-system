@@ -18,6 +18,12 @@ export {
   draftSelectionChanged,
   draftStarted,
 } from './slices/copyWizardSlice';
-export type { CopyWizardDraft, CopyWizardFields, CopyWizardState, LaunchStatus } from './slices/copyWizardSlice';
+export type {
+  CopyWizardDraft,
+  CopyWizardFields,
+  CopyWizardState,
+  CopyYearSource,
+  LaunchStatus,
+} from './slices/copyWizardSlice';
 export { allToastsCleared, toastDismissed, toastShown, uiReducer } from './slices/uiSlice';
 export type { Toast, ToastTone, UiState } from './slices/uiSlice';

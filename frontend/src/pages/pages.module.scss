@@ -209,6 +209,16 @@
   font-weight: 700;
 }
 
+.tabDisabled {
+  color: var(--color-text-muted);
+  opacity: 0.6;
+  cursor: default;
+
+  &:hover {
+    color: var(--color-text-muted);
+  }
+}
+
 .formSection {
   display: flex;
   flex: 1;
