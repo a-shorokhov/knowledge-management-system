@@ -276,7 +276,7 @@ they are recorded as required checks outside the unit suite:
 
 ## Phase G extension inventory
 
-Approved post-freeze additions from [`REVIEW_DECISION.md`](REVIEW_DECISION.md): 10 copy/keyboard
+Approved post-freeze additions: 10 copy/keyboard
 Vitest cases (G-T1) and 4 cross-page Vitest cases plus 2 Chromium cases (G-T2). Nothing above
 this heading changes: the D1–D6 sections, frozen counts and frozen files stay as recorded. New
 files reuse the existing zone fixtures read-only (`src/test/modules/moduleFixtures.tsx`,
