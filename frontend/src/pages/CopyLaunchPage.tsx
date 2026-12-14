@@ -3,6 +3,8 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { CopyFields } from '../components/CopyFields';
 import { CopyMaterials, selectableMaterialIds } from '../components/CopyMaterials';
+import { CopyRecovery } from '../components/CopyRecovery';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { StatusNotice } from '../components/StatusNotice';
 import { Button, Icon } from '../components/ui';
 import {
@@ -11,8 +13,9 @@ import {
   type LaunchFormErrors,
   type LaunchFormValues,
 } from '../components/LaunchForm';
-import { useCopyDraft } from '../hooks';
+import { useAppDispatch, useCopyAttempt, useCopyDraft } from '../hooks';
 import { useGetLaunchQuery, useListMaterialsQuery, useListStoredFilesQuery } from '../redux/api';
+import { toastShown } from '../redux/slices/uiSlice';
 import { DEFAULT_LAUNCH_VIEW, parseRouteId, paths, type LaunchView } from '../routes/routes';
 import { classNames } from '../utils/classNames';
 import { normalizeApiError } from '../utils/errors';
@@ -61,6 +64,7 @@ interface CopyWizardProps {
 }
 
 function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
+  const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const location = useLocation();
   const sourceQuery = useGetLaunchQuery({ launchId: sourceLaunchId });
@@ -75,6 +79,7 @@ function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
     originView: readOriginView(location.state) ?? DEFAULT_LAUNCH_VIEW,
   });
   const [errors, setErrors] = useState<LaunchFormErrors>({});
+  const [retryOpen, setRetryOpen] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const pendingFocus = useRef<keyof LaunchFormValues | null>(null);
 
@@ -85,6 +90,16 @@ function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
   const materialsError = materialsQuery.error ? normalizeApiError(materialsQuery.error) : null;
   const draft = copyDraft.draft;
   const { reconcileMaterials } = copyDraft;
+  const attempt = useCopyAttempt({
+    moduleId,
+    sourceLaunchId,
+    draft,
+    onSucceeded: (title) => {
+      dispatch(toastShown({ message: `«${title}» успешно создан!`, tone: 'success' }));
+      copyDraft.discard();
+      navigate(paths.launches(moduleId, 'table'));
+    },
+  });
   const arrivedFromFields = readArrivedFromFields(location.state);
 
   const originalFilenames = useMemo(() => {
@@ -148,7 +163,12 @@ function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
     if (step === 'fields') {
       // Step 07 only validates and moves on; nothing is sent from this screen.
       navigate(paths.copyMaterials(moduleId, sourceLaunchId), { state: { fromFields: true } });
+
+      return;
     }
+
+    // Step 08 owns the journaled, single-flight copy POST and its recovery.
+    attempt.submit();
   }
 
   if (source === undefined && !sourceError) {
@@ -303,11 +323,52 @@ function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
           {step === 'fields' ? (
             <p className={styles.hint}>На следующем шаге можно проверить перенос материалов.</p>
           ) : null}
-          <Button type="submit" data-testid="submit-copy">
+          <Button
+            type="submit"
+            data-testid="submit-copy"
+            disabled={attempt.pending || attempt.recovery !== null}
+          >
             Создать копию
           </Button>
         </div>
       </form>
+
+      {step === 'materials' && attempt.recovery ? (
+        <CopyRecovery
+          view={attempt.recovery}
+          pending={attempt.pending}
+          onCheckAgain={attempt.checkAgain}
+          onConfirmCandidate={attempt.confirmCandidate}
+          onRetryFileCleanup={attempt.retryFileCleanup}
+          onRetryCreation={() => setRetryOpen(true)}
+        />
+      ) : null}
+
+      {step === 'materials' && attempt.submitError ? (
+        <StatusNotice tone="error" title="Не удалось создать копию">
+          {attempt.submitError}
+        </StatusNotice>
+      ) : null}
+
+      <ConfirmDialog
+        open={retryOpen}
+        title="Создать копию повторно?"
+        description={
+          <>
+            <p>
+              Предыдущая попытка не подтверждена. Повторное создание может привести к дубликату.
+            </p>
+            <p>Проверьте список запусков модуля и создавайте копию только при необходимости.</p>
+          </>
+        }
+        confirmLabel="Создать копию"
+        pending={attempt.pending}
+        onConfirm={() => {
+          setRetryOpen(false);
+          attempt.retryCreation();
+        }}
+        onCancel={() => setRetryOpen(false)}
+      />
     </div>
   );
 }

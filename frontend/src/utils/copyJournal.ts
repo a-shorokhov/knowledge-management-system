@@ -1,3 +1,4 @@
+import type { LaunchCreateRequest } from '../redux/api/kmsApi.generated';
 import type { CopyWizardDraft, CopyWizardFields } from '../redux/slices/copyWizardSlice';
 import type { LaunchView } from '../routes/routes';
 
@@ -184,4 +185,272 @@ export function discardCopyDraft(scope: CopyDraftScope): void {
   const store = getStore();
 
   store?.removeItem(copyDraftStorageKey(scope));
+}
+
+/**
+ * Copy-attempt journal.
+ *
+ * A submission is journaled under the same account/module/source scope as the
+ * draft: the intent (body, preflight IDs, selection, attempt time) is written
+ * before the `copy_launch` POST, and the accepted destination ID and cleanup
+ * checkpoints are written as they become known. A reload can then resume the
+ * same attempt without repeating the POST. No token or server secret is stored.
+ */
+export const COPY_ATTEMPT_VERSION = 1;
+
+const ATTEMPT_KEY_PREFIX = 'kms.copy-attempt.v1';
+
+/** Cleanup outcome for one deleted destination material; unknown stays unresolved. */
+export interface CopyCleanupCheckpoint {
+  materialId: number;
+  /** The deleted material's own file, only for the documented single-file context. */
+  fileId: number | null;
+  code: string | null;
+  message: string;
+  /** True while the file may still be deleted through the documented context. */
+  retryable: boolean;
+  /** True when the server reported the file as shared; never retried. */
+  protectedFile: boolean;
+}
+
+export interface CopyAttemptRecord extends CopyDraftScope {
+  attemptedAt: string;
+  title: string;
+  body: LaunchCreateRequest;
+  /** Launch IDs the forced preflight returned before the POST. */
+  knownLaunchIds: number[];
+  eligibleMaterialIds: number[];
+  selectedMaterialIds: number[];
+  phase: 'intent' | 'created';
+  newId: number | null;
+  cleanedMaterialIds: number[];
+  unresolvedCleanup: CopyCleanupCheckpoint[];
+}
+
+export function copyAttemptStorageKey(scope: CopyDraftScope): string {
+  return `${ATTEMPT_KEY_PREFIX}:${String(scope.userId)}:${String(scope.moduleId)}:${String(scope.sourceLaunchId)}`;
+}
+
+function isPositiveId(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+function isLaunchIdList(value: unknown): value is number[] {
+  return Array.isArray(value) && value.every(isPositiveId);
+}
+
+function parseAttemptBody(value: unknown): LaunchCreateRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { title, semester, year, status, description } = value;
+
+  if (
+    typeof title !== 'string' ||
+    typeof semester !== 'string' ||
+    !isPositiveId(year) ||
+    (status !== 'draft' && status !== 'active' && status !== 'completed')
+  ) {
+    return null;
+  }
+
+  const body: LaunchCreateRequest = { title, semester, year, status };
+
+  if (description !== undefined) {
+    if (typeof description !== 'string') {
+      return null;
+    }
+
+    body.description = description;
+  }
+
+  for (const key of ['starts_on', 'ends_on'] as const) {
+    const optional = value[key];
+
+    if (optional !== undefined && optional !== null && typeof optional !== 'string') {
+      return null;
+    }
+
+    if (optional !== undefined) {
+      body[key] = optional;
+    }
+  }
+
+  const participantCount = value.participant_count;
+
+  if (
+    participantCount !== undefined &&
+    participantCount !== null &&
+    !(typeof participantCount === 'number' && Number.isSafeInteger(participantCount))
+  ) {
+    return null;
+  }
+
+  if (participantCount !== undefined) {
+    body.participant_count = participantCount;
+  }
+
+  for (const key of ['changes_summary', 'changes_reason'] as const) {
+    const optional = value[key];
+
+    if (optional !== undefined && optional !== null && typeof optional !== 'string') {
+      return null;
+    }
+
+    if (optional !== undefined) {
+      body[key] = optional;
+    }
+  }
+
+  return body;
+}
+
+function parseCleanupCheckpoint(value: unknown): CopyCleanupCheckpoint | null {
+  if (!isRecord(value) || !isPositiveId(value.materialId)) {
+    return null;
+  }
+
+  if (value.fileId !== null && !isPositiveId(value.fileId)) {
+    return null;
+  }
+
+  if (
+    typeof value.message !== 'string' ||
+    typeof value.retryable !== 'boolean' ||
+    typeof value.protectedFile !== 'boolean' ||
+    (value.code !== null && typeof value.code !== 'string')
+  ) {
+    return null;
+  }
+
+  return {
+    materialId: value.materialId,
+    fileId: value.fileId,
+    code: value.code,
+    message: value.message,
+    retryable: value.retryable,
+    protectedFile: value.protectedFile,
+  };
+}
+
+function parseCopyAttempt(raw: string, scope: CopyDraftScope): CopyAttemptRecord | null {
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+
+  if (!isRecord(parsed) || parsed.version !== COPY_ATTEMPT_VERSION) {
+    return null;
+  }
+
+  if (
+    parsed.userId !== scope.userId ||
+    parsed.moduleId !== scope.moduleId ||
+    parsed.sourceLaunchId !== scope.sourceLaunchId
+  ) {
+    return null;
+  }
+
+  const body = parseAttemptBody(parsed.body);
+
+  if (
+    !body ||
+    typeof parsed.title !== 'string' ||
+    typeof parsed.attemptedAt !== 'string' ||
+    !Number.isFinite(Date.parse(parsed.attemptedAt)) ||
+    (parsed.phase !== 'intent' && parsed.phase !== 'created') ||
+    !isLaunchIdList(parsed.knownLaunchIds) ||
+    !isMaterialIdList(parsed.eligibleMaterialIds) ||
+    !isMaterialIdList(parsed.selectedMaterialIds) ||
+    !isLaunchIdList(parsed.cleanedMaterialIds) ||
+    !Array.isArray(parsed.unresolvedCleanup)
+  ) {
+    return null;
+  }
+
+  const newId = parsed.newId;
+
+  if (parsed.phase === 'created' ? !isPositiveId(newId) : newId !== null) {
+    return null;
+  }
+
+  const unresolvedCleanup: CopyCleanupCheckpoint[] = [];
+
+  for (const entry of parsed.unresolvedCleanup) {
+    const checkpoint = parseCleanupCheckpoint(entry);
+
+    if (!checkpoint) {
+      return null;
+    }
+
+    unresolvedCleanup.push(checkpoint);
+  }
+
+  return {
+    userId: scope.userId,
+    moduleId: scope.moduleId,
+    sourceLaunchId: scope.sourceLaunchId,
+    attemptedAt: parsed.attemptedAt,
+    title: parsed.title,
+    body,
+    knownLaunchIds: parsed.knownLaunchIds,
+    eligibleMaterialIds: parsed.eligibleMaterialIds,
+    selectedMaterialIds: parsed.selectedMaterialIds,
+    phase: parsed.phase,
+    newId: parsed.phase === 'created' ? (newId as number) : null,
+    cleanedMaterialIds: parsed.cleanedMaterialIds,
+    unresolvedCleanup,
+  };
+}
+
+/** Restores the attempt of this exact scope; an unusable journal is discarded. */
+export function readCopyAttempt(scope: CopyDraftScope): CopyAttemptRecord | null {
+  const store = getStore();
+
+  if (!store) {
+    return null;
+  }
+
+  const key = copyAttemptStorageKey(scope);
+  const raw = store.getItem(key);
+
+  if (raw === null) {
+    return null;
+  }
+
+  const record = parseCopyAttempt(raw, scope);
+
+  if (!record) {
+    store.removeItem(key);
+  }
+
+  return record;
+}
+
+export function writeCopyAttempt(record: CopyAttemptRecord): void {
+  const store = getStore();
+
+  if (!store) {
+    return;
+  }
+
+  try {
+    store.setItem(
+      copyAttemptStorageKey(record),
+      JSON.stringify({ version: COPY_ATTEMPT_VERSION, ...record }),
+    );
+  } catch {
+    // A full or blocked tab storage only costs reload recovery, never the attempt itself.
+  }
+}
+
+/** Drops the attempt of this scope once it succeeded or was explicitly abandoned. */
+export function clearCopyAttempt(scope: CopyDraftScope): void {
+  const store = getStore();
+
+  store?.removeItem(copyAttemptStorageKey(scope));
 }
