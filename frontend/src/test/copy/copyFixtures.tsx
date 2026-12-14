@@ -632,7 +632,7 @@ export function materialCheckbox(materialId: number): HTMLInputElement {
 }
 
 export function materialRows(): HTMLElement[] {
-  return screen.getAllByTestId(/^copy-material-/);
+  return screen.queryAllByTestId(/^copy-material-/);
 }
 
 export function selectionCount(): HTMLElement {

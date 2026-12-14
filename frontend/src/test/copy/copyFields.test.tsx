@@ -83,7 +83,7 @@ describe('copy launch — fields step (07)', () => {
     await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
 
     expect(submitButton()).toHaveTextContent('Создать копию');
-    expect(screen.getByText(/следующ\w* шаг/i)).toBeInTheDocument();
+    expect(screen.getByText(/следующ.*шаг/i)).toBeInTheDocument();
   });
 
   it('rejects a blank title locally and stays on step 07 without a request', async () => {
