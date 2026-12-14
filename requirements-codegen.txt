@@ -3,7 +3,7 @@
 # Not installed in the API image. Install into an isolated environment and
 # regenerate with the pinned interpreter:
 #
-#   python3.12 -m venv .venv-codegen
+#   python3.13 -m venv .venv-codegen
 #   .venv-codegen/bin/pip install -r requirements-codegen.txt
 #   PYTHON=.venv-codegen/bin/python scripts/gen-contract-models.sh
 #

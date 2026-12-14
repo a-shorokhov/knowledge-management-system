@@ -37,10 +37,6 @@ class ErrorEnvelope(BaseModel):
     error: ErrorDetail
 
 
-class NullValue(BaseModel):
-    pass
-
-
 class TransportErrorDetail(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -207,12 +203,12 @@ class LaunchResponse(BaseModel):
     year: Annotated[int, Field(ge=1, le=9999)]
     semester: Annotated[str, Field(max_length=32, min_length=1)]
     status: Status
-    copied_from_launch_id: Annotated[int | None, Field(...)]
-    starts_on: Annotated[date | None, Field(...)]
-    ends_on: Annotated[date | None, Field(...)]
+    copied_from_launch_id: int | None
+    starts_on: date | None
+    ends_on: date | None
     participant_count: Annotated[int | None, Field(ge=0, le=2147483647)]
-    changes_summary: Annotated[str | None, Field(...)]
-    changes_reason: Annotated[str | None, Field(...)]
+    changes_summary: str | None
+    changes_reason: str | None
     created_at: AwareDatetime
     updated_at: AwareDatetime
 
@@ -242,7 +238,7 @@ class SectionResponse(BaseModel):
     id: int
     launch_id: int
     title: Annotated[str, Field(max_length=255, min_length=1)]
-    description: Annotated[str | None, Field(...)]
+    description: str | None
     position: Annotated[int, Field(ge=0)]
 
 
@@ -294,13 +290,13 @@ class MaterialResponse(BaseModel):
     )
     id: int
     launch_id: int
-    section_id: Annotated[int | None, Field(...)]
+    section_id: int | None
     stored_file_id: int
     title: Annotated[str, Field(max_length=255, min_length=1)]
-    description: Annotated[str | None, Field(...)]
+    description: str | None
     kind: Kind
     position: Annotated[int, Field(ge=0)]
-    copied_from_material_id: Annotated[int | None, Field(...)]
+    copied_from_material_id: int | None
     created_at: AwareDatetime
     updated_at: AwareDatetime
 
@@ -353,14 +349,14 @@ class NoteResponse(BaseModel):
     )
     id: int
     launch_id: int
-    material_id: Annotated[int | None, Field(...)]
-    section_id: Annotated[int | None, Field(...)]
+    material_id: int | None
+    section_id: int | None
     author_id: int
     title: Annotated[str, Field(max_length=255, min_length=1)]
     content: Annotated[str, Field(min_length=1)]
-    problem_or_practice: Annotated[str | None, Field(...)]
-    cause: Annotated[str | None, Field(...)]
-    proposed_solution: Annotated[str | None, Field(...)]
+    problem_or_practice: str | None
+    cause: str | None
+    proposed_solution: str | None
     priority: Priority
     status: Status3
     created_at: AwareDatetime
@@ -397,7 +393,7 @@ class StoredFileResponse(BaseModel):
             max_length=100,
         ),
     ]
-    indexed_at: Annotated[AwareDatetime | None, Field(...)]
+    indexed_at: AwareDatetime | None
     created_at: AwareDatetime
 
 
@@ -526,8 +522,8 @@ class LaunchDesignResponse(BaseModel):
     launch_id: int
     template_version: TemplateVersion
     data: LaunchDesignData
-    created_at: Annotated[AwareDatetime | None, Field(...)]
-    updated_at: Annotated[AwareDatetime | None, Field(...)]
+    created_at: AwareDatetime | None
+    updated_at: AwareDatetime | None
 
 
 class LaunchReflectionReplaceRequest(BaseModel):
@@ -545,12 +541,12 @@ class LaunchReflectionResponse(BaseModel):
         extra='forbid',
     )
     launch_id: int
-    what_went_well: Annotated[str | None, Field(...)]
-    recurring_problems: Annotated[str | None, Field(...)]
-    materials_to_update: Annotated[str | None, Field(...)]
-    decisions_to_keep: Annotated[str | None, Field(...)]
-    created_at: Annotated[AwareDatetime | None, Field(...)]
-    updated_at: Annotated[AwareDatetime | None, Field(...)]
+    what_went_well: str | None
+    recurring_problems: str | None
+    materials_to_update: str | None
+    decisions_to_keep: str | None
+    created_at: AwareDatetime | None
+    updated_at: AwareDatetime | None
 
 
 class AskRequest(BaseModel):
@@ -575,10 +571,10 @@ class SourceResponse(BaseModel):
     material_id: int
     launch_id: int
     title: str
-    page_number: Annotated[int | None, Field(...)]
-    slide_number: Annotated[int | None, Field(...)]
-    sheet_name: Annotated[str | None, Field(...)]
-    cell_range: Annotated[str | None, Field(...)]
+    page_number: int | None
+    slide_number: int | None
+    sheet_name: str | None
+    cell_range: str | None
     chunk_index: Annotated[int, Field(ge=0)]
     download_path: Annotated[
         str, Field(description='Относительный путь /materials/{material_id}/download.')
@@ -616,7 +612,7 @@ class RetrospectiveResponse(BaseModel):
     )
     id: int
     launch_id: int
-    compared_to_launch_id: Annotated[int | None, Field(...)]
+    compared_to_launch_id: int | None
     generated_by_id: int
     content: Annotated[
         str, Field(description='Markdown с четырьмя заголовками и блоком источников.')
@@ -671,7 +667,7 @@ class PreviousLaunchContextResponse(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    source_launch: LaunchResponse | NullValue | None
-    design: LaunchDesignResponse | NullValue | None
+    source_launch: LaunchResponse | None
+    design: LaunchDesignResponse | None
     notes: dict[str, NoteResponse]
-    reflection: LaunchReflectionResponse | NullValue | None
+    reflection: LaunchReflectionResponse | None

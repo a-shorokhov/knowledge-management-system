@@ -4,7 +4,7 @@
 #
 # Tool environment (dev-only, never in the API image):
 #
-#   python3.12 -m venv .venv-codegen
+#   python3.13 -m venv .venv-codegen
 #   .venv-codegen/bin/pip install -r requirements-codegen.txt
 #   PYTHON=.venv-codegen/bin/python scripts/gen-contract-models.sh
 #
@@ -24,7 +24,7 @@ cd "$repo_root"
 "$python_bin" -m datamodel_code_generator \
     --input docs/openapi.yaml --input-file-type openapi \
     --output app/contract_models/models.py \
-    --output-model-type pydantic_v2.BaseModel --target-python-version 3.12 \
+    --output-model-type pydantic_v2.BaseModel --target-python-version 3.13 \
     --openapi-scopes schemas --use-annotated --field-constraints \
     --use-standard-collections --use-union-operator \
     --strict-nullable --disable-timestamp --formatters builtin

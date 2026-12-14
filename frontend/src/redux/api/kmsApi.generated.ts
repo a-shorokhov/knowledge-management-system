@@ -607,7 +607,7 @@ export type GenerateAiRetrospectiveApiResponse =
 export type GenerateAiRetrospectiveApiArg = {
   /** id анализируемого запуска */
   launchId: number;
-  body: RetrospectiveGenerateRequest | NullValue;
+  body: RetrospectiveGenerateRequest | null;
 };
 export type ListAiRetrospectivesApiResponse =
   /** status 200 История. */ RetrospectiveResponseList;
@@ -744,7 +744,6 @@ export type LaunchUpdateRequest = {
   changes_summary?: string | null;
   changes_reason?: string | null;
 };
-export type NullValue = null | null;
 export type DesignPassport = {
   category?: string;
   module_type?: "project" | "non_project" | "mixed";
@@ -814,12 +813,12 @@ export type LaunchReflectionResponse = {
   updated_at: string | null;
 };
 export type PreviousLaunchContextResponse = {
-  source_launch: LaunchResponse | NullValue;
-  design: LaunchDesignResponse | NullValue;
+  source_launch: LaunchResponse | null;
+  design: LaunchDesignResponse | null;
   notes: {
     [key: string]: NoteResponse;
   };
-  reflection: LaunchReflectionResponse | NullValue;
+  reflection: LaunchReflectionResponse | null;
 };
 export type SectionResponse = {
   id: number;

@@ -12,7 +12,6 @@ import {
   type LaunchUpdateRequest,
   type ModuleMap,
   type ModuleResponse,
-  type NullValue,
   type PreviousLaunchContextResponse,
   type RetrospectiveGenerateRequest,
 } from '../../redux/api';
@@ -146,8 +145,7 @@ describe('ID-keyed maps', () => {
 });
 
 describe('representative oneOf and nullable components', () => {
-  it('types NullValue as null and nullable oneOf members accordingly', () => {
-    expectTypeOf<NullValue>().toEqualTypeOf<null>();
+  it('types the required nullable previous-context members as null unions', () => {
     expectTypeOf<PreviousLaunchContextResponse['source_launch']>().toEqualTypeOf<
       LaunchResponse | null
     >();
