@@ -17,6 +17,13 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
+    // The disposable CI/E2E Chromium runs inside the Nix FHS sandbox on a
+    // constrained GitHub runner. Its user-namespace sandbox and 64 MiB /dev/shm
+    // make headless Chromium exit on first navigation; these test-only flags
+    // keep the browser process alive (no production artifact is affected).
+    launchOptions: {
+      args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+    },
   },
   projects: [
     {
