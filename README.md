@@ -217,6 +217,47 @@ PYTHONPATH=app python -m unittest discover -s tests -p 'test_*.py' -v
 
 Настройки тестовой БД берутся из переменной `KMS_TEST_DATABASE_URL`. **Не направляйте тесты на рабочую БД:** сценарии миграций и тестирования могут менять или удалять тестовые данные.
 
+## Воспроизводимые окружения (Nix)
+
+`flake.nix` фиксирует nixpkgs (`flake.lock`) и даёт три devshell-а. Nix ставит только интерпретаторы и инструменты; зависимости проекта создаются рецептами `just`.
+
+```bash
+nix develop .#frontend   # Node 24/npm 11, just, git — фронтенд и кодогенерация клиента
+nix develop .#backend    # Python 3.12 (как в CI), pip/venv, psql, docker и docker compose
+nix develop              # обе цепочки инструментов
+```
+
+Рецепты запускаются через нужный shell:
+
+```bash
+nix develop .#frontend --command just --list   # frontend: fe-*
+nix develop .#backend  --command just --list   # backend: be-*
+nix develop            --command just gen       # перегенерировать клиент и модели
+nix develop            --command just gen-check # проверить, что генерация совпадает с контрактом
+```
+
+Основные рецепты:
+
+| Рецепт | Действие |
+|---|---|
+| `just fe-install`, `fe-dev`, `fe-typecheck`, `fe-build`, `fe-lint` | `npm ci`, Vite на `127.0.0.1:15173`, `tsc`, сборка, `eslint` |
+| `just fe-test`, `fe-test-coverage` | Vitest в однократном режиме, покрытие |
+| `just e2e-up`, `fe-e2e-seed`, `fe-e2e`, `e2e-down` | одноразовый Compose-стенд, фикстуры, Playwright в FHS-песочнице, удаление стенда |
+| `just be-venv`, `be-install` | `.venv` на Python 3.12 и `requirements.txt` |
+| `just be-test` | весь `tests/` на одноразовом PostgreSQL 18 + pgvector |
+| `just be-test-contract` | контрактные и модельные тесты без БД |
+| `just gen-setup` | `.venv-codegen` из `requirements-codegen.txt` |
+| `just gen`, `gen-api`, `gen-models` | генерация из `docs/openapi.yaml` |
+| `just gen-check` | проверка генерации без изменения рабочего дерева |
+| `just check` | typecheck, lint, unit-тесты и контрактные тесты без БД |
+
+Замечания:
+
+- `just be-test` сам создаёт и удаляет контейнер `kms-test-db` (`pgvector/pgvector:0.8.7-pg18-bookworm`, `127.0.0.1:55432`) с теми же переменными, что в GitHub Actions; хостовый PostgreSQL не нужен и в рабочую БД тесты не попадают.
+- `just gen-check` перегенерирует оба файла и восстанавливает их даже при ошибке генерации; нужны `node_modules` (`just fe-install`) и `.venv-codegen` (`just gen-setup`).
+- `just fe-e2e` запускает Chromium в FHS-песочнице из `flake.nix` (`nix build .#playwright-fhs`, путь доступен как `$KMS_PLAYWRIGHT_FHS`): Nix даёт загрузчик, библиотеки Chromium и Node 24/npm, а сам браузер Playwright скачивается отдельно (`npx playwright install chromium`). Вне shell-ов рецепт откатывается на обычный `npm run e2e`; подробности — `frontend/README.md`, раздел «Browser execution on NixOS».
+- `python3` в shell-е — 3.12 (интерпретатор CI), интерпретатор образа API (3.13) доступен как `$KMS_PYTHON_313`.
+
 ## Служебная очистка S3
 
 Для повторной обработки отложенных задач удаления файлов предусмотрена команда:
@@ -243,9 +284,13 @@ app/
   worker.py      # Фоновая индексация
 alembic/         # Миграции БД
 docs/           # OpenAPI-контракт и руководство по API
+frontend/       # React/TypeScript UI, RTK Query client, Vitest/Playwright
 tests/          # Автоматизированные проверки
 compose.yaml     # Docker Compose
 Dockerfile       # Контейнер backend
+flake.nix        # Devshell-ы Nix: frontend, backend, default
+flake.lock       # Зафиксированная ревизия nixpkgs
+justfile         # Рецепты just для кодогенерации, фронтенда и тестов
 .env.example     # Шаблон локальной конфигурации
 README.md        # Эта документация
 ```

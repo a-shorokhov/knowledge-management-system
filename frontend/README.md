@@ -1,16 +1,17 @@
 # KMS frontend
 
-React + TypeScript (strict) + Vite application for the KMS contract-first program.
+React + TypeScript (strict) + Vite application for KMS.
 `SPEC.md` is the product/behavior specification; `../docs/openapi.yaml` is the canonical
-OpenAPI 3.0.3 contract. This scaffold provides the shell, layers, generated API client,
-test harness and real-backend E2E stack. Screen behavior is implemented in later phases.
+OpenAPI 3.0.3 contract. The app implements the nine design screens, the generated RTK Query
+client, the copy workflow and recovery journal, and the real-backend Vitest/Playwright suite.
 
 ## Prerequisites
 
 - Node.js 24, npm 11
 - Docker (for the real-backend E2E stack only)
 - Playwright Chromium: `npx playwright install chromium`
-  (CI on a bare Linux image: `npx playwright install --with-deps chromium`)
+  (CI on a bare Linux image: `npx playwright install --with-deps chromium`;
+  NixOS runs the specs through the flake's `playwright-fhs` sandbox, see below)
 
 ## Install and scripts
 
@@ -86,12 +87,13 @@ contract or the YAML to satisfy tooling.
 Vitest + jsdom + React Testing Library + MSW with the real Redux store and generated
 endpoints. `src/test/setup.ts` fails any unhandled request, resets MSW handlers, session
 storage and timers after each test; `renderWithProviders` creates a per-test store and a
-memory router. The single scaffold smoke test proves router + shell render and that a
-generated endpoint round-trips through the store middleware against MSW.
+memory router. The suite covers transport/auth/session, modules, launches, the copy
+draft/readiness/recovery paths, accessibility and responsive behavior; `TEST_MATRIX.md`
+maps requirements and post-review cases to files.
 
 ## Real-backend E2E stack
 
-The Playwright browser tests live in `e2e/` (added in the test phase). The harness starts a
+The Playwright browser tests live in `e2e/`. The harness starts a
 disposable Compose project: PostgreSQL 18 + pgvector (root `compose.yaml`), pinned MinIO
 (`bitnamilegacy/minio:2025.4.22`), a one-shot idempotent bucket initializer, and the API
 built from the root Dockerfile (Alembic migrations run in `app/start.py`). `AI_ENABLED=false`,
@@ -140,7 +142,7 @@ Notes:
 - Readiness requires a successful authenticated read; `/docs` returning 200 is not enough.
 - Compose logs on failure: `$COMPOSE logs --no-color api minio bucket-init`.
 - Playwright traces/reports, test output and storage state stay out of git.
-- `npx playwright test --list` works without a browser download; it only lists the 12
+- `npx playwright test --list` works without a browser download; it only lists the 14
   tests and is not an E2E run. See "Browser execution on NixOS" below for a runnable
   Chromium.
 - The seed helper authenticates as `e2e-teacher` with the credentials in
@@ -150,28 +152,32 @@ Notes:
 
 Executing the browser specs needs a Chromium that can start on the host. Plain Linux/CI
 installs Playwright's bundled browser with `npx playwright install --with-deps chromium`.
-On NixOS that download cannot load its FHS loader and shared libraries, so Playwright must
-run inside a `buildFHSEnv` wrapper that provides `libgbm`, GTK, NSS, ALSA and the X
-libraries.
+On NixOS that download cannot load its FHS loader and shared libraries, so Playwright runs
+inside the flake's `buildFHSEnv` sandbox — `packages.<system>.playwright-fhs` in
+`flake.nix`. It supplies the Chromium runtime libraries (`libgbm`, GTK3, NSS/nspr, ALSA,
+cups, the X libraries, …) plus Node 24/npm, so the test runner, the browser and the Vite
+web server Playwright starts all run in one FHS root. `$HOME` is bound, so Playwright
+reuses `~/.cache/ms-playwright`; download the browser once with
+`npx playwright install chromium` (the sandbox does not ship a browser build).
 
-The working wrapper on this host is
-`/nix/store/ck5c1xpcph6ljxzhl1ngwppbhmm6x938-kms-playwright-fhs/bin/kms-playwright-fhs`;
-the older `/nix/store/9cdd613988w9qg39y1brnva2xn2b9ljx-kms-playwright-fhs` build cannot
-load `libgbm.so.1` and must not be used. With the Compose stack up and seeded, execute the
-specs from the repository root as:
+Build the wrapper once and run it with an explicit `-c` command:
 
 ```bash
-/nix/store/ck5c1xpcph6ljxzhl1ngwppbhmm6x938-kms-playwright-fhs/bin/kms-playwright-fhs \
-  -c 'cd frontend && npm run e2e'
+nix build .#playwright-fhs
+./result/bin/kms-playwright-fhs -c 'cd frontend && npm run e2e'
 ```
 
-The store hash is host-specific: rebuild the wrapper with the same package list on another
-NixOS machine, or use the CI Playwright image. Report only commands that actually started
-Chromium as executed E2E runs; `--list` output proves discovery alone.
+The dev shells export `KMS_PLAYWRIGHT_FHS` pointing at that wrapper and `just fe-e2e` uses
+it when set, so the whole flow goes through the recipes:
 
-## Not implemented in the scaffold
+```bash
+nix develop --command just e2e-up              # disposable Compose stack
+nix develop --command just fe-e2e-seed         # fixtures
+nix develop .#frontend --command just fe-e2e   # 14 Chromium specs inside the sandbox
+nix develop --command just e2e-down            # always, including on failure
+```
 
-Screens render the design shell, route structure, form primitives and stable accessible
-names/test ids only. Data loading, mutations, dialogs, menus, copy-wizard orchestration,
-recovery journals, cache invalidation and validation are implemented in later phases; the
-scaffold contains no fabricated API behavior and no hand-written transport endpoints.
+Outside the shells `just fe-e2e` falls back to a plain `npm run e2e`; on non-Nix Linux use
+that or the CI Playwright image. Earlier revisions hard-coded a host-specific
+`/nix/store/…-kms-playwright-fhs` path — that is legacy, use the flake package instead. No
+tracked recipe contains a store path.
