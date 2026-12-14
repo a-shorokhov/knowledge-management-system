@@ -26,13 +26,12 @@
         pkgs.nodejs_24
       ];
 
-      # python3 is 3.12 — the interpreter .github/workflows/tests.yml runs, so
-      # `just be-install` creates a CI-matching venv. The API image runs 3.13;
-      # it is exported as KMS_PYTHON_313 rather than added to PATH, because two
-      # Python packages cannot both own bin/python3 in one profile.
+      # python3 is 3.13 — the same minor as the API image
+      # (python:3.13-slim-bookworm), so `just be-install` creates a venv that
+      # matches the production runtime as well as the non-Docker checks.
       backendPackages = pkgs: [
-        pkgs.python312
-        pkgs.python312Packages.pip  # pip/venv; project dependencies belong in .venv
+        pkgs.python313
+        pkgs.python313Packages.pip  # pip/venv; project dependencies belong in .venv
         pkgs.postgresql             # psql/pg_isready for the disposable pgvector harness
         pkgs.docker-client          # docker CLI for the disposable container/Compose harness
         pkgs.docker-compose
@@ -129,13 +128,12 @@
             '';
           };
 
-          # Python 3.12 + just/git + psql + docker compose: venv creation, backend
+          # Python 3.13 + just/git + psql + docker compose: venv creation, backend
           # tests on the disposable PostgreSQL/pgvector harness, codegen venv.
           backend = devShell pkgs backendPackages {
-            KMS_PYTHON_313 = "${pkgs.python313}/bin/python3.13";
             shellHook = ''
               echo "KMS backend shell — $(python3 --version), $(psql --version)"
-              echo "python3 is the CI interpreter; the API image interpreter is \$KMS_PYTHON_313"
+              echo "python3 matches the API image interpreter (3.13)"
               echo "Recipes: just --list  (nix develop .#backend --command just be-test)"
             '';
           };
@@ -143,7 +141,6 @@
           # Both toolchains, for `just gen`, `just gen-check`, `just check` and the
           # disposable E2E stack recipes.
           default = devShell pkgs allPackages {
-            KMS_PYTHON_313 = "${pkgs.python313}/bin/python3.13";
             KMS_PLAYWRIGHT_FHS = playwrightWrapper;
             shellHook = ''
               echo "KMS shell — node $(node --version), $(python3 --version), $(psql --version)"

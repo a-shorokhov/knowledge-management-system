@@ -49,6 +49,25 @@ help:
 # Non-mutating checks: typecheck, lint, unit tests, DB-free backend tests.
 check: fe-typecheck fe-lint fe-test be-test-contract
 
+# ---------------------------------------------------------------- helpers ----
+
+# Fail early instead of letting pip write into a venv another interpreter owns.
+# .venv/.venv-codegen are git-ignored, so recreating one is a local decision; the
+# guard only reports the commands to do it.
+[private]
+_venv-python-guard venv python recipe:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ ! -x "{{python}}" ]; then
+        exit 0
+    fi
+    if ! "{{python}}" -c 'import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 13) else 1)'; then
+        echo "error: {{venv}} was created by $("{{python}}" -V 2>&1); this shell provides Python 3.13" >&2
+        echo "       Recreate only that venv, then rerun the recipe:" >&2
+        echo "           rm -rf {{venv}} && just {{recipe}}" >&2
+        exit 1
+    fi
+
 # ---------------------------------------------------------------- codegen ----
 
 # Regenerate the frontend RTK Query client from docs/openapi.yaml.
@@ -58,7 +77,7 @@ gen-api:
 
 # Create/refresh the isolated codegen venv pinned by requirements-codegen.txt.
 [group('codegen')]
-gen-setup:
+gen-setup: (_venv-python-guard codegen_venv codegen_python "gen-setup")
     #!/usr/bin/env bash
     set -euo pipefail
     if [ ! -x "{{codegen_python}}" ]; then
@@ -183,9 +202,9 @@ e2e-down:
 
 # ---------------------------------------------------------------- backend ----
 
-# Create .venv with the shell's python3 (3.12, the CI interpreter).
+# Create .venv with the shell's python3 (3.13, the API image interpreter).
 [group('backend')]
-be-venv:
+be-venv: (_venv-python-guard backend_venv backend_python "be-install")
     #!/usr/bin/env bash
     set -euo pipefail
     if [ ! -x "{{backend_python}}" ]; then
