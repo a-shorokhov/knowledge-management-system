@@ -4,7 +4,9 @@
  * The generated API defines no automatic tags (`tag: false` in the codegen
  * config) so cache ownership stays explicit in one hand-written place. Entity
  * hooks add `providesTags`/`invalidatesTags` in the implementation phase; the
- * names here are the only accepted tag vocabulary.
+ * names here are the only accepted tag vocabulary. `src/redux/api/index.ts`
+ * applies them to the generated endpoints because the generated file is frozen
+ * and this module is imported by the base API itself.
  */
 export const KMS_TAG_TYPES = [
   'ModuleList',

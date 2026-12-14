@@ -1,20 +1,30 @@
 import { Link } from 'react-router-dom';
 
-import type { ModuleResponse } from '../../redux/api/kmsApi.generated';
+import type { ModuleResponse } from '../../redux/api';
 import { paths } from '../../routes/routes';
+import { ResourceActions } from '../ResourceActions';
 import { Icon } from '../ui';
 import styles from './ModuleCard.module.scss';
 
+/** `undefined` = pending, `null` = failed; a failed count is never rendered as 0. */
+export type ModuleLaunchCount = number | null | undefined;
+
 interface ModuleCardProps {
   module: ModuleResponse;
-  /** `undefined` = pending, `null` = failed; the card never renders a failed count as 0. */
-  launchCount: number | null | undefined;
-  onOpenActions: () => void;
+  launchCount: ModuleLaunchCount;
+  onEdit: (module: ModuleResponse) => void;
+  onDelete: (module: ModuleResponse) => void;
 }
 
-export function ModuleCard({ module, launchCount, onOpenActions }: ModuleCardProps) {
-  const countLabel = launchCount === undefined ? 'Запуски: …' : launchCount === null ? 'Запуски: —' : `Запуски: ${launchCount}`;
+function countLabel(count: ModuleLaunchCount): string {
+  if (count === undefined) {
+    return 'Запуски: …';
+  }
 
+  return count === null ? 'Запуски: —' : `Запуски: ${count}`;
+}
+
+export function ModuleCard({ module, launchCount, onEdit, onDelete }: ModuleCardProps) {
   return (
     <article className={styles.card} data-testid={`module-card-${module.id}`}>
       <div className={styles.body}>
@@ -22,24 +32,38 @@ export function ModuleCard({ module, launchCount, onOpenActions }: ModuleCardPro
           <span className={styles.iconBox}>
             <Icon name="modules" className={styles.icon} />
           </span>
-          <button
-            type="button"
-            className={styles.actionsButton}
-            aria-label={`Ещё действия: ${module.title}`}
-            data-testid={`module-actions-${module.id}`}
-            onClick={onOpenActions}
+          <ResourceActions
+            triggerLabel={`Ещё действия: ${module.title}`}
+            testId={`module-actions-${module.id}`}
           >
-            <Icon name="more" className={styles.icon} />
-          </button>
+            <button
+              type="button"
+              role="menuitem"
+              className={styles.menuItem}
+              onClick={() => onEdit(module)}
+            >
+              <Icon name="edit" className={styles.menuIcon} />
+              Редактировать модуль
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className={styles.menuItem}
+              onClick={() => onDelete(module)}
+            >
+              <Icon name="delete" className={styles.menuIcon} />
+              Удалить модуль
+            </button>
+          </ResourceActions>
         </div>
         <h2 className={styles.title}>
           <Link className={styles.titleLink} to={paths.module(module.id)}>
             {module.title}
           </Link>
         </h2>
-        <p className={styles.description}>{module.description}</p>
+        {module.description ? <p className={styles.description}>{module.description}</p> : null}
       </div>
-      <div className={styles.footer}>{countLabel}</div>
+      <div className={styles.footer}>{countLabel(launchCount)}</div>
     </article>
   );
 }
