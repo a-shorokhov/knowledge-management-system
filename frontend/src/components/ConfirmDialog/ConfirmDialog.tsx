@@ -25,6 +25,12 @@ interface ConfirmDialogProps {
    * e.g. the delete confirmation opened from a launch row removed on success.
    */
   fallbackFocus?: () => HTMLElement | null;
+  /**
+   * The confirmed action removes the invoker (a delete confirmation opened from
+   * the row it deletes), so focus skips the doomed invoker and goes to the caller's
+   * surviving list control.
+   */
+  preferFallbackOnConfirm?: boolean;
 }
 
 const FOCUSABLE_SELECTOR = [
@@ -58,6 +64,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   fallbackFocus,
+  preferFallbackOnConfirm = false,
 }: ConfirmDialogProps) {
   const titleId = useId();
   const descriptionId = useId();
@@ -65,14 +72,30 @@ export function ConfirmDialog({
   const invokerRef = useRef<HTMLElement | null>(null);
   const wasOpenRef = useRef(false);
   const fallbackFocusRef = useRef(fallbackFocus);
+  const preferFallbackRef = useRef(preferFallbackOnConfirm);
+  const confirmedRef = useRef(false);
 
   useEffect(() => {
     fallbackFocusRef.current = fallbackFocus;
-  }, [fallbackFocus]);
+    preferFallbackRef.current = preferFallbackOnConfirm;
+  }, [fallbackFocus, preferFallbackOnConfirm]);
 
   const restoreFocus = useCallback(() => {
     const invoker = invokerRef.current;
+    const preferFallback = preferFallbackRef.current && confirmedRef.current;
+
     invokerRef.current = null;
+    confirmedRef.current = false;
+
+    if (preferFallback) {
+      const survivor = fallbackFocusRef.current?.();
+
+      if (survivor) {
+        survivor.focus();
+
+        return;
+      }
+    }
 
     if (invoker?.isConnected) {
       invoker.focus();
@@ -174,7 +197,13 @@ export function ConfirmDialog({
           <Button variant="ghost" onClick={onCancel} disabled={pending}>
             {cancelLabel}
           </Button>
-          <Button onClick={onConfirm} disabled={pending}>
+          <Button
+            onClick={() => {
+              confirmedRef.current = true;
+              onConfirm();
+            }}
+            disabled={pending}
+          >
             {confirmLabel}
           </Button>
         </div>

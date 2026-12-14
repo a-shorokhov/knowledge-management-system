@@ -348,3 +348,35 @@
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* Recovery area of the copy wizard: reachable by keyboard and locally scrollable. */
+.recoveryRegion {
+  @include panel-surface;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-height: 320px;
+  padding: 20px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-text-primary);
+    outline-offset: 2px;
+  }
+}
+
+.recoveryTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 24px;
+}
+
+.recoveryStatus {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-text-secondary);
+}

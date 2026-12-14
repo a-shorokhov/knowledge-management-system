@@ -82,6 +82,12 @@ function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
   const [retryOpen, setRetryOpen] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const pendingFocus = useRef<keyof LaunchFormValues | null>(null);
+  /**
+   * Step 08 always offers a focusable recovery area; once this wizard session
+   * dispatches an attempt, that area is owned by the attempt itself (its recovery
+   * view or a definite submit error), so the idle placeholder stops rendering.
+   */
+  const [attemptStarted, setAttemptStarted] = useState(false);
 
   const seasons = useMemo(() => semesterOptions(), []);
   const source = sourceQuery.data;
@@ -168,6 +174,7 @@ function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
     }
 
     // Step 08 owns the journaled, single-flight copy POST and its recovery.
+    setAttemptStarted(true);
     attempt.submit();
   }
 
@@ -332,6 +339,22 @@ function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
           </Button>
         </div>
       </form>
+
+      {step === 'materials' && attempt.recovery === null && !attemptStarted ? (
+        <section
+          className={styles.recoveryRegion}
+          data-testid="copy-recovery"
+          tabIndex={0}
+          aria-labelledby="copy-recovery-idle-title"
+        >
+          <h2 id="copy-recovery-idle-title" className={styles.recoveryTitle}>
+            Восстановление копирования
+          </h2>
+          <p className={styles.recoveryStatus} role="status">
+            Незавершённых попыток копирования нет.
+          </p>
+        </section>
+      ) : null}
 
       {step === 'materials' && attempt.recovery ? (
         <CopyRecovery

@@ -86,6 +86,13 @@ function survivingListControl(): HTMLElement | null {
   );
 }
 
+interface DeleteFailure {
+  launchId: number;
+  message: string;
+  /** A transport failure leaves the outcome unknown; the list is re-read instead. */
+  unconfirmed: boolean;
+}
+
 interface LaunchAreaProps {
   moduleId: number;
   view: LaunchView;
@@ -96,13 +103,13 @@ function LaunchArea({ moduleId, view }: LaunchAreaProps) {
   const navigate = useNavigate();
   const moduleQuery = useGetModuleQuery({ moduleId });
   const launchesQuery = useListLaunchesQuery({ moduleId });
-  const [deleteLaunch, deleteState] = useDeleteLaunchMutation();
+  const [deleteLaunch] = useDeleteLaunchMutation();
   const [deleteModule, moduleDeleteState] = useDeleteModuleMutation();
   const cleanup = useStoredFileCleanup();
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<LaunchResponse | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<LaunchResponse | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteFailure, setDeleteFailure] = useState<DeleteFailure | null>(null);
   const [moduleFormOpen, setModuleFormOpen] = useState(false);
   const [moduleDeleteOpen, setModuleDeleteOpen] = useState(false);
   const [moduleDeleteError, setModuleDeleteError] = useState<string | null>(null);
@@ -189,29 +196,53 @@ function LaunchArea({ moduleId, view }: LaunchAreaProps) {
         ? 'Загрузка запусков…'
         : null;
 
-  async function handleConfirmDelete() {
-    if (!deleteTarget) {
-      return;
-    }
-
-    setDeleteError(null);
+  async function runDeleteLaunch(launchId: number): Promise<void> {
+    setDeleteFailure(null);
 
     try {
-      await deleteLaunch({ launchId: deleteTarget.id }).unwrap();
-      // Await the refresh so the removed row is gone before the dialog hands focus back.
+      await deleteLaunch({ launchId }).unwrap();
+      // Await the refresh so the removed row is gone before the list reports the outcome.
       await launchesQuery.refetch();
-      setDeleteTarget(null);
     } catch (raw) {
       const error = normalizeApiError(raw);
 
       if (isCommittedParentCleanupFailure(error)) {
         cleanup.report(error);
         await launchesQuery.refetch();
-        setDeleteTarget(null);
-      } else {
-        setDeleteError(error.message);
+
+        return;
       }
+
+      if (error.kind === 'network') {
+        // No response: the launch may already be gone, so re-read instead of guessing.
+        await launchesQuery.refetch();
+        setDeleteFailure({ launchId, message: error.message, unconfirmed: true });
+
+        return;
+      }
+
+      if (error.httpStatus === 404) {
+        // Already absent, which is the requested end state; a fresh read confirms it.
+        await launchesQuery.refetch();
+
+        return;
+      }
+
+      setDeleteFailure({ launchId, message: error.message, unconfirmed: false });
     }
+  }
+
+  function handleConfirmDelete() {
+    const target = deleteTarget;
+
+    if (!target) {
+      return;
+    }
+
+    // Confirming ends the dialog's job: closing it here hands focus back to a
+    // surviving list control even when the row's own trigger is removed.
+    setDeleteTarget(null);
+    void runDeleteLaunch(target.id);
   }
 
   async function handleConfirmModuleDelete() {
@@ -245,6 +276,28 @@ function LaunchArea({ moduleId, view }: LaunchAreaProps) {
           {cleanup.warning.protectedFileIds.length > 0 ? (
             <p>Файл используется другой записью и не будет удалён автоматически.</p>
           ) : null}
+        </StatusNotice>
+      ) : null}
+
+      {deleteFailure ? (
+        <StatusNotice
+          tone="error"
+          title={
+            deleteFailure.unconfirmed
+              ? 'Не удалось подтвердить удаление запуска'
+              : 'Не удалось удалить запуск'
+          }
+          onRetry={
+            deleteFailure.unconfirmed
+              ? undefined
+              : () => {
+                  void runDeleteLaunch(deleteFailure.launchId);
+                }
+          }
+        >
+          {deleteFailure.unconfirmed
+            ? `${deleteFailure.message}. Список запусков перечитан: запуск может быть уже удалён, проверьте его перед повтором.`
+            : deleteFailure.message}
         </StatusNotice>
       ) : null}
 
@@ -354,7 +407,7 @@ function LaunchArea({ moduleId, view }: LaunchAreaProps) {
                   navigate(paths.copyFields(moduleId, launch.id), { state: { originView: view } });
                 }}
                 onDelete={(launch) => {
-                  setDeleteError(null);
+                  setDeleteFailure(null);
                   setDeleteTarget(launch);
                 }}
               />
@@ -393,19 +446,13 @@ function LaunchArea({ moduleId, view }: LaunchAreaProps) {
             open={deleteTarget !== null}
             title={deleteTarget ? `Удалить запуск «${deleteTarget.title}»?` : 'Удалить запуск?'}
             description={
-              <>
-                <p>Запуск, его материалы, заметки и связанные файлы будут удалены. Действие необратимо.</p>
-                {deleteError ? <p role="alert">{deleteError}</p> : null}
-              </>
+              <p>Запуск, его материалы, заметки и связанные файлы будут удалены. Действие необратимо.</p>
             }
             confirmLabel="Удалить запуск"
-            pending={deleteState.isLoading}
-            onConfirm={() => {
-              void handleConfirmDelete();
-            }}
+            preferFallbackOnConfirm
+            onConfirm={handleConfirmDelete}
             onCancel={() => {
               setDeleteTarget(null);
-              setDeleteError(null);
             }}
             fallbackFocus={survivingListControl}
           />
