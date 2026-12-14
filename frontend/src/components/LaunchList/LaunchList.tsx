@@ -1,6 +1,7 @@
 import type { LaunchMap, LaunchResponse } from '../../redux/api/kmsApi.generated';
 import type { CountState } from '../../hooks/useBoundedCounts';
 import type { LaunchView } from '../../routes/routes';
+import { classNames } from '../../utils/classNames';
 import { formatDateRange } from '../../utils/date';
 import { launchOriginLabel, launchStatusLabel, sortLaunchesDescending } from '../../utils/launch';
 import { ResourceActions } from '../ResourceActions';
@@ -48,7 +49,13 @@ function LaunchActions({ launch, onEdit, onCopy, onDelete }: LaunchActionsProps)
         <Icon name="copy" className={styles.menuIcon} />
         Скопировать запуск
       </button>
-      <button type="button" role="menuitem" className={styles.menuItem} onClick={() => onDelete(launch)}>
+      <div className={styles.menuDivider} role="separator" />
+      <button
+        type="button"
+        role="menuitem"
+        className={classNames(styles.menuItem, styles.menuItemDanger)}
+        onClick={() => onDelete(launch)}
+      >
         <Icon name="delete" className={styles.menuIcon} />
         Удалить запуск
       </button>

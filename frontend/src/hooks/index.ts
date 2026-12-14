@@ -6,6 +6,7 @@ export type {
   CopyAttemptController,
   CopyRecoveryCandidate,
   CopyRecoveryView,
+  CopySourceReadiness,
 } from './useCopyAttempt';
 export { COUNT_READ_CONCURRENCY, useBoundedCounts } from './useBoundedCounts';
 export type { CountKey, CountLoader, CountState } from './useBoundedCounts';

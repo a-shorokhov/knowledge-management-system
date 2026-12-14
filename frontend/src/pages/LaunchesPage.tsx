@@ -201,14 +201,14 @@ function LaunchArea({ moduleId, view }: LaunchAreaProps) {
 
     try {
       await deleteLaunch({ launchId }).unwrap();
-      // Await the refresh so the removed row is gone before the list reports the outcome.
-      await launchesQuery.refetch();
+      // The mutation retires this launch's detail tag, which invalidates every cached
+      // module launch list that contains it, so the committed removal reaches the cache
+      // even when this page was left while the DELETE was outstanding.
     } catch (raw) {
       const error = normalizeApiError(raw);
 
       if (isCommittedParentCleanupFailure(error)) {
         cleanup.report(error);
-        await launchesQuery.refetch();
 
         return;
       }
@@ -222,9 +222,7 @@ function LaunchArea({ moduleId, view }: LaunchAreaProps) {
       }
 
       if (error.httpStatus === 404) {
-        // Already absent, which is the requested end state; a fresh read confirms it.
-        await launchesQuery.refetch();
-
+        // Already absent, which is the requested end state; the invalidation confirms it.
         return;
       }
 
@@ -323,7 +321,7 @@ function LaunchArea({ moduleId, view }: LaunchAreaProps) {
                 <h1 className={pageStyles.title}>{module.title}</h1>
                 {module.description ? <p className={pageStyles.subtitle}>{module.description}</p> : null}
               </div>
-              <ResourceActions triggerLabel="Действия" testId="module-launch-actions">
+              <ResourceActions triggerLabel="Действия" visibleLabel="Действия" testId="module-launch-actions">
                 <button
                   type="button"
                   role="menuitem"

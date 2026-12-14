@@ -12,11 +12,14 @@ import {
 import { createPortal } from 'react-dom';
 
 import { Icon } from '../ui';
+import { classNames } from '../../utils/classNames';
 import styles from './ResourceActions.module.scss';
 
 interface ResourceActionsProps {
   /** Contextual trigger name, e.g. «Меню Запуск 2». */
   triggerLabel: string;
+  /** Visible trigger text; omitted for the icon-only contextual row triggers. */
+  visibleLabel?: string;
   /** Menu items; each one is a `role="menuitem"` control supplied by the caller. */
   children: ReactNode;
   testId?: string;
@@ -42,7 +45,7 @@ function menuItems(container: HTMLElement | null): HTMLElement[] {
  * Contextual actions menu: labelled disclosure trigger, arrow/Enter/Space/Escape
  * keys, outside-pointer dismissal and an overlay that escapes scroll clipping.
  */
-export function ResourceActions({ triggerLabel, children, testId }: ResourceActionsProps) {
+export function ResourceActions({ triggerLabel, visibleLabel, children, testId }: ResourceActionsProps) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<MenuPosition>({ top: 0, left: 0 });
   const menuId = useId();
@@ -186,7 +189,7 @@ export function ResourceActions({ triggerLabel, children, testId }: ResourceActi
       <button
         ref={triggerRef}
         type="button"
-        className={styles.trigger}
+        className={classNames(styles.trigger, visibleLabel ? styles.triggerWithLabel : undefined)}
         aria-label={triggerLabel}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -195,6 +198,7 @@ export function ResourceActions({ triggerLabel, children, testId }: ResourceActi
         onClick={() => setOpen((value) => !value)}
         onKeyDown={handleKeyDown}
       >
+        {visibleLabel ? <span className={styles.label}>{visibleLabel}</span> : null}
         <Icon name="more" className={styles.icon} />
       </button>
       {open

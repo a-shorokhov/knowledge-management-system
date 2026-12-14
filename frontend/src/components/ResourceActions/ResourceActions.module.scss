@@ -27,6 +27,20 @@
   height: 16px;
 }
 
+/* Module-level trigger carries its visible name; row triggers stay icon-only. */
+.triggerWithLabel {
+  gap: 6px;
+  width: auto;
+  padding: 0 12px;
+}
+
+.label {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+}
+
 /* Portalled to the document so a scrolling table cannot clip the overlay. */
 .menu {
   position: fixed;

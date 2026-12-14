@@ -35,8 +35,10 @@ const authSlice = createSlice({
       state.status = 'unknown';
     },
     /**
-     * A successful login already authenticated the credentials on the server, so
-     * the protected area may open before the account snapshot is read.
+     * The credentials themselves were accepted, but the account snapshot could
+     * not be read. The protected area opens without a verified identity only so a
+     * transient `get_me` failure is not reported as rejected credentials; screens
+     * keep their own read errors and account-scoped work stays closed.
      */
     sessionStarted(state, action: PayloadAction<string>) {
       state.token = action.payload;

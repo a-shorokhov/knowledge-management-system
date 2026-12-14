@@ -7,6 +7,7 @@ import type {
   DeleteModuleApiArg,
   GetLaunchApiArg,
   GetModuleApiArg,
+  LaunchMap,
   LaunchResponse,
   ListLaunchesApiArg,
   ListMaterialsApiArg,
@@ -61,8 +62,12 @@ baseApi.enhanceEndpoints({
       ],
     },
     listLaunches: {
-      providesTags: (_result: unknown, _error: unknown, arg: ListLaunchesApiArg) => [
+      // A list also owns the detail tag of every launch it contains, so a launch
+      // deletion can invalidate the module list that holds it without the deleting
+      // page having to know or still own that list.
+      providesTags: (result: LaunchMap | undefined, _error: unknown, arg: ListLaunchesApiArg) => [
         launchTags.list(arg.moduleId),
+        ...Object.values(result ?? {}).map((launch) => launchTags.detail(launch.id)),
       ],
     },
     getLaunch: {
@@ -82,8 +87,9 @@ baseApi.enhanceEndpoints({
           : [launchTags.detail(arg.launchId)],
     },
     deleteLaunch: {
-      // The delete payload carries no module ID; the page refreshes its own list
-      // by the route module, so only this launch's detail and counts are retired.
+      // The delete payload carries no module ID. Retiring this launch's detail tag
+      // also invalidates every cached launch list that provides it, keyed by module,
+      // so the deletion stays committed in the cache after the page is left.
       invalidatesTags: (_result: unknown, _error: unknown, arg: DeleteLaunchApiArg) => [
         launchTags.detail(arg.launchId),
         materialTags.list(arg.launchId),

@@ -1,7 +1,7 @@
 import { combineReducers, configureStore, type Middleware } from '@reduxjs/toolkit';
 
 import { kmsApi } from './api/baseApi';
-import { authReducer, sessionCleared } from './slices/authSlice';
+import { authReducer, sessionCleared, sessionStarted, setSessionToken } from './slices/authSlice';
 import { copyWizardReducer } from './slices/copyWizardSlice';
 import { allToastsCleared, uiReducer } from './slices/uiSlice';
 
@@ -15,13 +15,15 @@ const rootReducer = combineReducers({
 export type RootState = ReturnType<typeof rootReducer>;
 
 /**
- * A session end (explicit logout or a protected `401`) leaves no account data
- * behind: account UI state is dropped at once and the RTK Query cache is reset as
- * soon as the requests still in flight have settled, so their outcomes are not
- * cancelled by the reset itself. Registered before the API middleware so the
- * outcome of the failing request is captured before the cache is dropped.
+ * Account data never outlives its session identity. A session end (explicit
+ * logout or a protected `401`) drops account UI state at once but lets requests
+ * still in flight settle so their `401` outcome is not cancelled by the reset;
+ * a session start (login) drops the previous account's cache and in-flight
+ * results immediately, so nothing of the previous account can repopulate the new
+ * one. Registered before the API middleware so a failing request's outcome is
+ * captured before the cache is dropped.
  */
-function createSessionEndMiddleware(): Middleware {
+function createSessionCacheMiddleware(): Middleware {
   let cacheResetPending = false;
 
   return (api) => (next) => (action) => {
@@ -30,6 +32,13 @@ function createSessionEndMiddleware(): Middleware {
     if (sessionCleared.match(action)) {
       cacheResetPending = true;
       api.dispatch(allToastsCleared());
+    }
+
+    if (setSessionToken.match(action) || sessionStarted.match(action)) {
+      cacheResetPending = false;
+      api.dispatch(kmsApi.util.resetApiState());
+
+      return result;
     }
 
     if (cacheResetPending) {
@@ -52,7 +61,7 @@ export function createAppStore(preloadedState?: Partial<RootState>) {
     reducer: rootReducer,
     preloadedState,
     middleware: (getDefaultMiddleware) =>
-      getDefaultMiddleware().concat(createSessionEndMiddleware(), kmsApi.middleware),
+      getDefaultMiddleware().concat(createSessionCacheMiddleware(), kmsApi.middleware),
   });
 }
 

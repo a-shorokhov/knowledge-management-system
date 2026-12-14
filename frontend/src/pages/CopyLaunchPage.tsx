@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { CopyFields } from '../components/CopyFields';
@@ -8,13 +8,15 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { StatusNotice } from '../components/StatusNotice';
 import { Button, Icon } from '../components/ui';
 import {
+  EMPTY_LAUNCH_FORM_VALUES,
   semesterOptions,
   validateLaunchForm,
   type LaunchFormErrors,
   type LaunchFormValues,
 } from '../components/LaunchForm';
-import { useAppDispatch, useCopyAttempt, useCopyDraft } from '../hooks';
+import { useAppDispatch, useCopyAttempt, useCopyDraft, type CopySourceReadiness } from '../hooks';
 import { useGetLaunchQuery, useListMaterialsQuery, useListStoredFilesQuery } from '../redux/api';
+import type { CopyWizardDraft, CopyWizardFields } from '../redux/slices/copyWizardSlice';
 import { toastShown } from '../redux/slices/uiSlice';
 import { DEFAULT_LAUNCH_VIEW, parseRouteId, paths, type LaunchView } from '../routes/routes';
 import { classNames } from '../utils/classNames';
@@ -28,6 +30,17 @@ interface CopyLaunchPageProps {
 }
 
 const DISABLED_TABS = ['Паспорт', 'Образовательный замысел', 'Проект'];
+
+const DRAFT_FIELD_KEYS = Object.keys(EMPTY_LAUNCH_FORM_VALUES) as (keyof CopyWizardFields)[];
+
+/**
+ * «Отмена» throws the draft away, so only entered values are worth confirming:
+ * a newly opened draft is empty, and a restored one that carries text is still
+ * unsaved work rather than a silent discard.
+ */
+function draftHasUnsavedWork(draft: CopyWizardDraft): boolean {
+  return DRAFT_FIELD_KEYS.some((key) => draft.fields[key] !== EMPTY_LAUNCH_FORM_VALUES[key]);
+}
 
 /** Only the list view the wizard was opened from may be offered as a return target. */
 function readOriginView(state: unknown): LaunchView | null {
@@ -80,6 +93,7 @@ function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
   });
   const [errors, setErrors] = useState<LaunchFormErrors>({});
   const [retryOpen, setRetryOpen] = useState(false);
+  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const pendingFocus = useRef<keyof LaunchFormValues | null>(null);
   /**
@@ -96,10 +110,24 @@ function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
   const materialsError = materialsQuery.error ? normalizeApiError(materialsQuery.error) : null;
   const draft = copyDraft.draft;
   const { reconcileMaterials } = copyDraft;
+  /**
+   * A source read that failed is not an empty source: only the rows of the
+   * current successful read, reconciled into the draft, may reach a copy POST.
+   */
+  const sourceReadiness = useMemo<CopySourceReadiness>(
+    () => ({
+      read: materials !== undefined && materialsError === null,
+      materialIds: materials === undefined ? [] : selectableMaterialIds(materials),
+      selectionInitialized: draft?.selectionInitialized === true,
+    }),
+    [materials, materialsError, draft?.selectionInitialized],
+  );
   const attempt = useCopyAttempt({
     moduleId,
     sourceLaunchId,
     draft,
+    sourceReadiness,
+    onResumeSelection: copyDraft.selectMaterials,
     onSucceeded: (title) => {
       dispatch(toastShown({ message: `«${title}» успешно создан!`, tone: 'success' }));
       copyDraft.discard();
@@ -224,6 +252,31 @@ function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
   }
 
   const materialsReadFailed = materialsError !== null && materials === undefined;
+  // Step 08 submits only a reviewed source read; while it is pending or failed the
+  // control stays unavailable and the notice above the list owns the retry.
+  const copyReady =
+    step !== 'materials' || (sourceReadiness.read && sourceReadiness.selectionInitialized);
+  const returnRoute = paths.launches(moduleId, draft.originView);
+
+  /**
+   * Leaving a journaled attempt is not a discard: its own selection and journal
+   * must stay intact for the same scope to resume. Leaving a dirty pre-submit
+   * draft asks first instead of quietly throwing the entered values away.
+   */
+  function handleCancel(event: MouseEvent<HTMLAnchorElement>): void {
+    if (attempt.hasAttempt) {
+      return;
+    }
+
+    if (!draft || !draftHasUnsavedWork(draft)) {
+      copyDraft.discard();
+
+      return;
+    }
+
+    event.preventDefault();
+    setCancelConfirmOpen(true);
+  }
 
   return (
     <div className={styles.page} data-testid="copy-launch-page" data-step={step}>
@@ -325,11 +378,7 @@ function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
         )}
 
         <div className={styles.formActions}>
-          <Link
-            className={styles.cancelLink}
-            to={paths.launches(moduleId, draft.originView)}
-            onClick={copyDraft.discard}
-          >
+          <Link className={styles.cancelLink} to={returnRoute} onClick={handleCancel}>
             Отмена
           </Link>
           {step === 'fields' ? (
@@ -338,7 +387,7 @@ function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
           <Button
             type="submit"
             data-testid="submit-copy"
-            disabled={attempt.pending || attempt.recovery !== null}
+            disabled={attempt.pending || attempt.recovery !== null || !copyReady}
           >
             Создать копию
           </Button>
@@ -396,6 +445,21 @@ function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
           attempt.retryCreation();
         }}
         onCancel={() => setRetryOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={cancelConfirmOpen}
+        title="Отменить создание копии?"
+        description={
+          <p>Введённые данные будут потеряны, а выбранные материалы не сохранятся.</p>
+        }
+        confirmLabel="Выйти без сохранения"
+        onConfirm={() => {
+          setCancelConfirmOpen(false);
+          copyDraft.discard();
+          navigate(returnRoute);
+        }}
+        onCancel={() => setCancelConfirmOpen(false)}
       />
     </div>
   );

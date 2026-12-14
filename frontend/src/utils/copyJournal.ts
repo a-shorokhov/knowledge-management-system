@@ -195,6 +195,7 @@ export function discardCopyDraft(scope: CopyDraftScope): void {
  * before the `copy_launch` POST, and the accepted destination ID and cleanup
  * checkpoints are written as they become known. A reload can then resume the
  * same attempt without repeating the POST. No token or server secret is stored.
+ * The POST is only dispatched once the intent record is durably written.
  */
 export const COPY_ATTEMPT_VERSION = 1;
 
@@ -431,11 +432,18 @@ export function readCopyAttempt(scope: CopyDraftScope): CopyAttemptRecord | null
   return record;
 }
 
-export function writeCopyAttempt(record: CopyAttemptRecord): void {
+/**
+ * Persists the attempt and reports whether it is durable.
+ *
+ * The submission intent must be readable after a reload, so a caller that is
+ * about to send the copy POST fails closed when this returns false. Later
+ * checkpoints stay best-effort: they only refine a copy that already exists.
+ */
+export function writeCopyAttempt(record: CopyAttemptRecord): boolean {
   const store = getStore();
 
   if (!store) {
-    return;
+    return false;
   }
 
   try {
@@ -443,8 +451,10 @@ export function writeCopyAttempt(record: CopyAttemptRecord): void {
       copyAttemptStorageKey(record),
       JSON.stringify({ version: COPY_ATTEMPT_VERSION, ...record }),
     );
+
+    return true;
   } catch {
-    // A full or blocked tab storage only costs reload recovery, never the attempt itself.
+    return false;
   }
 }
 

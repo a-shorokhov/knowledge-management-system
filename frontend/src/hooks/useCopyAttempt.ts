@@ -53,6 +53,8 @@ export interface CopyAttemptController {
   recovery: CopyRecoveryView | null;
   /** A definite server rejection of a copy that was never created. */
   submitError: string | null;
+  /** A journaled attempt of this scope exists, so leaving must not discard it. */
+  hasAttempt: boolean;
   submit: () => void;
   checkAgain: () => void;
   confirmCandidate: (launchId: number) => void;
@@ -60,11 +62,25 @@ export interface CopyAttemptController {
   retryCreation: () => void;
 }
 
+/** The source-material state the reviewer actually saw on step 08. */
+export interface CopySourceReadiness {
+  /** A successful read of the current source; a failed read is not an empty list. */
+  read: boolean;
+  /** Selectable row ids of that read, in read order. */
+  materialIds: readonly number[];
+  /** The saved selection was reconciled with those rows. */
+  selectionInitialized: boolean;
+}
+
 interface UseCopyAttemptOptions {
   moduleId: number;
   sourceLaunchId: number;
   /** Null until the account-scoped draft is restored; its selection is the snapshot. */
   draft: CopyWizardDraft | null;
+  /** Current source read and reviewed selection; a copy never commits without both. */
+  sourceReadiness: CopySourceReadiness;
+  /** Applies the attempt's own selection when the restored draft has none of its own. */
+  onResumeSelection: (selectedMaterialIds: readonly number[]) => void;
   /** Called once after the destination and its materials are verified. */
   onSucceeded: (title: string) => void;
 }
@@ -122,6 +138,66 @@ function singleContextFileId(context: Record<string, unknown> | null): number | 
   return isPositiveId(value) ? value : null;
 }
 
+/**
+ * A copy commits only a source the wizard actually read and a selection the
+ * reviewer initialized against that read. A pending or failed read leaves no
+ * usable selection, so neither the click nor the key press may reach the POST.
+ */
+function reviewedSourceSelection(
+  draft: CopyWizardDraft,
+  readiness: CopySourceReadiness,
+): boolean {
+  if (!readiness.read || !readiness.selectionInitialized) {
+    return false;
+  }
+
+  const rows = new Set(readiness.materialIds);
+
+  return draft.selectedMaterialIds.every((id) => rows.has(id));
+}
+
+const JOURNAL_UNAVAILABLE =
+  'Не удалось сохранить данные попытки в этой вкладке, поэтому копия не создана. ' +
+  'Разрешите хранилище браузера или освободите место и повторите.';
+
+/** Launch fields a candidate must repeat from the copy request this attempt sent. */
+const SUBMITTED_LAUNCH_FIELDS = [
+  'title',
+  'description',
+  'year',
+  'semester',
+  'status',
+  'starts_on',
+  'ends_on',
+  'participant_count',
+  'changes_summary',
+  'changes_reason',
+] as const;
+
+/**
+ * One comparable form of a launch field: an omitted optional key and an explicit
+ * `null` are the same empty value, and surrounding space is not a difference.
+ */
+function normalizedLaunchField(value: unknown): string {
+  if (value === null || value === undefined) {
+    return '';
+  }
+
+  return typeof value === 'string' ? value.trim() : String(value);
+}
+
+/**
+ * A launch that appears after the dispatch is only this attempt's copy when it
+ * repeats every submitted field. Sharing the module, the source and the title is
+ * not enough: a look-alike of another semester or date range must never be
+ * offered as the created copy.
+ */
+function matchesSubmittedCopy(launch: LaunchResponse, body: CopyAttemptRecord['body']): boolean {
+  return SUBMITTED_LAUNCH_FIELDS.every(
+    (field) => normalizedLaunchField(launch[field]) === normalizedLaunchField(body[field]),
+  );
+}
+
 function candidateOf(launch: LaunchResponse, record: CopyAttemptRecord): CopyRecoveryCandidate | null {
   if (!isPositiveId(launch.id) || launch.id === record.sourceLaunchId) {
     return null;
@@ -132,6 +208,10 @@ function candidateOf(launch: LaunchResponse, record: CopyAttemptRecord): CopyRec
   }
 
   if (launch.module_id !== record.moduleId || launch.copied_from_launch_id !== record.sourceLaunchId) {
+    return null;
+  }
+
+  if (!matchesSubmittedCopy(launch, record.body)) {
     return null;
   }
 
@@ -179,18 +259,29 @@ function acceptedDestination(
 }
 
 /**
- * Fresh destination rows are matched to source rows by `copied_from_material_id`.
- * Unknown or duplicated provenance, or a missing selected row, stops every delete.
+ * Fresh destination rows must all belong to the confirmed destination and are then
+ * matched to source rows by `copied_from_material_id`. A row of another launch,
+ * unknown or duplicated provenance, or a missing selected row stops every delete.
  */
 function evaluateDestination(
   materials: readonly MaterialResponse[],
   record: CopyAttemptRecord,
+  destinationId: number,
 ): DestinationEvaluation {
   const eligible = new Set(record.eligibleMaterialIds);
   const selected = new Set(record.selectedMaterialIds);
   const byProvenance = new Map<number, MaterialResponse[]>();
 
   for (const material of materials) {
+    // A foreign row is never pruned, whatever its kind says about it.
+    if (material.launch_id !== destinationId) {
+      return {
+        problem:
+          'В материалах копии найден материал другого запуска. Данные несогласованы, удаление остановлено.',
+        outstanding: [],
+      };
+    }
+
     // `feedback` is never copied, so a feedback row is outside this comparison.
     if (material.kind === 'feedback') {
       continue;
@@ -276,6 +367,17 @@ function cleanupView(record: CopyAttemptRecord): CopyRecoveryView {
   };
 }
 
+/**
+ * A checkpoint without a documented file retry and without a protected file: the
+ * material DELETE itself was never confirmed, so only a fresh destination read can
+ * say whether that row is still there and may be deleted again.
+ */
+function hasUnconfirmedCleanup(record: CopyAttemptRecord): boolean {
+  return record.unresolvedCleanup.some(
+    (checkpoint) => !checkpoint.retryable && checkpoint.fileId === null,
+  );
+}
+
 function candidateView(
   record: CopyAttemptRecord,
   candidates: readonly CopyRecoveryCandidate[],
@@ -300,16 +402,22 @@ function candidateView(
  * Journaled `copy_launch` attempt.
  *
  * The guard is synchronous, the preflight launch list is forced fresh, and the
- * intent is persisted before the single POST. A verified 201 persists `new_id`
- * before any destination read; an ambiguous outcome stays `create_uncertain`
- * with no automatic retry. Cleanup only runs after a fresh destination read
- * matches the attempt's snapshot, and every destructive follow-up re-checks the
- * session and the current selection.
+ * intent is persisted before the single POST; if that intent cannot be persisted
+ * the submission fails closed with an inline error. A verified 201 persists
+ * `new_id` before any destination read; an ambiguous outcome stays
+ * `create_uncertain` with no automatic retry. Cleanup only runs after a fresh
+ * destination read matches the attempt's snapshot, and every destructive
+ * follow-up re-checks the session and the current selection. An interrupted
+ * material DELETE resumes from a fresh destination read: that row is deleted again
+ * only while it is still listed, and a row that is already gone never turns an
+ * unknown physical cleanup into success.
  */
 export function useCopyAttempt({
   moduleId,
   sourceLaunchId,
   draft,
+  sourceReadiness,
+  onResumeSelection,
   onSucceeded,
 }: UseCopyAttemptOptions): CopyAttemptController {
   const dispatch = useAppDispatch();
@@ -321,6 +429,7 @@ export function useCopyAttempt({
   const [pending, setPending] = useState(false);
   const [recovery, setRecovery] = useState<CopyRecoveryView | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [hasAttempt, setHasAttempt] = useState(false);
 
   const busyRef = useRef(false);
   const activeRef = useRef(true);
@@ -332,6 +441,7 @@ export function useCopyAttempt({
   const sessionRef = useRef<SessionSnapshot>({ userId, token });
   const candidatesRef = useRef<CopyRecoveryCandidate[]>([]);
   const onSucceededRef = useRef(onSucceeded);
+  const onResumeSelectionRef = useRef(onResumeSelection);
 
   useEffect(() => {
     activeRef.current = true;
@@ -354,6 +464,10 @@ export function useCopyAttempt({
   useEffect(() => {
     onSucceededRef.current = onSucceeded;
   }, [onSucceeded]);
+
+  useEffect(() => {
+    onResumeSelectionRef.current = onResumeSelection;
+  }, [onResumeSelection]);
 
   const scopeOf = useCallback(
     (record: { userId: number }) => ({
@@ -417,6 +531,7 @@ export function useCopyAttempt({
 
       completedRef.current = true;
       attemptRef.current = null;
+      setHasAttempt(false);
 
       dispatch(
         kmsApi.util.invalidateTags([
@@ -578,7 +693,7 @@ export function useCopyAttempt({
           return;
         }
 
-        const evaluation = evaluateDestination(materials, record);
+        const evaluation = evaluateDestination(materials, record, destinationId);
 
         if (evaluation.problem !== null) {
           setRecovery(verificationBlocked(record, evaluation.problem, null, false));
@@ -769,8 +884,19 @@ export function useCopyAttempt({
       }
 
       record.knownLaunchIds = launches.map((launch) => launch.id).filter(isPositiveId);
-      // Intent is persisted before the one POST so a reload can find the attempt.
-      save(record);
+
+      // Intent must be durable before the one POST: an unwritable journal cannot
+      // recover the attempt, so nothing is sent and the draft stays intact.
+      if (!writeCopyAttempt(record)) {
+        busyRef.current = false;
+        setPending(false);
+        setSubmitError(JOURNAL_UNAVAILABLE);
+
+        return;
+      }
+
+      attemptRef.current = record;
+      setHasAttempt(true);
 
       if (!activeRef.current) {
         busyRef.current = false;
@@ -796,6 +922,7 @@ export function useCopyAttempt({
           // A rejected copy never existed, so this intent is settled without recovery.
           clearCopyAttempt(scopeOf(record));
           attemptRef.current = null;
+          setHasAttempt(false);
           setSubmitError(error.message);
 
           return;
@@ -859,13 +986,18 @@ export function useCopyAttempt({
       return;
     }
 
+    // Event-independent guard: a pending, failed or unreviewed source read never posts.
+    if (!reviewedSourceSelection(draftSnapshot, sourceReadiness)) {
+      return;
+    }
+
     if (validateLaunchForm(draftSnapshot.fields) !== null) {
       return;
     }
 
     resumedRef.current = true;
     void runNewAttempt(draftSnapshot, userIdSnapshot);
-  }, [runNewAttempt]);
+  }, [runNewAttempt, sourceReadiness]);
 
   const checkAgain = useCallback((): void => {
     const record = attemptRef.current;
@@ -948,6 +1080,10 @@ export function useCopyAttempt({
       return;
     }
 
+    if (!reviewedSourceSelection(draftSnapshot, sourceReadiness)) {
+      return;
+    }
+
     const previous = attemptRef.current;
 
     if (previous) {
@@ -955,8 +1091,9 @@ export function useCopyAttempt({
     }
 
     attemptRef.current = null;
+    setHasAttempt(false);
     void runNewAttempt(draftSnapshot, userIdSnapshot);
-  }, [runNewAttempt, scopeOf]);
+  }, [runNewAttempt, scopeOf, sourceReadiness]);
 
   const retryFileCleanup = useCallback((): void => {
     const record = attemptRef.current;
@@ -1009,8 +1146,9 @@ export function useCopyAttempt({
 
         const error = normalizeApiError(raw);
 
-        if (error.code === 'FILE_IN_USE' || error.httpStatus === 409) {
-          // A shared file is protected: report it and stop retrying this ID.
+        if (error.code === 'FILE_IN_USE') {
+          // Only the authoritative in-use response protects a shared file: report
+          // it and stop retrying this ID.
           rememberCleanup(record, {
             ...checkpoint,
             retryable: false,
@@ -1031,6 +1169,19 @@ export function useCopyAttempt({
           return;
         }
 
+        if (error.code === 'FILE_DELETION_CONFLICT') {
+          // The two-phase delete collided with a new reference. That is not a
+          // shared-file claim: the same file stays retryable with its own words.
+          rememberCleanup(record, {
+            ...checkpoint,
+            code: error.code,
+            message: `${checkpoint.message} ${error.message}`,
+          });
+          setRecovery(cleanupView(attemptRef.current as CopyAttemptRecord));
+
+          return;
+        }
+
         rememberCleanup(record, { ...checkpoint, code: error.code, message: error.message });
         setRecovery(cleanupView(attemptRef.current as CopyAttemptRecord));
       } finally {
@@ -1046,7 +1197,14 @@ export function useCopyAttempt({
   const resumeJournal = useCallback(
     (record: CopyAttemptRecord): void => {
       attemptRef.current = record;
+      setHasAttempt(true);
       tokenRef.current = sessionRef.current.token;
+
+      // The journaled selection is what this attempt submitted. A draft that has no
+      // selection of its own resumes on that immutable subset instead of blocking.
+      if (draftRef.current?.selectionInitialized !== true) {
+        onResumeSelectionRef.current(record.selectedMaterialIds);
+      }
 
       if (record.phase !== 'created' || record.newId === null) {
         // The POST outcome was never recorded: remain create_uncertain, never replay it.
@@ -1055,7 +1213,10 @@ export function useCopyAttempt({
         return;
       }
 
-      if (record.unresolvedCleanup.length > 0) {
+      // A confirmed row removal only offers its documented file retry. An
+      // unconfirmed material DELETE is settled by a fresh destination read, which
+      // deletes that row again only while it is still listed.
+      if (record.unresolvedCleanup.length > 0 && !hasUnconfirmedCleanup(record)) {
         setRecovery(cleanupView(record));
 
         return;
@@ -1096,6 +1257,7 @@ export function useCopyAttempt({
     pending,
     recovery,
     submitError,
+    hasAttempt,
     submit,
     checkAgain,
     confirmCandidate,

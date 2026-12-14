@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useStore } from 'react-redux';
 import { Navigate, useLocation } from 'react-router-dom';
 
 import logoUrl from '../assets/logo-large.svg';
@@ -11,9 +12,10 @@ import {
 } from '../components/AuthForm';
 import { StatusNotice } from '../components/StatusNotice';
 import { useAppDispatch, useAppSelector } from '../hooks';
-import { useLoginUserMutation } from '../redux/api';
+import { kmsApi, useLoginUserMutation } from '../redux/api';
 import { selectAuthStatus } from '../redux/selectors';
-import { sessionStarted } from '../redux/slices/authSlice';
+import { sessionStarted, sessionVerified, setSessionToken } from '../redux/slices/authSlice';
+import type { RootState } from '../redux/store';
 import { resolveReturnPath } from '../routes/routes';
 import { normalizeApiError } from '../utils/errors';
 import { writeSessionToken } from '../utils/sessionToken';
@@ -34,7 +36,9 @@ export function LoginPage() {
   const [focusField, setFocusField] = useState<keyof AuthFormValues | null>(null);
   const [registrationOpen, setRegistrationOpen] = useState(false);
   const [registeredUsername, setRegisteredUsername] = useState<string | null>(null);
+  const [verifying, setVerifying] = useState(false);
   const [loginUser, { isLoading }] = useLoginUserMutation();
+  const store = useStore<RootState>();
 
   if (status === 'authenticated') {
     return <Navigate to={resolveReturnPath(location.state)} replace />;
@@ -46,7 +50,7 @@ export function LoginPage() {
   };
 
   async function submit() {
-    if (isLoading) {
+    if (isLoading || verifying) {
       return;
     }
 
@@ -76,9 +80,31 @@ export function LoginPage() {
       }).unwrap();
 
       writeSessionToken(token.access_token);
-      // The response itself authenticated the credentials; the redirect above
-      // opens the validated return location before the account snapshot is read.
-      dispatch(sessionStarted(token.access_token));
+      // The new session starts here: the previous account's cached and in-flight
+      // reads are dropped, so they cannot repopulate this account's screens.
+      dispatch(setSessionToken(token.access_token));
+      setVerifying(true);
+
+      try {
+        // The protected area must open on a verified account, never on a token alone.
+        const user = await dispatch(
+          kmsApi.endpoints.getMe.initiate(undefined, { forceRefetch: true, subscribe: false }),
+        ).unwrap();
+
+        dispatch(sessionVerified({ token: token.access_token, user }));
+      } catch {
+        // A rejected token already ended the session at the transport boundary.
+        if (store.getState().auth.token !== token.access_token) {
+          return;
+        }
+
+        // A transient identity read is not a credential error; the token stays
+        // valid, nothing account-scoped opens, and every screen reports its own
+        // failed read with a retry.
+        dispatch(sessionStarted(token.access_token));
+      } finally {
+        setVerifying(false);
+      }
     } catch (error) {
       const mapping = mapAuthError(normalizeApiError(error), LOGIN_FIELDS);
       const { fieldErrors: apiFieldErrors, formError: apiFormError } = mapping;
@@ -127,7 +153,7 @@ export function LoginPage() {
           onSubmit={() => {
             void submit();
           }}
-          pending={isLoading}
+          pending={isLoading || verifying}
           fieldErrors={fieldErrors}
           formError={formError ?? undefined}
           focusField={focusField}

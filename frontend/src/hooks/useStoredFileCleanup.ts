@@ -5,7 +5,9 @@ import { normalizeApiError, type ErrorContextValue, type NormalizedApiError } fr
 
 /**
  * One post-commit file cleanup. `fileIds` stays as the retryable remainder;
- * ids protected by `FILE_IN_USE` move to `protectedFileIds` and are never retried.
+ * ids the API reports as `FILE_IN_USE` move to `protectedFileIds` and are never
+ * retried. A `409 FILE_DELETION_CONFLICT` is not that claim: it only means the
+ * two-phase delete collided, so the same file stays in the retryable remainder.
  */
 export interface StoredFileCleanupWarning {
   message: string;
@@ -96,8 +98,10 @@ export function useStoredFileCleanup(): StoredFileCleanup {
             continue;
           }
 
-          // A shared file is protected, not deleted; stop retrying that ID only.
-          if (error.code === 'FILE_IN_USE' || error.httpStatus === 409) {
+          // Only the authoritative in-use response protects a shared file; stop
+          // retrying that ID alone. Any other outcome, including
+          // `409 FILE_DELETION_CONFLICT`, leaves this exact file retryable.
+          if (error.code === 'FILE_IN_USE') {
             protectedIds.push(fileId);
             continue;
           }
