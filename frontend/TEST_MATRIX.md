@@ -273,3 +273,57 @@ they are recorded as required checks outside the unit suite:
 | Table scrolls inside its labelled region rather than the viewport | Browser check; the region, label and `tabindex=0` are asserted in `src/test/cross-cutting/narrowViewport.test.tsx` | D6/F |
 | Menu/dialog keyboard and focus behavior in a real browser (shadow DOM-less focus traps, scrolling containers) | Browser check; keyboard contract asserted in `src/test/cross-cutting/focusMenus.test.tsx` and `src/test/cross-cutting/focusDialogs.test.tsx` | D6/F |
 | Coverage gate numbers | `npm run test:coverage` after implementation is green | F |
+
+## Phase G extension inventory
+
+Approved post-freeze additions from [`REVIEW_DECISION.md`](REVIEW_DECISION.md): 10 copy/keyboard
+Vitest cases (G-T1) and 4 cross-page Vitest cases plus 2 Chromium cases (G-T2). Nothing above
+this heading changes: the D1–D6 sections, frozen counts and frozen files stay as recorded. New
+files reuse the existing zone fixtures read-only (`src/test/modules/moduleFixtures.tsx`,
+`src/test/launches/launchFixtures.tsx`, `src/test/copy/copyFixtures.tsx`,
+`src/test/cross-cutting/a11yFixtures.tsx`, `e2e/seed/`, `e2e/specs/support.ts`); neither browser
+case intercepts the real backend.
+
+Historical baseline for every row below is the reviewed app behaviour at `2e68d15` (identical
+application code to `d0d346e`): `npm run test -- --run` = 50 files / 297 tests green, 0
+skipped; `npx playwright test --list` = 12 tests in 7 files, 12/12 green against the
+disposable Docker stack. The added cases are red on that baseline at the assertion named
+below — an assertion failure about the described user-visible outcome, never an import,
+fixture, seed or timekeeping error.
+
+| Finding | File | Case | Observable assertion | Result at `2e68d15` |
+|---|---|---|---|---|
+| R01 | `src/test/auth/accountIsolationRegression.test.tsx` | shows only the new account data after logout and login while the previous account read is held | Real `AppRoutes` + store: account A's held `list_launches` count read survives the switch; B's profile, module collection, count and token are shown, A's cached identity/module never renders, and A's late success neither repopulates B's screens nor ends B's session | fails: A's cached profile email and module list render for B |
+| R02 | `src/test/copy/copySafetyRegression.test.tsx` | refuses a post-dispatch candidate whose semester and dates differ from the submitted copy | Lost `POST` response: a same-source/title/year candidate with a different submitted payload gets no confirm/adopt control and no destination `DELETE` | fails: candidate offered for adoption |
+| R02 | `src/test/copy/copySafetyRegression.test.tsx` | stops before deleting a matching unselected row that belongs to another launch | Destination read returns a matching unselected provenance with a foreign `launch_id`: zero `DELETE`s, no success, unsafe data reported | fails: foreign row pruned |
+| R04 | `src/test/copy/copyReadinessRegression.test.tsx` | does not submit while the source materials read is pending and submits after it succeeds | Deferred `list_materials` read with nonempty source: click produces zero copy `POST`s; after the successful read the initialized selection can submit | fails: copy committed before the read |
+| R04 | `src/test/copy/copyReadinessRegression.test.tsx` | does not submit after a failed source materials read and submits after a successful retry | Failed source read plus Enter produces zero copy `POST`s; the retry initializes choices and a valid explicit submission proceeds | fails: copy committed from an unread source |
+| R05 | `src/test/copy/copyReadinessRegression.test.tsx` | fails closed with an inline error when the attempt journal cannot be persisted | Scoped `sessionStorage.setItem` failure for the attempt key: actionable inline error, zero copy `POST`s, fields and selection intact | fails: `POST` sent without a journal |
+| R06 | `src/test/copy/copyCleanupRegression.test.tsx` | resumes a still-present unselected material after an interrupted DELETE without resending the copy POST | First material `DELETE` fails without removing its row; reload of the same scope re-reads the destination and retries only the stale eligible row with no second copy `POST` | fails: no resume control after reload |
+| R07 | `src/test/copy/copyNavigationRegression.test.tsx` | restores the submitted subset after leaving with «Отмена» and finishes with one copy POST | Committed subset copy with a failed destination read, leave, same-account reentry: the immutable attempt selection is restored and recovery ends with one `POST` total | fails: selection discarded, recovery blocked |
+| R07 | `src/test/copy/copyNavigationRegression.test.tsx` | asks before discarding a dirty draft and keeps the values when the confirmation is dismissed | Edited pre-submit draft, cancel confirmation dismissed: stay on the step with values intact and no writes | fails: draft discarded without confirmation |
+| R08 | `src/test/copy/copyCleanupRegression.test.tsx` | keeps the same file retry after a `FILE_DELETION_CONFLICT` on copy cleanup | First `delete_stored_file` returns `409 FILE_DELETION_CONFLICT`, next succeeds: honest warning, no «используется» claim, the same file retryable, no extra material `DELETE` or copy `POST` | fails: 409 treated as an in-use file, retry lost |
+| R08 | `src/test/modules/moduleCleanupConflictRegression.test.tsx` | keeps the same file retryable after a `FILE_DELETION_CONFLICT` and finishes the cleanup | Parent module `DELETE` commits with `503 FILE_CLEANUP_FAILED`; the first file cleanup conflicts, the warning and same-file retry survive, then the conflict resolves with no repeated module `DELETE` | fails: «файл используется» claim and no retry control |
+| R09 | `src/test/launches/launchIntegrationRegression.test.tsx` | keeps the module count and launch collection consistent when a delete resolves after leaving | Deferred successful launch `DELETE`, navigate away, resolve, revisit: module count and launch collection match the committed deletion, the deleted row and actions are absent, one `DELETE` only | fails: deleted launch still shown as current |
+| R11 | `src/test/cross-cutting/asyncRouteFocusRegression.test.tsx` | moves focus to the copy heading that appears after the delayed source read | Delayed source `GET`, keyboard activation of copy: the real screen 07 heading receives focus once it exists, not `body` | fails: focus stays on `body` |
+| R12 | `src/test/launches/launchIntegrationRegression.test.tsx` | shows the module action with its visible label and keeps per-launch triggers contextual | Module-level trigger contains visible text «Действия» and keeps that accessible name; per-launch triggers keep «Меню {title}» and no «Действия» text | fails: icon-only trigger |
+| R10 | `e2e/specs/launchTableViewport.spec.ts` | на 360 px страница помещается в экран, а таблица прокручивается внутри области | Seeded module with two launches at 360×640 in Chromium: `documentElement.scrollWidth` equals the viewport width, the labelled «Запуски: таблица» region overflows and scrolls on its own, and the row menu opens inside the viewport and stays operable (`Escape`, «Редактировать», «Отмена») | fails: page-level horizontal overflow |
+| R03 | `e2e/specs/copyLoginRegression.spec.ts` | копирует выбранные материалы после обычного входа через форму | Visible login through `signInThroughUi`, no Profile visit/reload/token injection, wizard reached through the module and launch screens: exactly one real copy `POST`, verified success, one destination row with the selected provenance, source intact | fails: zero copy `POST`s, no success |
+
+### Phase G commands
+
+Run from `frontend/`; browser cases run against the disposable Compose stack from the repository
+root as described in [`README.md`](README.md).
+
+| Command | Purpose | Result at `2e68d15` |
+|---|---|---|
+| `npm run test -- --run src/test/copy/copySafetyRegression.test.tsx src/test/copy/copyReadinessRegression.test.tsx src/test/copy/copyCleanupRegression.test.tsx src/test/copy/copyNavigationRegression.test.tsx src/test/cross-cutting/asyncRouteFocusRegression.test.tsx` | G-T1 extension (10 cases) | 5 files, 10 tests, 10 red at the assertions above |
+| `npm run test -- --run src/test/auth/accountIsolationRegression.test.tsx src/test/modules/moduleCleanupConflictRegression.test.tsx src/test/launches/launchIntegrationRegression.test.tsx` | G-T2 extension (4 cases) | 3 files, 4 tests, 4 red at the assertions above |
+| `npm run test -- --run src/test/cross-cutting/testMatrixDoc.test.ts src/test/cross-cutting/testSuiteHygiene.test.ts` | matrix and hygiene guards over the added files | 12 tests; the matrix guard maps every added file above |
+| `npm run typecheck` | strict TS incl. the new specs | clean |
+| `npx playwright test --list` | browser discovery | 14 tests in 9 files |
+| `npm run e2e -- e2e/specs/copyLoginRegression.spec.ts e2e/specs/launchTableViewport.spec.ts` | R03/R10 in real Chromium | 2 tests, both red on the product bugs above |
+
+After the ordered G-F1…G-F7 fixes the extended gate expects **311 Vitest in 58 files and 14
+Playwright in 9 specs**, zero skips or focused tests. The fixes must not edit these added files,
+the frozen files or this inventory.
