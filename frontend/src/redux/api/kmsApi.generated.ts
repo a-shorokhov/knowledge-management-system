@@ -18,12 +18,6 @@ const injectedRtkApi = api.injectEndpoints({
     getMe: build.query<GetMeApiResponse, GetMeApiArg>({
       query: () => ({ url: `/auth/me` }),
     }),
-    listUsers: build.query<ListUsersApiResponse, ListUsersApiArg>({
-      query: () => ({ url: `/users` }),
-    }),
-    getUser: build.query<GetUserApiResponse, GetUserApiArg>({
-      query: (queryArg) => ({ url: `/users/${queryArg.userId}` }),
-    }),
     updateUser: build.mutation<UpdateUserApiResponse, UpdateUserApiArg>({
       query: (queryArg) => ({
         url: `/users/${queryArg.userId}`,
@@ -356,13 +350,6 @@ export type LoginUserApiArg = {
 };
 export type GetMeApiResponse = /** status 200 Профиль. */ UserResponse;
 export type GetMeApiArg = void;
-export type ListUsersApiResponse = /** status 200 Пользователи. */ UserMap;
-export type ListUsersApiArg = void;
-export type GetUserApiResponse = /** status 200 Пользователь. */ UserResponse;
-export type GetUserApiArg = {
-  /** id пользователя */
-  userId: number;
-};
 export type UpdateUserApiResponse =
   /** status 200 Профиль обновлён. */ UserResponse;
 export type UpdateUserApiArg = {
@@ -681,9 +668,6 @@ export type Token = {
   /** JWT для заголовка Authorization: Bearer. */
   access_token: string;
   token_type: string;
-};
-export type UserMap = {
-  [key: string]: UserResponse;
 };
 export type UserUpdateRequest = {
   email?: string | null;
@@ -1011,8 +995,6 @@ export const {
   useRegisterUserMutation,
   useLoginUserMutation,
   useGetMeQuery,
-  useListUsersQuery,
-  useGetUserQuery,
   useUpdateUserMutation,
   useDeleteUserMutation,
   useCreateModuleMutation,

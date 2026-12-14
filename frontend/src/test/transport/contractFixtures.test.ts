@@ -11,11 +11,10 @@ import {
   type LaunchResponse,
   type LaunchUpdateRequest,
   type ModuleMap,
+  type ModuleResponse,
   type NullValue,
   type PreviousLaunchContextResponse,
   type RetrospectiveGenerateRequest,
-  type UserMap,
-  type UserResponse,
 } from '../../redux/api';
 import { kmsApi } from '../../redux/api/kmsApi.generated';
 import { createAppStore } from '../../redux/store';
@@ -119,7 +118,7 @@ describe('optional PATCH keys', () => {
 
 describe('ID-keyed maps', () => {
   it('types maps by string ID and never as arrays', () => {
-    expectTypeOf<UserMap>().toEqualTypeOf<{ [key: string]: UserResponse }>();
+    expectTypeOf<ModuleMap>().toEqualTypeOf<{ [key: string]: ModuleResponse }>();
     expectTypeOf<LaunchMap>().toEqualTypeOf<{ [key: string]: LaunchResponse }>();
     expectTypeOf<ModuleMap>().not.toEqualTypeOf<LaunchMap>();
   });

@@ -1,4 +1,8 @@
-"""HTTP contract tests for the users/auth zone of docs/openapi.yaml (operations 1-7).
+"""HTTP contract tests for the users/auth zone of docs/openapi.yaml.
+
+Covers registration, login, the own-profile read (``GET /auth/me``) and the
+owner-only profile writes (``PATCH``/``DELETE /users/{user_id}``), plus the two
+retired directory reads (``GET /users``, ``GET /users/{user_id}``) as absences.
 
 The suite runs the real ASGI app from tests/test_erd.py and deliberately removes
 the ``get_current_user`` override installed by that fixture (see
@@ -316,11 +320,11 @@ class CurrentUserTests(HTTPTestCase):
                 self.assertEqual(response[1]['www-authenticate'], 'Bearer')
 
 
-class UserListTests(HTTPTestCase):
-    def test_user_endpoints_require_authentication(self):
+class UserWriteAuthenticationTests(HTTPTestCase):
+    """The owner-only writes are the only operations left on /users/{user_id}."""
+
+    def test_user_writes_require_authentication(self):
         cases = [
-            ('GET', USERS, None),
-            ('GET', '/users/1', None),
             ('PATCH', '/users/1', {'email': 'new@example.com'}),
             ('DELETE', '/users/1', None),
         ]
@@ -329,28 +333,35 @@ class UserListTests(HTTPTestCase):
                 response = self.request(method, path, body)
                 self.assert_error(response, 401, 'AUTHENTICATION_REQUIRED')
                 self.assertEqual(response[1]['www-authenticate'], 'Bearer')
+        self.assertEqual(self.db.get(runtime.User, 1).email, 'user1@example.com')
 
-    def test_users_list_is_email_map_ordered_by_id(self):
-        self.db.add(runtime.User(id=0, username='owner0', email='owner0@example.com',
-                                 hashed_password='unused'))
-        self.db.commit()
 
-        status, headers, body = self.request('GET', USERS, headers=self.auth(self.token(user_id=2, username='user2')))
+class RetiredDirectoryReadTests(HTTPTestCase):
+    """The user directory reads are gone, for anonymous and bearer callers alike."""
 
-        self.assertEqual(status, 200)
-        self.assertEqual(headers['content-type'], 'application/json')
-        self.assertEqual(list(body), ['0', '1', '2'])
-        for user_id, profile in body.items():
-            self.assert_profile(profile, int(user_id), profile['username'], profile['email'])
-        self.assertEqual(body['1']['email'], 'user1@example.com')
-        self.assertEqual(body['2']['username'], 'user2')
+    def test_users_collection_is_not_served(self):
+        callers = [
+            ('anonymous', None),
+            ('bearer', self.auth(self.token(user_id=2, username='user2'))),
+        ]
+        for label, headers in callers:
+            with self.subTest(caller=label):
+                status, response_headers, body = self.request('GET', USERS, headers=headers)
+                self.assertEqual(status, 404, body)
+                self.assertEqual(response_headers['content-type'], 'application/json')
+                self.assertEqual(body, {'detail': 'Not Found'})
 
-    def test_get_user_by_id_is_readable_by_any_authenticated_user(self):
-        status, _, body = self.request(
+    def test_user_item_has_no_read_method(self):
+        status, headers, body = self.request(
             'GET', '/users/1', headers=self.auth(self.token(user_id=2, username='user2')))
 
-        self.assertEqual(status, 200)
-        self.assert_profile(body, 1, 'user1', 'user1@example.com')
+        self.assertEqual(status, 405, body)
+        self.assertEqual(body, {'detail': 'Method Not Allowed'})
+        # The router reports only one of the write routes in Allow, so assert that
+        # the retired read method is absent rather than a fixed ordering.
+        allowed = {method.strip() for method in headers['allow'].split(',')}
+        self.assertNotIn('GET', allowed)
+        self.assertIn('PATCH', allowed)
 
 
 class ProfileUpdateTests(HTTPTestCase):
@@ -361,8 +372,9 @@ class ProfileUpdateTests(HTTPTestCase):
 
         self.assertEqual(status, 200)
         self.assert_profile(body, 1, 'user1', 'changed@example.com')
-        stored = self.request('GET', '/users/1', headers=self.auth(token))[2]
-        self.assertEqual(stored['email'], 'changed@example.com')
+        stored = self.request('GET', ME, headers=self.auth(token))
+        self.assertEqual(stored[0], 200, stored[2])
+        self.assert_profile(stored[2], 1, 'user1', 'changed@example.com')
 
     def test_patch_password_rotates_credentials(self):
         self.set_password(1, 'Password1')
@@ -429,9 +441,12 @@ class AccountDeletionTests(HTTPTestCase):
         self.assertEqual(body, {'success': True, 'message': 'Пользователь удалён'})
         self.assert_error(self.request('GET', ME, headers=self.auth(token)), 401, 'INVALID_TOKEN')
         self.assert_error(self.login('gone1', 'Password1'), 401, 'INCORRECT_CREDENTIALS')
-        self.assert_error(
-            self.request('GET', '/users/3', headers=self.auth(self.token())), 404, 'USER_NOT_FOUND')
         self.assertIsNone(self.db.get(runtime.User, 3))
+        # The other fixture account is untouched and still reads its own profile.
+        surviving = self.request(
+            'GET', ME, headers=self.auth(self.token(user_id=2, username='user2')))
+        self.assertEqual(surviving[0], 200, surviving[2])
+        self.assert_profile(surviving[2], 2, 'user2', 'user2@example.com')
 
     def test_delete_rejected_when_account_owns_module(self):
         self.assert_error(
@@ -493,7 +508,10 @@ class AccountLifecycleFlowTests(HTTPTestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body, {'success': True, 'message': 'Пользователь удалён'})
         self.assert_error(self.login('flowuser', 'Rotated123'), 401, 'INCORRECT_CREDENTIALS')
-        self.assertEqual(len(self.request('GET', USERS, headers=self.auth(self.token()))[2]), 2)
+        self.assertEqual(
+            [user.id for user in self.db.query(runtime.User).order_by(runtime.User.id)], [1, 2])
+        self.assert_profile(self.request('GET', ME, headers=self.auth(self.token()))[2],
+                            1, 'user1', 'user1@example.com')
 
     def test_delete_user_after_material_cleanup_flow(self):
         self.register('author', 'author@example.com')

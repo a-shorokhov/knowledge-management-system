@@ -49,31 +49,6 @@ def login(
 def me(current_user: dict = Depends(get_current_user)):
     return current_user
 
-@router.get("/users", response_model=dict[int, UserResponse],
-            summary="Список пользователей",
-            description="Все пользователи по возрастанию id. Доступен любому аутентифицированному пользователю и содержит email.",
-            responses=error_responses(401))
-def get_users(
-        service: UserService = Depends(),
-        current_user: dict = Depends(get_current_user),
-):
-    return service.get_all_users()
-
-
-@router.get("/users/{user_id}", response_model=UserResponse,
-            summary="Пользователь по id",
-            description="Доступен любому аутентифицированному пользователю.",
-            responses=error_responses(401, 404))
-def get_user_by_id(
-    user_id: int,
-    service: UserService = Depends(),
-    current_user: dict = Depends(get_current_user),
-):
-    user = service.get_user_by_id(user_id)
-
-    return user
-
-
 @router.patch("/users/{user_id}", response_model=UserResponse,
               summary="Изменить свой профиль",
               description="Только владелец аккаунта. null игнорируется, пустые email/password не проходят валидацию. 404 USER_NOT_FOUND возможен при гонке после auth; 403 — чужой id, 401 — пользователь уже отсутствует при auth.",

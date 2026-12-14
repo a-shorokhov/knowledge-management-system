@@ -1,6 +1,6 @@
 """A2-4 evidence: opt-in observation of real JSON wire traffic.
 
-The canonical input is ``docs/openapi.yaml`` (strict OpenAPI 3.0.3, 50
+The canonical input is ``docs/openapi.yaml`` (strict OpenAPI 3.0.3, 48
 operations); the observed HTTP surface is the production FastAPI app built from
 the real ``core.config.Settings``. Against the installed ``openapi-core`` this
 module proves:
@@ -247,7 +247,7 @@ class ContractLoadingTests(unittest.TestCase):
             if isinstance(operation, dict) and 'operationId' in operation
         }
         self.assertEqual(document['openapi'], '3.0.3')
-        self.assertEqual(len(operation_ids), 50)
+        self.assertEqual(len(operation_ids), 48)
         self.assertEqual(str(contract.version), 'OpenAPIV3.0')
         self.assertEqual(server_url, document['servers'][0]['url'].rstrip('/'))
 
@@ -919,7 +919,7 @@ class IsolatedApplicationTests(unittest.TestCase):
         self.assertIs(meta['module_imported'], True)
         self.assertEqual(meta['server_url'], 'http://127.0.0.1:8000')
         self.assertEqual(meta['contract_version'], 'OpenAPIV3.0')
-        self.assertEqual(meta['operation_count'], 50)
+        self.assertEqual(meta['operation_count'], 48)
         self.assertEqual(Path(meta['contract_path']), OPENAPI)
         self.assertEqual(meta['max_body_bytes'], MAX_OBSERVED_BODY_BYTES)
 

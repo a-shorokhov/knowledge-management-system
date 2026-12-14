@@ -5,12 +5,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
   useGetMeQuery,
-  useListUsersQuery,
+  useListModulesQuery,
   useLoginUserMutation,
   useRegisterUserMutation,
   useUpdateLaunchMutation,
   type LaunchResponse,
   type LaunchUpdateRequest,
+  type ModuleResponse,
 } from '../../redux/api';
 import { writeSessionToken } from '../../utils/sessionToken';
 import { server } from '../server';
@@ -19,6 +20,15 @@ import { renderWithProviders } from '../renderWithProviders';
 const API = 'http://127.0.0.1:8000';
 
 const teacher = { id: 7, username: 'e2e-teacher', email: 'teacher@example.test' };
+
+const module: ModuleResponse = {
+  id: 7,
+  owner_id: 1,
+  title: 'Модуль 7',
+  description: '',
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+};
 
 const launch: LaunchResponse = {
   id: 3,
@@ -64,8 +74,8 @@ function MeProbe() {
   return <p>{data ? `${data.id}|${data.username}|${data.email}` : 'загрузка'}</p>;
 }
 
-function UsersProbe() {
-  const { data } = useListUsersQuery();
+function ModulesProbe() {
+  const { data } = useListModulesQuery();
 
   if (!data) {
     return <p>загрузка</p>;
@@ -73,7 +83,7 @@ function UsersProbe() {
 
   const keys = Object.keys(data).sort();
 
-  return <p>{`${keys.join('|')}=>${keys.map((key) => data[key]?.username ?? '').join('|')}`}</p>;
+  return <p>{`${keys.join('|')}=>${keys.map((key) => data[key]?.title ?? '').join('|')}`}</p>;
 }
 
 function LaunchPatchProbe({ patch }: { patch: LaunchUpdateRequest }) {
@@ -215,17 +225,24 @@ describe('generated hooks over the real store and HTTP boundary', () => {
   });
 
   it('reads ID-keyed maps as objects rather than arrays', async () => {
+    const transport = recordRequests();
+    writeSessionToken('jwt-token');
+
     server.use(
-      http.get(`${API}/users`, () =>
-        HttpResponse.json({
-          '7': teacher,
-          '9': { id: 9, username: 'second', email: 'second@example.test' },
-        }),
-      ),
+      http.get(`${API}/modules`, async ({ request }) => {
+        await transport.record(request);
+        return HttpResponse.json({
+          '10': { ...module, id: 10, title: 'Модуль 10' },
+          '2': { ...module, id: 2, title: 'Модуль 2' },
+        });
+      }),
     );
 
-    renderWithProviders(<UsersProbe />);
+    renderWithProviders(<ModulesProbe />);
 
-    expect(await screen.findByText('7|9=>e2e-teacher|second')).toBeInTheDocument();
+    expect(await screen.findByText('10|2=>Модуль 10|Модуль 2')).toBeInTheDocument();
+    expect(transport.requests).toEqual([
+      { method: 'GET', path: '/modules', authorization: 'Bearer jwt-token', body: '' },
+    ]);
   });
 });

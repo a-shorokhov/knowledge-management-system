@@ -66,7 +66,6 @@ class HTTPTestCase(unittest.TestCase):
 class APIErrorTests(HTTPTestCase):
     def test_missing_objects_return_typed_http_errors(self):
         cases = [
-            ('/users/999999', 'USER_NOT_FOUND', 'Пользователь не найден'),
             ('/modules/999999', 'MODULE_NOT_FOUND', 'Модуль не найден'),
             ('/launches/999999', 'LAUNCH_NOT_FOUND', 'Запуск не найден'),
             ('/sections/999999', 'SECTION_NOT_FOUND', 'Раздел не найден'),

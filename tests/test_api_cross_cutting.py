@@ -520,11 +520,8 @@ class CollectionListingContractTests(ZoneTestCase):
         self.section()
         self.upload_material()
         self.note()
-        self.fixture.db.add(runtime.User(id=3, username='user3', email='user3@example.com',
-                                         hashed_password='unused'))
-        self.fixture.db.commit()
         collections = [
-            '/modules', '/users', '/stored-files',
+            '/modules', '/stored-files',
             f"/launches/{self.fixture.run['id']}/sections",
             f"/launches/{self.fixture.run['id']}/materials",
             f"/launches/{self.fixture.run['id']}/notes",
@@ -613,7 +610,7 @@ class OpenAPIContractTests(unittest.TestCase):
         }
 
     def test_documented_operations_match_the_live_projection(self):
-        self.assertEqual(len(self.documented), 50)
+        self.assertEqual(len(self.documented), 48)
         self.assertEqual(set(self.documented), set(self.live))
 
     def test_every_operation_has_summary_operation_id_and_documented_tag(self):
@@ -635,7 +632,7 @@ class OpenAPIContractTests(unittest.TestCase):
         live_public = {op for op, operation in self.live.items() if not operation.get('security')}
         self.assertEqual(documented_public, PUBLIC_OPERATIONS)
         self.assertEqual(live_public, PUBLIC_OPERATIONS)
-        self.assertEqual(len(self.documented), 50)
+        self.assertEqual(len(self.documented), 48)
 
     def test_protected_operations_document_401_with_bearer_challenge(self):
         for operation, block in self.documented.items():

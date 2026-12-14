@@ -163,79 +163,7 @@ paths:
                 type: string
       security:
         - oauth2Password: []
-  /users:
-    get:
-      tags:
-        - users
-      summary: Список пользователей
-      description: Возвращает всех пользователей по возрастанию id. Доступен любому аутентифицированному пользователю; содержит email.
-      operationId: list_users
-      responses:
-        "200":
-          description: Пользователи.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/UserMap'
-        "401":
-          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-          headers:
-            WWW-Authenticate:
-              description: Bearer
-              schema:
-                type: string
-      security:
-        - oauth2Password: []
   /users/{user_id}:
-    get:
-      tags:
-        - users
-      summary: Пользователь по id
-      description: Доступен любому аутентифицированному пользователю.
-      operationId: get_user
-      responses:
-        "200":
-          description: Пользователь.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/UserResponse'
-        "401":
-          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-          headers:
-            WWW-Authenticate:
-              description: Bearer
-              schema:
-                type: string
-        "404":
-          description: USER_NOT_FOUND
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-        "422":
-          description: Ошибка валидации запроса.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ValidationErrorDetail'
-      security:
-        - oauth2Password: []
-      parameters:
-        - name: user_id
-          in: path
-          required: true
-          description: id пользователя
-          schema:
-            type: integer
     patch:
       tags:
         - users
@@ -3888,11 +3816,6 @@ components:
             - true
         message:
           type: string
-    UserMap:
-      type: object
-      description: Объект, ключи — строковые id, значения — UserResponse. Порядок ключей соответствует порядку выдачи.
-      additionalProperties:
-        $ref: '#/components/schemas/UserResponse'
     ModuleMap:
       type: object
       description: Объект, ключи — строковые id, значения — ModuleResponse. Порядок ключей соответствует порядку выдачи.

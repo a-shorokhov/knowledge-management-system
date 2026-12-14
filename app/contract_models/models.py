@@ -636,10 +636,6 @@ class DeleteMessageResponse(BaseModel):
     message: str
 
 
-class UserMap(RootModel[dict[str, UserResponse]]):
-    root: dict[str, UserResponse]
-
-
 class ModuleMap(RootModel[dict[str, ModuleResponse]]):
     root: dict[str, ModuleResponse]
 

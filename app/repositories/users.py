@@ -50,10 +50,6 @@ class UserRepository:
         self.db.refresh(user)
         return self._to_dict(user)
 
-    def get_all_users(self):
-        users = self.db.scalars(select(User).order_by(User.id)).all()
-        return {user.id: self._to_dict(user) for user in users}
-
     def get_user_by_id(self, user_id: int):
         user = self.db.get(User, user_id)
         return self._to_dict(user) if user is not None else None
