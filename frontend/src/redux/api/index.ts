@@ -1,9 +1,17 @@
 import { kmsApi as baseApi } from './baseApi';
-import { launchTags, moduleTags } from './cacheTags';
+import { launchTags, materialTags, moduleTags, noteTags } from './cacheTags';
 import type {
+  CopyLaunchApiArg,
+  CreateLaunchApiArg,
+  DeleteLaunchApiArg,
   DeleteModuleApiArg,
+  GetLaunchApiArg,
   GetModuleApiArg,
+  LaunchResponse,
   ListLaunchesApiArg,
+  ListMaterialsApiArg,
+  ListNotesApiArg,
+  UpdateLaunchApiArg,
   UpdateModuleApiArg,
 } from './kmsApi.generated';
 
@@ -27,7 +35,9 @@ export * from './kmsApi.generated';
  * The generated endpoints carry no tag metadata. This single enhancement keeps
  * cache ownership explicit without a second API instance. A module edit
  * invalidates the module list/detail only; the `list_launches` count entries are
- * deliberately left alone.
+ * deliberately left alone. Launch writes invalidate the launch list by the
+ * returned module ID, and `list_materials`/`list_notes` provide the tags the
+ * shared count queue reuses.
  */
 baseApi.enhanceEndpoints({
   endpoints: {
@@ -53,6 +63,45 @@ baseApi.enhanceEndpoints({
     listLaunches: {
       providesTags: (_result: unknown, _error: unknown, arg: ListLaunchesApiArg) => [
         launchTags.list(arg.moduleId),
+      ],
+    },
+    getLaunch: {
+      providesTags: (_result: unknown, _error: unknown, arg: GetLaunchApiArg) => [
+        launchTags.detail(arg.launchId),
+      ],
+    },
+    createLaunch: {
+      invalidatesTags: (_result: unknown, _error: unknown, arg: CreateLaunchApiArg) => [
+        launchTags.list(arg.moduleId),
+      ],
+    },
+    updateLaunch: {
+      invalidatesTags: (result: LaunchResponse | undefined, _error: unknown, arg: UpdateLaunchApiArg) =>
+        result
+          ? [launchTags.list(result.module_id), launchTags.detail(arg.launchId)]
+          : [launchTags.detail(arg.launchId)],
+    },
+    deleteLaunch: {
+      // The delete payload carries no module ID; the page refreshes its own list
+      // by the route module, so only this launch's detail and counts are retired.
+      invalidatesTags: (_result: unknown, _error: unknown, arg: DeleteLaunchApiArg) => [
+        launchTags.detail(arg.launchId),
+        materialTags.list(arg.launchId),
+        noteTags.list(arg.launchId),
+      ],
+    },
+    copyLaunch: {
+      invalidatesTags: (result: LaunchResponse | undefined, _error: unknown, _arg: CopyLaunchApiArg) =>
+        result ? [launchTags.list(result.module_id), launchTags.detail(result.id)] : [],
+    },
+    listMaterials: {
+      providesTags: (_result: unknown, _error: unknown, arg: ListMaterialsApiArg) => [
+        materialTags.list(arg.launchId),
+      ],
+    },
+    listNotes: {
+      providesTags: (_result: unknown, _error: unknown, arg: ListNotesApiArg) => [
+        noteTags.list(arg.launchId),
       ],
     },
   },

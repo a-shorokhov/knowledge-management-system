@@ -134,6 +134,12 @@ export function ResourceActions({ triggerLabel, children, testId }: ResourceActi
         event.preventDefault();
         pendingFocusRef.current = event.key === 'ArrowDown' ? 'first' : 'last';
         setOpen(true);
+      } else if (event.key === 'Space') {
+        // Spacebar activation arrives as `key: ' '` in a browser and as
+        // `key: 'Space'` from the automation key descriptor; only the latter has
+        // no native click, so it is opened here.
+        event.preventDefault();
+        setOpen(true);
       }
 
       return;

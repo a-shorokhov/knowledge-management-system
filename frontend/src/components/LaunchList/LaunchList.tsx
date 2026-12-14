@@ -1,18 +1,27 @@
 import type { LaunchMap, LaunchResponse } from '../../redux/api/kmsApi.generated';
+import type { CountState } from '../../hooks/useBoundedCounts';
 import type { LaunchView } from '../../routes/routes';
 import { formatDateRange } from '../../utils/date';
 import { launchOriginLabel, launchStatusLabel, sortLaunchesDescending } from '../../utils/launch';
+import { ResourceActions } from '../ResourceActions';
 import { Badge, Icon } from '../ui';
 import styles from './LaunchList.module.scss';
-
-export type CountState = number | null | undefined;
 
 interface LaunchListProps {
   launches: LaunchMap;
   view: LaunchView;
-  materialCounts?: ReadonlyMap<number, CountState>;
-  noteCounts?: ReadonlyMap<number, CountState>;
-  onOpenActions: (launch: LaunchResponse) => void;
+  materialCounts: ReadonlyMap<number, CountState>;
+  noteCounts: ReadonlyMap<number, CountState>;
+  onEdit: (launch: LaunchResponse) => void;
+  onCopy: (launch: LaunchResponse) => void;
+  onDelete: (launch: LaunchResponse) => void;
+}
+
+interface LaunchActionsProps {
+  launch: LaunchResponse;
+  onEdit: (launch: LaunchResponse) => void;
+  onCopy: (launch: LaunchResponse) => void;
+  onDelete: (launch: LaunchResponse) => void;
 }
 
 function countLabel(prefix: string, count: CountState): string {
@@ -27,7 +36,39 @@ function statusTone(status: LaunchResponse['status']) {
   return status === 'active' ? 'active' : status === 'completed' ? 'completed' : 'draft';
 }
 
-export function LaunchList({ launches, view, materialCounts, noteCounts, onOpenActions }: LaunchListProps) {
+/** Screens 05/06: the per-launch menu, anchored to its card or row. */
+function LaunchActions({ launch, onEdit, onCopy, onDelete }: LaunchActionsProps) {
+  return (
+    <ResourceActions triggerLabel={`Меню ${launch.title}`} testId={`launch-actions-${launch.id}`}>
+      <button type="button" role="menuitem" className={styles.menuItem} onClick={() => onEdit(launch)}>
+        <Icon name="edit" className={styles.menuIcon} />
+        Редактировать
+      </button>
+      <button type="button" role="menuitem" className={styles.menuItem} onClick={() => onCopy(launch)}>
+        <Icon name="copy" className={styles.menuIcon} />
+        Скопировать запуск
+      </button>
+      <button type="button" role="menuitem" className={styles.menuItem} onClick={() => onDelete(launch)}>
+        <Icon name="delete" className={styles.menuIcon} />
+        Удалить запуск
+      </button>
+    </ResourceActions>
+  );
+}
+
+/**
+ * Screens 03/04 collection: the same descending-ID data rendered as cards or as a
+ * table, with per-launch context actions and never a link to a missing workspace.
+ */
+export function LaunchList({
+  launches,
+  view,
+  materialCounts,
+  noteCounts,
+  onEdit,
+  onCopy,
+  onDelete,
+}: LaunchListProps) {
   const ordered = sortLaunchesDescending(launches);
 
   if (view === 'table') {
@@ -58,15 +99,7 @@ export function LaunchList({ launches, view, materialCounts, noteCounts, onOpenA
                 </td>
                 <td>{launch.participant_count ?? '—'}</td>
                 <td className={styles.actionsCell}>
-                  <button
-                    type="button"
-                    className={styles.actionsButton}
-                    aria-label={`Меню ${launch.title}`}
-                    data-testid={`launch-actions-${launch.id}`}
-                    onClick={() => onOpenActions(launch)}
-                  >
-                    <Icon name="more" className={styles.icon} />
-                  </button>
+                  <LaunchActions launch={launch} onEdit={onEdit} onCopy={onCopy} onDelete={onDelete} />
                 </td>
               </tr>
             ))}
@@ -83,26 +116,19 @@ export function LaunchList({ launches, view, materialCounts, noteCounts, onOpenA
           <div className={styles.cardBody}>
             <div className={styles.cardHeader}>
               <Badge tone={statusTone(launch.status)}>{launchStatusLabel(launch.status)}</Badge>
-              <button
-                type="button"
-                className={styles.actionsButton}
-                aria-label={`Меню ${launch.title}`}
-                data-testid={`launch-actions-${launch.id}`}
-                onClick={() => onOpenActions(launch)}
-              >
-                <Icon name="more" className={styles.icon} />
-              </button>
+              <LaunchActions launch={launch} onEdit={onEdit} onCopy={onCopy} onDelete={onDelete} />
             </div>
             <div className={styles.metaStack}>
               <h3 className={styles.cardTitle}>{launch.title}</h3>
               <div className={styles.meta}>
-                {formatDateRange(launch.starts_on, launch.ends_on)} • Участники: {launch.participant_count ?? '—'}
+                {formatDateRange(launch.starts_on, launch.ends_on)} • Участники:{' '}
+                {launch.participant_count ?? '—'}
               </div>
             </div>
             {launch.changes_summary ? <p className={styles.description}>{launch.changes_summary}</p> : null}
             <div className={styles.badgeRow}>
-              <Badge tone="meta">{countLabel('Материалы', materialCounts?.get(launch.id))}</Badge>
-              <Badge tone="meta">{countLabel('Заметки', noteCounts?.get(launch.id))}</Badge>
+              <Badge tone="meta">{countLabel('Материалы', materialCounts.get(launch.id))}</Badge>
+              <Badge tone="meta">{countLabel('Заметки', noteCounts.get(launch.id))}</Badge>
             </div>
           </div>
           <div className={styles.cardFooter}>{launchOriginLabel(launch, launches)}</div>

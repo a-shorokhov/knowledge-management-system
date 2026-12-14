@@ -7,8 +7,28 @@ export const LAUNCH_STATUS_LABELS: Record<LaunchStatus, string> = {
   completed: 'Завершён',
 };
 
+const SEASONAL_SEMESTER_PATTERN = /^(spring|autumn)-(\d{4})$/;
+
 export function launchStatusLabel(status: LaunchStatus): string {
   return LAUNCH_STATUS_LABELS[status];
+}
+
+/** True for the `spring-YYYY` / `autumn-YYYY` codes the form offers as choices. */
+export function isSeasonalSemester(semester: string): boolean {
+  return SEASONAL_SEMESTER_PATTERN.test(semester);
+}
+
+/** Year encoded by a seasonal semester code; a custom value has no year clue. */
+export function semesterYear(semester: string): number | null {
+  const match = SEASONAL_SEMESTER_PATTERN.exec(semester);
+
+  if (!match) {
+    return null;
+  }
+
+  const year = Number(match[2]);
+
+  return year >= 1 && year <= 9999 ? year : null;
 }
 
 /** Both launch views show newest first; module cards show increasing IDs. */

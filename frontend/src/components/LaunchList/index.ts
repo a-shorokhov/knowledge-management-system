@@ -1,2 +1,2 @@
 export { LaunchList } from './LaunchList';
-export type { CountState } from './LaunchList';
+export type { CountState } from '../../hooks/useBoundedCounts';
