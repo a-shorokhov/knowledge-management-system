@@ -36,7 +36,16 @@ test.describe('вход в аккаунт', () => {
     await expect(page).toHaveURL(/\/modules$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Модули' })).toBeVisible();
 
-    expect(await readStoredToken(page)).toBe(account.token);
+    const storedToken = await readStoredToken(page);
+    expect(storedToken).not.toBeNull();
+    const payload = JSON.parse(
+      Buffer.from(storedToken!.split('.')[1]!, 'base64url').toString('utf8'),
+    ) as { username: string; user_id: number; exp: number };
+    expect(payload.username).toBe(account.user.username);
+    expect(payload.user_id).toBe(account.user.id);
+    const now = Math.floor(Date.now() / 1000);
+    expect(payload.exp).toBeGreaterThan(now);
+    expect(payload.exp).toBeLessThanOrEqual(now + 30 * 60 + 5);
 
     await page.reload();
 
