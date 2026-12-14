@@ -171,10 +171,10 @@ fe-e2e:
 fe-e2e-seed:
     cd {{frontend_dir}} && npm run e2e:seed
 
-# Start the disposable E2E stack (PostgreSQL 18 + pgvector, MinIO, API build).
+# Start the disposable E2E stack (PostgreSQL 18 + pgvector, Garage, API build).
 [group('frontend')]
 e2e-up:
-    {{e2e_compose}} up -d --build api minio bucket-init
+    {{e2e_compose}} up -d --build api garage garage-init
 
 # Tear down the disposable E2E stack, including its volumes.
 [group('frontend')]

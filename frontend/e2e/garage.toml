@@ -1,0 +1,28 @@
+# Garage configuration for the disposable E2E stack (test-only, never for real
+# deployments). Pinned image: dxflrs/garage:v2.6.0 in frontend/e2e/compose.yaml.
+#
+# Single node, replication factor 1: the disposable stack only needs S3 semantics
+# (put/head/get/presigned GET/delete), not durability. garage-init applies the
+# layout and creates the bucket, key and permissions (frontend/e2e/garage_init.py).
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "lmdb"
+
+replication_factor = 1
+
+rpc_bind_addr = "[::]:3901"
+# Also the address the Garage CLI connects to, so the container healthcheck
+# (`/garage status`) resolves the service name through Docker's embedded DNS.
+rpc_public_addr = "garage:3901"
+# Test-only 32-byte network secret shared by the RPC layer.
+rpc_secret = "b0366941203d71809b98bc07323916a6fee3791443f413ae8fb28ae15a6df037"
+
+[s3_api]
+s3_region = "us-east-1"
+api_bind_addr = "[::]:3900"
+root_domain = ".s3.garage.localhost"
+
+[admin]
+# Bearer token for the admin API comes from GARAGE_ADMIN_TOKEN (e2e.env), so the
+# token has a single source and the init script never logs it.
+api_bind_addr = "[::]:3903"

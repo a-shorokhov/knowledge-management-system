@@ -242,7 +242,7 @@ nix develop            --command just gen-check # проверить, что г�
 |---|---|
 | `just fe-install`, `fe-dev`, `fe-typecheck`, `fe-build`, `fe-lint` | `npm ci`, Vite на `127.0.0.1:15173`, `tsc`, сборка, `eslint` |
 | `just fe-test`, `fe-test-coverage` | Vitest в однократном режиме, покрытие |
-| `just e2e-up`, `fe-e2e-seed`, `fe-e2e`, `e2e-down` | одноразовый Compose-стенд, фикстуры, Playwright в FHS-песочнице, удаление стенда |
+| `just e2e-up`, `fe-e2e-seed`, `fe-e2e`, `e2e-down` | одноразовый Compose-стенд (PostgreSQL + Garage), фикстуры, Playwright в FHS-песочнице, удаление стенда |
 | `just be-venv`, `be-install` | `.venv` на Python 3.12 и `requirements.txt` |
 | `just be-test` | весь `tests/` на одноразовом PostgreSQL 18 + pgvector |
 | `just be-test-contract` | контрактные и модельные тесты без БД |

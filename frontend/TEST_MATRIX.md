@@ -119,7 +119,7 @@ generated hooks, real store/middleware and MSW at the HTTP boundary.
 | Requirement | Tests | Owner | State |
 |---|---|---|---|
 | `.env.example`/`.env.development`/`.env.production` bases, single resolution, invalid config fails clearly | `src/test/transport/apiBase.test.ts` | D1 | G |
-| Disposable Compose overlay, real API/Migrate/MinIO, seed per test, bounded waits | `e2e/compose.yaml`, `e2e/seed/api.ts`, `e2e/seed/workspace.ts`, `e2e/seed/assertions.ts`, `e2e/seed/cli.ts`, `e2e/seed/types.ts` | D5 | requires Docker (not run in Phase D) |
+| Disposable Compose overlay, real API/Migrate/Garage, seed per test, bounded waits | `e2e/compose.yaml`, `e2e/seed/api.ts`, `e2e/seed/workspace.ts`, `e2e/seed/assertions.ts`, `e2e/seed/cli.ts`, `e2e/seed/types.ts` | D5 | requires Docker (not run in Phase D) |
 | Browser flows: login, CRUD, view switch, subset copy, session/401, isolated fault interception | `e2e/harness.spec.ts`, `e2e/specs/auth.spec.ts`, `e2e/specs/modules.spec.ts`, `e2e/specs/launches.spec.ts`, `e2e/specs/copy.spec.ts`, `e2e/specs/session.spec.ts`, `e2e/specs/faults.spec.ts`, `e2e/specs/support.ts` | D5 | requires Docker; discovered with `npx playwright test --list` |
 | No focused/skipped tests, no snapshot-only or CSS-selector assertions, no fixed sleeps | `src/test/cross-cutting/testSuiteHygiene.test.ts` | D6 | G |
 | Matrix maps requirements, files, commands and A/B fixtures | `src/test/cross-cutting/testMatrixDoc.test.ts` | D6 | G |

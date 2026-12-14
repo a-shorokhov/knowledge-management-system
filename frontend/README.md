@@ -94,16 +94,24 @@ maps requirements and post-review cases to files.
 ## Real-backend E2E stack
 
 The Playwright browser tests live in `e2e/`. The harness starts a
-disposable Compose project: PostgreSQL 18 + pgvector (root `compose.yaml`), pinned MinIO
-(`bitnamilegacy/minio:2025.4.22`), a one-shot idempotent bucket initializer, and the API
-built from the root Dockerfile (Alembic migrations run in `app/start.py`). `AI_ENABLED=false`,
-no worker, API bound to `127.0.0.1:18000`, `CORS_ORIGINS` = exactly
-`["http://127.0.0.1:15173"]`, S3 pointed at `http://minio:9000`.
+disposable Compose project: PostgreSQL 18 + pgvector (root `compose.yaml`), pinned Garage
+(`dxflrs/garage:v2.6.0`, config in `e2e/garage.toml`), a one-shot idempotent
+`garage-init` service, and the API built from the root Dockerfile (Alembic migrations run
+in `app/start.py`). `AI_ENABLED=false`, no worker, API bound to `127.0.0.1:18000`,
+`CORS_ORIGINS` = exactly `["http://127.0.0.1:15173"]`, S3 pointed at
+`http://garage:3900` (region `us-east-1`, bucket `kms-e2e`).
 
-MinIO's entrypoint stops the server once after its own setup phase, so its healthcheck can
-go green just before that stop. `bucket-init` therefore retries the idempotent alias and
-bucket creation in a bounded loop instead of failing on the first refused connection;
-exhausting the loop still exits non-zero so the API never starts without its bucket.
+Garage's image is built `FROM scratch` — it contains only `/garage`, with no shell, so a
+`sh -c` init script or a chained CLI one-liner is impossible. `garage-init` therefore runs
+`e2e/garage_init.py` (standard library only) against Garage's admin API on port 3903 and
+waits with bounded deadlines: it polls `/v2/GetClusterStatus` until the API answers, assigns
+the single-node layout and applies it, waits for `/health` to report the cluster operational
+(that endpoint is `503` until the layout exists), then ensures the bucket, imports the fixed
+access/secret pair from `e2e/e2e.env` via `ImportKey` and grants read/write/owner. Every step
+is an ensure-* operation, so a second `just e2e-up` is a no-op, and the service exits
+non-zero without printing any secret if a step or its deadline fails. The `garage`
+healthcheck (`/garage status`) only proves the node answers; the cluster-level gate for the
+API is `garage-init` completing successfully.
 
 All values come from `e2e/e2e.env` (test-only credentials, disposable project). Playwright
 starts Vite on `http://127.0.0.1:15173` with `VITE_API_URL=http://127.0.0.1:18000`
@@ -116,8 +124,8 @@ E2E_ENV=frontend/e2e/e2e.env
 E2E_PROJECT=kms-frontend-e2e
 COMPOSE="docker compose --env-file $E2E_ENV -p $E2E_PROJECT -f compose.yaml -f frontend/e2e/compose.yaml"
 
-# 1. Start database, MinIO, bucket init and API (build included).
-$COMPOSE up -d --build api minio bucket-init
+# 1. Start database, Garage, garage init and API (build included).
+$COMPOSE up -d --build api garage garage-init
 
 # 2. Wait for readiness with a successful authenticated read and seed fixtures.
 cd frontend && npm run e2e:seed
@@ -140,7 +148,7 @@ Notes:
 
 - Ports are fixed and strict: occupying `15173` or `18000` fails instead of shifting.
 - Readiness requires a successful authenticated read; `/docs` returning 200 is not enough.
-- Compose logs on failure: `$COMPOSE logs --no-color api minio bucket-init`.
+- Compose logs on failure: `$COMPOSE logs --no-color api garage garage-init`.
 - Playwright traces/reports, test output and storage state stay out of git.
 - `npx playwright test --list` works without a browser download; it only lists the 14
   tests and is not an E2E run. See "Browser execution on NixOS" below for a runnable

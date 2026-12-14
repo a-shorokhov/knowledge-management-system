@@ -11,7 +11,7 @@ import { authenticatePage, dialogDelete, openActionsMenu } from './support';
  * The single permitted network interception in this suite (documented for
  * `frontend/TEST_MATRIX.md`).
  *
- * S3 cleanup cannot be made to fail against the shared disposable MinIO without
+ * S3 cleanup cannot be made to fail against the shared disposable Garage stack without
  * breaking the stack for other tests, so `DELETE /modules/{id}` is executed for
  * real with `route.fetch()` (the module is committed as deleted) and only its
  * `200` body is replaced by the contract's post-commit `503 FILE_CLEANUP_FAILED`
