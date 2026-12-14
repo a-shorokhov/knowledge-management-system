@@ -220,11 +220,10 @@ jobs:
         run: git diff --exit-code -- flake.lock
 
   docker-e2e:
-    # Ubuntu 22.04 avoids the Ubuntu 24.04 default AppArmor policy, which restricts
-    # unprivileged user namespaces and breaks Playwright's Chromium sandbox. Recheck
-    # that policy before moving this job to another image. The FHS wrapper is
-    # preflighted before any browser run, so a changed runner cannot silently skip
-    # the sandbox or run Chromium as root.
+    # The runner is a standard Ubuntu FHS environment, so Playwright uses its
+    # bundled Chromium with `--with-deps` here. The flake's FHS wrapper is for
+    # NixOS hosts (where the bundled browser cannot load its loader); Chromium
+    # dies with SIGTRAP when nested in that bubblewrap sandbox on this runner.
     name: Docker E2E (Garage + Playwright)
     runs-on: ubuntu-22.04
     timeout-minutes: 25
@@ -260,14 +259,14 @@ jobs:
           export API_PORT=18000 E2E_API_URL=http://127.0.0.1:18000 AI_ENABLED=false
           export CORS_ORIGINS='["http://127.0.0.1:15173"]'
           nix develop .#frontend --no-update-lock-file --command just fe-install
-          nix develop .#frontend --no-update-lock-file --command bash -euc 'test -x "$KMS_PLAYWRIGHT_FHS"; "$KMS_PLAYWRIGHT_FHS" -c "cd frontend && npx playwright install chromium && npx playwright test --list"'
+          nix develop .#frontend --no-update-lock-file --command bash -euc 'cd frontend && npx playwright install --with-deps chromium && npx playwright test --list'
           timeout 10m "${compose[@]}" up -d --build api garage garage-init
           init_id=$("${compose[@]}" ps -a -q garage-init)
           test -n "$init_id"
           test "$(docker inspect --format '{{.State.Status}}:{{.State.ExitCode}}' "$init_id")" = exited:0
           nix develop .#frontend --no-update-lock-file --command timeout 5m npm --prefix frontend run e2e:seed -- --api "$E2E_API_URL"
           export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/kms-playwright.json"
-          nix develop .#frontend --no-update-lock-file --command bash -euc '"$KMS_PLAYWRIGHT_FHS" -c "cd frontend && npm run e2e -- --reporter=list,json --fail-on-flaky-tests"'
+          nix develop .#frontend --no-update-lock-file --command bash -euc 'cd frontend && npm run e2e -- --reporter=list,json --fail-on-flaky-tests'
           nix develop .#frontend --no-update-lock-file --command node -e 'const s=require(process.argv[1]).stats; if (!s.expected || s.skipped || s.unexpected || s.flaky) process.exit(1)' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
 
       # Fallback for an interrupted main step (a killed step does not run its own
