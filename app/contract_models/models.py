@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from datetime import date
 from enum import Enum, IntEnum, StrEnum
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, Literal, cast
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, EmailStr, Field, RootModel
 
@@ -152,8 +152,21 @@ class LaunchCreateRequest(BaseModel):
     )
     title: Annotated[str, Field(max_length=255, min_length=1)]
     description: str = ''
-    year: Annotated[int, Field(ge=1, le=9999)]
-    semester: Annotated[str, Field(max_length=32, min_length=1)]
+    year: Annotated[
+        int,
+        Field(
+            description='Календарный год проведения запуска; четыре цифры, должен совпадать с суффиксом YYYY в semester. Не учебный год.',
+            ge=1000,
+            le=9999,
+        ),
+    ]
+    semester: Annotated[
+        str,
+        Field(
+            description='Канонический формат spring-YYYY или autumn-YYYY в нижнем регистре; YYYY — четырёхзначный календарный год, совпадающий с year.',
+            pattern='^(spring|autumn)-\\d{4}$',
+        ),
+    ]
     status: Status = 'draft'
     starts_on: date | None = None
     ends_on: date | None = None
@@ -175,8 +188,21 @@ class LaunchUpdateRequest(BaseModel):
     )
     title: Annotated[str | None, Field(max_length=255, min_length=1)] = None
     description: str | None = None
-    year: Annotated[int | None, Field(ge=1, le=9999)] = None
-    semester: Annotated[str | None, Field(max_length=32, min_length=1)] = None
+    year: Annotated[
+        int | None,
+        Field(
+            description='Календарный год проведения запуска; четыре цифры, должен совпадать с суффиксом YYYY в semester. Не учебный год.',
+            ge=1000,
+            le=9999,
+        ),
+    ] = None
+    semester: Annotated[
+        str | None,
+        Field(
+            description='Канонический формат spring-YYYY или autumn-YYYY в нижнем регистре; YYYY — четырёхзначный календарный год, совпадающий с year.',
+            pattern='^(spring|autumn)-\\d{4}$',
+        ),
+    ] = None
     status: Status | None = 'draft'
     starts_on: date | None = None
     ends_on: date | None = None
@@ -200,8 +226,21 @@ class LaunchResponse(BaseModel):
     module_id: int
     title: Annotated[str, Field(max_length=255, min_length=1)]
     description: str
-    year: Annotated[int, Field(ge=1, le=9999)]
-    semester: Annotated[str, Field(max_length=32, min_length=1)]
+    year: Annotated[
+        int,
+        Field(
+            description='Календарный год проведения запуска; четыре цифры, должен совпадать с суффиксом YYYY в semester. Не учебный год.',
+            ge=1000,
+            le=9999,
+        ),
+    ]
+    semester: Annotated[
+        str,
+        Field(
+            description='Канонический формат spring-YYYY или autumn-YYYY в нижнем регистре; YYYY — четырёхзначный календарный год, совпадающий с year.',
+            pattern='^(spring|autumn)-\\d{4}$',
+        ),
+    ]
     status: Status
     copied_from_launch_id: int | None
     starts_on: date | None
@@ -211,6 +250,52 @@ class LaunchResponse(BaseModel):
     changes_reason: str | None
     created_at: AwareDatetime
     updated_at: AwareDatetime
+
+
+class MaterialId(RootModel[int]):
+    root: Annotated[int, Field(ge=1)]
+
+
+class LaunchCopyRequest(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    title: Annotated[str, Field(max_length=255, min_length=1)]
+    description: str = ''
+    year: Annotated[
+        int,
+        Field(
+            description='Календарный год проведения запуска; четыре цифры, должен совпадать с суффиксом YYYY в semester. Не учебный год.',
+            ge=1000,
+            le=9999,
+        ),
+    ]
+    semester: Annotated[
+        str,
+        Field(
+            description='Канонический формат spring-YYYY или autumn-YYYY в нижнем регистре; YYYY — четырёхзначный календарный год, совпадающий с year.',
+            pattern='^(spring|autumn)-\\d{4}$',
+        ),
+    ]
+    status: Status = 'draft'
+    starts_on: date | None = None
+    ends_on: date | None = None
+    participant_count: Annotated[
+        int | None,
+        Field(
+            description='Строго целое число; boolean, строка и дробное значение не принимаются.',
+            ge=0,
+            le=2147483647,
+        ),
+    ] = None
+    changes_summary: str | None = None
+    changes_reason: str | None = None
+    material_ids: Annotated[
+        list[MaterialId] | None,
+        Field(
+            description='Необязательный выбор материалов исходного запуска для копирования. Не передан — копируются все материалы исходного запуска, кроме kind=feedback. Передан — копируются ровно указанные материалы; пустой массив означает ни одного. Каждый id должен принадлежать исходному запуску и не иметь kind=feedback; выбор feedback отклоняется с MATERIAL_NOT_COPYABLE.'
+        ),
+    ] = None
 
 
 class SectionCreateRequest(BaseModel):
@@ -251,17 +336,33 @@ class Kind(StrEnum):
     other = 'other'
 
 
-class MaterialCreateForm(BaseModel):
+class MaterialCreateRequest(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    stored_file_id: Annotated[
+        int,
+        Field(
+            description='Существующий физический файл из библиотеки пользователя, на который ссылается материал; файл не загружается повторно; файл с deletion_pending отклоняется 409 FILE_DELETION_PENDING.',
+            ge=1,
+        ),
+    ]
     title: Annotated[str, Field(max_length=255, min_length=1)]
     description: str | None = None
-    file: Annotated[bytes, Field(description='Файл; обязателен.')]
-    section_id: Annotated[int | None, Field(ge=1)] = None
-    kind: Kind = 'other'
+    section_id: Annotated[
+        int | None,
+        Field(
+            description='Раздел этого запуска; если задан, должен принадлежать запуску создания материала.',
+            ge=1,
+        ),
+    ] = None
+    kind: Annotated[
+        Kind,
+        Field(
+            description='Вид материала — plan (тематический план), presentation (презентация), assignment (задание), reading (материал для чтения), feedback (обратная связь) или other (прочее).'
+        ),
+    ] = 'other'
     position: Annotated[int, Field(ge=0)] = 0
-
-
-class MaterialReplaceFileForm(BaseModel):
-    file: bytes
 
 
 class MaterialUpdateRequest(BaseModel):
@@ -273,6 +374,13 @@ class MaterialUpdateRequest(BaseModel):
     section_id: Annotated[int | None, Field(ge=1)] = None
     kind: Kind | None = 'other'
     position: Annotated[int | None, Field(ge=0)] = None
+    stored_file_id: Annotated[
+        int | None,
+        Field(
+            description='Новый физический файл из библиотеки пользователя; передача поля переключает материал на этот файл, null запрещён; файл с deletion_pending отклоняется 409 FILE_DELETION_PENDING.',
+            ge=1,
+        ),
+    ] = None
 
 
 class MaterialCopyRequest(BaseModel):
@@ -284,30 +392,13 @@ class MaterialCopyRequest(BaseModel):
     position: Annotated[int, Field(ge=0)] = 0
 
 
-class MaterialResponse(BaseModel):
-    model_config = ConfigDict(
-        extra='forbid',
-    )
-    id: int
-    launch_id: int
-    section_id: int | None
-    stored_file_id: int
-    title: Annotated[str, Field(max_length=255, min_length=1)]
-    description: str | None
-    kind: Kind
-    position: Annotated[int, Field(ge=0)]
-    copied_from_material_id: int | None
-    created_at: AwareDatetime
-    updated_at: AwareDatetime
-
-
 class Priority(StrEnum):
     low = 'low'
     medium = 'medium'
     high = 'high'
 
 
-class Status3(StrEnum):
+class Status4(StrEnum):
     open = 'open'
     in_progress = 'in_progress'
     done = 'done'
@@ -320,10 +411,9 @@ class NoteCreateRequest(BaseModel):
     title: Annotated[str, Field(max_length=255, min_length=1)]
     content: Annotated[str, Field(min_length=1)]
     problem_or_practice: str | None = None
-    cause: str | None = None
     proposed_solution: str | None = None
     priority: Priority = 'medium'
-    status: Status3 = 'open'
+    status: Status4 = 'open'
     material_id: Annotated[int | None, Field(ge=1)] = None
     section_id: Annotated[int | None, Field(ge=1)] = None
 
@@ -335,10 +425,9 @@ class NoteUpdateRequest(BaseModel):
     title: Annotated[str | None, Field(max_length=255, min_length=1)] = None
     content: Annotated[str | None, Field(min_length=1)] = None
     problem_or_practice: str | None = None
-    cause: str | None = None
     proposed_solution: str | None = None
     priority: Priority | None = 'medium'
-    status: Status3 | None = 'open'
+    status: Status4 | None = 'open'
     material_id: Annotated[int | None, Field(ge=1)] = None
     section_id: Annotated[int | None, Field(ge=1)] = None
 
@@ -355,12 +444,62 @@ class NoteResponse(BaseModel):
     title: Annotated[str, Field(max_length=255, min_length=1)]
     content: Annotated[str, Field(min_length=1)]
     problem_or_practice: str | None
-    cause: str | None
     proposed_solution: str | None
     priority: Priority
-    status: Status3
+    status: Status4
     created_at: AwareDatetime
     updated_at: AwareDatetime
+
+
+class StoredFileUploadForm(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    file: Annotated[
+        bytes,
+        Field(description='Физический файл; обязателен, максимальный размер 25 МБ.'),
+    ]
+
+
+class StoredFileSummary(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    id: int
+    original_filename: Annotated[str, Field(max_length=255)]
+    mime_type: Annotated[str, Field(max_length=255)]
+    size_bytes: Annotated[int, Field(ge=0)]
+
+
+class StoredFileReference(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    module_id: int
+    module_title: Annotated[str, Field(max_length=255, min_length=1)]
+    launch_id: int
+    launch_title: Annotated[str, Field(max_length=255, min_length=1)]
+    material_id: int
+    material_title: Annotated[str, Field(max_length=255, min_length=1)]
+
+
+class StoredFileReferenceList(RootModel[list[StoredFileReference]]):
+    root: Annotated[
+        list[StoredFileReference],
+        Field(description='Все материалы, ссылающиеся на stored file.'),
+    ]
+
+
+class StoredFileDeletionRequest(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    include_referencing_materials: Annotated[
+        Literal[True],
+        Field(
+            description='Обязательное подтверждение каскадного удаления; допустимо только значение true.'
+        ),
+    ]
 
 
 class IndexingStatus(StrEnum):
@@ -378,6 +517,13 @@ class StoredFileResponse(BaseModel):
     original_filename: Annotated[str, Field(max_length=255)]
     mime_type: Annotated[str, Field(max_length=255)]
     size_bytes: Annotated[int, Field(ge=0)]
+    usage_count: Annotated[
+        int,
+        Field(
+            description='Число различных запусков, материалы которых ссылаются на этот файл; счётчик «используется» в библиотеке.',
+            ge=0,
+        ),
+    ]
     uploaded_by_id: int
     deletion_pending: bool
     indexing_status: Annotated[
@@ -582,7 +728,7 @@ class SourceResponse(BaseModel):
     excerpt: str
 
 
-class Status6(StrEnum):
+class Status7(StrEnum):
     ok = 'ok'
     no_sources = 'no_sources'
 
@@ -591,7 +737,7 @@ class AskResponse(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    status: Status6
+    status: Status7
     answer: str
     sources: list[SourceResponse]
 
@@ -644,10 +790,6 @@ class SectionMap(RootModel[dict[str, SectionResponse]]):
     root: dict[str, SectionResponse]
 
 
-class MaterialMap(RootModel[dict[str, MaterialResponse]]):
-    root: dict[str, MaterialResponse]
-
-
 class NoteMap(RootModel[dict[str, NoteResponse]]):
     root: dict[str, NoteResponse]
 
@@ -671,3 +813,25 @@ class PreviousLaunchContextResponse(BaseModel):
     design: LaunchDesignResponse | None
     notes: dict[str, NoteResponse]
     reflection: LaunchReflectionResponse | None
+
+
+class MaterialResponse(BaseModel):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    id: int
+    launch_id: int
+    section_id: int | None
+    stored_file_id: int
+    file: StoredFileSummary
+    title: Annotated[str, Field(max_length=255, min_length=1)]
+    description: str | None
+    kind: Kind
+    position: Annotated[int, Field(ge=0)]
+    copied_from_material_id: int | None
+    created_at: AwareDatetime
+    updated_at: AwareDatetime
+
+
+class MaterialMap(RootModel[dict[str, MaterialResponse]]):
+    root: dict[str, MaterialResponse]

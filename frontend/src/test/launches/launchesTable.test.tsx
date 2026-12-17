@@ -69,6 +69,10 @@ describe('launch table view', () => {
 
     const launch10 = launchRow(10);
     expect(within(cellAt(launch10, 0)).getByText('Запуск 10')).toBeInTheDocument();
+    expect(within(cellAt(launch10, 0)).getByRole('link', { name: /Запуск 10/ })).toHaveAttribute(
+      'href',
+      '/modules/1/launches/10',
+    );
     expect(cellAt(launch10, 0)).toHaveTextContent('Исходный запуск');
     expect(cellAt(launch10, 1)).toHaveTextContent('01.02.2026 – 15.03.2026');
     expect(cellAt(launch10, 2)).toHaveTextContent('В процессе');

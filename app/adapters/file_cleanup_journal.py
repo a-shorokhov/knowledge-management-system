@@ -28,8 +28,9 @@ class CleanupJob:
     def attempt(self):
         now = time.time()
         attempts = self.data['attempts'] + 1
+        delay = 0 if attempts <= 1 else min(3600, 5 * 2 ** min(attempts - 2, 10))
         self.update(attempts=attempts, last_attempt_at=now,
-                    next_attempt_at=now + min(3600, 5 * 2 ** min(attempts, 10)))
+                    next_attempt_at=now + delay)
 
     def complete(self):
         try:
@@ -126,6 +127,18 @@ class FileCleanupJournal:
             self.write(data)  # Must be durable before the first possible PUT.
             yield CleanupJob(self, data)
 
+    @staticmethod
+    def _valid(data, job_id):
+        return (
+            data['version'] == 1 and data['id'] == job_id
+            and data['state'] in {'uploading', 'uploaded', 'upload_uncertain', 'deletion_pending'}
+            and isinstance(data['bucket'], str) and bool(data['bucket'])
+            and isinstance(data['storage_key'], str) and bool(data['storage_key'])
+            and type(data['attempts']) is int and data['attempts'] >= 0
+            and all(type(data[field]) in (int, float) and math.isfinite(data[field])
+                    for field in ('created_at', 'updated_at', 'next_attempt_at'))
+        )
+
     @contextmanager
     def claim(self, job_id):
         with self.lock(job_id, blocking=False) as acquired:
@@ -134,16 +147,7 @@ class FileCleanupJournal:
                 return
             try:
                 data = json.loads(self.path(job_id).read_text(encoding='utf-8'))
-                valid = (
-                    data['version'] == 1 and data['id'] == job_id
-                    and data['state'] in {'uploading', 'uploaded', 'upload_uncertain'}
-                    and isinstance(data['bucket'], str) and bool(data['bucket'])
-                    and isinstance(data['storage_key'], str) and bool(data['storage_key'])
-                    and type(data['attempts']) is int and data['attempts'] >= 0
-                    and all(type(data[field]) in (int, float) and math.isfinite(data[field])
-                            for field in ('created_at', 'updated_at', 'next_attempt_at'))
-                )
-                if not valid:
+                if not self._valid(data, job_id):
                     raise ValueError('Invalid job')
             except FileNotFoundError:
                 yield None
@@ -151,6 +155,45 @@ class FileCleanupJournal:
             except (OSError, ValueError, KeyError, TypeError) as error:
                 raise JournalError('Unreadable cleanup job; preserved for inspection') from error
             yield CleanupJob(self, data)
+
+    def create_deletion(self, bucket, storage_key):
+        job_id = uuid4().hex
+        with self.lock(job_id, blocking=True):
+            now = time.time()
+            data = dict(version=1, id=job_id, bucket=bucket, storage_key=storage_key,
+                        state='deletion_pending', created_at=now, updated_at=now,
+                        attempts=0, last_attempt_at=None, next_attempt_at=0,
+                        last_error_code=None)
+            self.write(data)
+            return CleanupJob(self, data)
+
+    def find_deletion_ids(self, bucket, storage_key):
+        ids = []
+        for job_id in self.pending():
+            try:
+                data = json.loads(self.path(job_id).read_text(encoding='utf-8'))
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                raise JournalError('Unreadable cleanup job; preserved for inspection') from error
+            try:
+                valid = self._valid(data, job_id)
+            except (KeyError, TypeError):
+                valid = False
+            if valid and data['state'] == 'deletion_pending' and data['bucket'] == bucket and data['storage_key'] == storage_key:
+                ids.append(job_id)
+        return ids
+
+    def load(self, job_id):
+        try:
+            data = json.loads(self.path(job_id).read_text(encoding='utf-8'))
+        except FileNotFoundError as error:
+            raise JournalError('Cleanup job disappeared') from error
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise JournalError('Unreadable cleanup job; preserved for inspection') from error
+        if not self._valid(data, job_id):
+            raise JournalError('Unreadable cleanup job; preserved for inspection')
+        return CleanupJob(self, data)
 
     def pending(self):
         self.prepare()

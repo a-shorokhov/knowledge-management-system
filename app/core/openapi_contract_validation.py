@@ -1,9 +1,9 @@
 """Observation-only validation of JSON traffic against the canonical contract.
 
-The canonical input is ``docs/openapi.yaml`` (strict OpenAPI 3.1.0: its
-validator, unmarshaller and participant roles are the V31 variants selected by
-``openapi-core`` from the document version), never the
-live FastAPI projection.  Validation is opt-in through the
+The canonical input is ``docs/openapi.yaml`` (strict OpenAPI 3.1.0 with 50
+operations across 29 paths: its validator, unmarshaller and participant roles
+are the V31 variants selected by ``openapi-core`` from the document version),
+never the live FastAPI projection.  Validation is opt-in through the
 ``OPENAPI_CONTRACT_VALIDATION`` setting and disabled by default; when disabled
 neither this module nor the YAML is imported or read.
 
@@ -41,12 +41,11 @@ CONTRACT_PATH = Path(__file__).resolve().parents[2] / 'docs' / 'openapi.yaml'
 #: would duplicate multi-megabyte payloads in memory for every JSON request.
 MAX_OBSERVED_BODY_BYTES = 1024 * 1024
 
-#: Multipart upload/replacement and presigned-download operations are skipped in
-#: both directions: their request bodies are not JSON, and their download
+#: Stored-file multipart upload and presigned-download operations are skipped
+#: in both directions: the upload request body is not JSON, and download
 #: responses are excluded by contract policy even though they serialize JSON.
 EXCLUDED_OPERATION_IDS = frozenset({
-    'create_material',
-    'replace_material_file',
+    'create_stored_file',
     'download_material',
     'download_stored_file',
 })

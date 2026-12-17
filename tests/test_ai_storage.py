@@ -28,16 +28,21 @@ class AIStoragePostgreSQLTests(unittest.TestCase):
     connect = migrations.PostgreSQLMigrationTests.connect
     tearDown = migrations.PostgreSQLMigrationTests.tearDown
     upgrade = migrations.PostgreSQLMigrationTests.upgrade
+    upgrade_to = migrations.PostgreSQLMigrationTests.upgrade_to
     assert_current = migrations.PostgreSQLMigrationTests.assert_current
     legacy_data = migrations.PostgreSQLMigrationTests.legacy_data
 
-    def prepare(self):
+    def prepare_at(self, revision):
         self.legacy_data()
-        self.upgrade()
+        self.connection.commit()
+        command.upgrade(migrations.migration_config(self.connection), revision)
         version = int(self.connection.scalar(sa.text('SHOW server_version_num')))
         self.assertTrue(180000 <= version < 190000)
         self.assertIsNotNone(self.connection.scalar(sa.text("SELECT extversion FROM pg_extension WHERE extname='vector'")))
         self.connection.commit()
+
+    def prepare(self):
+        self.prepare_at('head')
 
     def test_previous_schema_rows_survive_upgrade_and_repeat(self):
         self.legacy_data()
@@ -47,12 +52,25 @@ class AIStoragePostgreSQLTests(unittest.TestCase):
                                 {"data": '{"passport":{"category":"Keep"}}'})
         self.connection.execute(sa.text("INSERT INTO launch_reflections (launch_id,what_went_well) VALUES (1,'Keep reflection')"))
         self.connection.commit()
-        names = set(runtime.database.Base.metadata.tables) - {'document_chunks', 'ai_retrospectives'}
-        before = {name: self.connection.execute(sa.text(f'SELECT * FROM {name} ORDER BY 1')).all() for name in names}
+        model_tables = runtime.database.Base.metadata.tables
+        names = set(model_tables) - {'document_chunks', 'ai_retrospectives'}
+        selected = {
+            name: [column.name for column in model_tables[name].columns]
+            for name in names
+        }
+        def snapshot_rows():
+            return {
+                name: [tuple(row) for row in self.connection.execute(sa.text(
+                    f'SELECT {", ".join(f"{chr(34)}{column}{chr(34)}" for column in columns)} '
+                    f'FROM "{name}" ORDER BY 1'
+                )).all()]
+                for name, columns in selected.items()
+            }
+        before = snapshot_rows()
         self.connection.commit()
         self.upgrade()
         self.upgrade()
-        after = {name: self.connection.execute(sa.text(f'SELECT * FROM {name} ORDER BY 1')).all() for name in names}
+        after = snapshot_rows()
         self.assertEqual(before, after)
         self.assertEqual(self.connection.scalar(sa.text('SELECT count(*) FROM document_chunks')), 0)
         self.assertEqual(self.connection.scalar(sa.text('SELECT count(*) FROM ai_retrospectives')), 0)
@@ -149,27 +167,26 @@ class AIStoragePostgreSQLTests(unittest.TestCase):
         self.prepare_previous_dimension([256, None])
         before = self.snapshot()
         self.assert_dimension(-1, '0004_ai_storage')
-        self.upgrade()
-        self.upgrade()
+        self.upgrade_to('0005_embedding_dimension')
+        self.upgrade_to('0005_embedding_dimension')
         self.assertEqual(self.snapshot(), before)
         self.assert_dimension(256, '0005_embedding_dimension')
-        self.assert_current()
         self.connection.commit()
         command.downgrade(migrations.migration_config(self.connection), '0004_ai_storage')
         self.assert_dimension(-1, '0004_ai_storage')
         self.assertEqual(self.snapshot(), before)
         self.assertIsNotNone(self.connection.scalar(sa.text("SELECT extversion FROM pg_extension WHERE extname='vector'")))
         self.connection.commit()
-        self.upgrade()
+        self.upgrade_to('0005_embedding_dimension')
         self.assertEqual(self.snapshot(), before)
-        self.assert_current()
+        self.assert_dimension(256, '0005_embedding_dimension')
 
     def test_incompatible_vectors_roll_back_schema_revision_and_all_rows(self):
         self.prepare_previous_dimension([256, 255, None, 257])
         before = self.snapshot()
         for _ in range(2):
             with self.assertRaisesRegex(RuntimeError, '2 incompatible rows') as error:
-                self.upgrade()
+                self.upgrade_to('0005_embedding_dimension')
             self.assertNotIn('Artificial document', str(error.exception))
             self.assertNotIn('[0.5', str(error.exception))
             self.assert_dimension(-1, '0004_ai_storage')
@@ -195,7 +212,7 @@ class AIStoragePostgreSQLTests(unittest.TestCase):
                     writer.rollback()
             sa.event.listen(self.connection, 'before_cursor_execute', before_check)
             try:
-                self.upgrade()
+                self.upgrade_to('0005_embedding_dimension')
             finally:
                 sa.event.remove(self.connection, 'before_cursor_execute', before_check)
             self.assertEqual(blocked, [True])
@@ -206,11 +223,11 @@ class AIStoragePostgreSQLTests(unittest.TestCase):
                 ))
             writer.rollback()
         self.assertEqual(self.connection.scalar(sa.text('SELECT count(*) FROM document_chunks')), 1)
-        self.assert_current()
+        self.assert_dimension(256, '0005_embedding_dimension')
 
     def test_one_chunk_set_is_shared_and_removed_only_with_physical_file(self):
         self.prepare()
-        self.connection.execute(sa.text("INSERT INTO launches (module_id,title,description,year,semester) VALUES (1,'Second','',2028,'Spring')"))
+        self.connection.execute(sa.text("INSERT INTO launches (module_id,title,description,year,semester) VALUES (1,'Second','',2028,'spring-2028')"))
         self.connection.execute(sa.text("INSERT INTO materials (launch_id,stored_file_id,title) VALUES (2,1,'Shared')"))
         self.connection.execute(sa.text("INSERT INTO document_chunks (stored_file_id,chunk_index,content) VALUES (1,0,'Shared text')"))
         self.assertEqual(self.connection.scalar(sa.text('SELECT count(*) FROM materials WHERE stored_file_id=1')), 2)
@@ -228,7 +245,7 @@ class AIStoragePostgreSQLTests(unittest.TestCase):
     def test_retrospective_constraints_indexes_and_delete_rules(self):
         self.prepare()
         self.connection.execute(sa.text("INSERT INTO users (username,email,hashed_password) VALUES ('generator','generator@example.com','test')"))
-        self.connection.execute(sa.text("INSERT INTO launches (module_id,title,year,semester) VALUES (1,'Comparison',2028,'Spring')"))
+        self.connection.execute(sa.text("INSERT INTO launches (module_id,title,year,semester) VALUES (1,'Comparison',2028,'spring-2028')"))
         self.connection.commit()
         with Session(bind=self.connection) as session:
             item = AIRetrospective(launch_id=1, compared_to_launch_id=2, generated_by_id=2, content='Artificial test result')
@@ -278,10 +295,9 @@ class AIStoragePostgreSQLTests(unittest.TestCase):
         self.connection.commit()
         from repositories.launches import LaunchRepository
         from services.launches import LaunchService
-        from schemas.launches import CreateLaunchRequest
         with Session(bind=self.connection) as session:
             copied = LaunchService(repository=LaunchRepository(session)).copy_launch(
-                1, 1, CreateLaunchRequest(title='Copy', year=2029, semester='Spring'))
+                1, 1, migrations.copy_launch_request(title='Copy', year=2029, semester='spring-2029'))
         self.assertEqual(self.connection.scalar(sa.text('SELECT count(*) FROM document_chunks')), 1)
         self.assertEqual(self.connection.scalar(sa.text('SELECT count(*) FROM ai_retrospectives')), 1)
         self.assertEqual(self.connection.scalar(sa.text('SELECT launch_id FROM ai_retrospectives')), 1)
@@ -291,7 +307,7 @@ class AIStoragePostgreSQLTests(unittest.TestCase):
         self.connection.commit()
 
     def test_downgrade_keeps_extension_and_other_schema_objects(self):
-        self.prepare()
+        self.prepare_at('0005_embedding_dimension')
         self.connection.execute(sa.text('CREATE TABLE public.kms_vector_keep (embedding public.vector)'))
         self.connection.commit()
         try:
@@ -301,8 +317,8 @@ class AIStoragePostgreSQLTests(unittest.TestCase):
             self.assertNotIn('document_chunks', sa.inspect(self.connection).get_table_names())
             self.assertNotIn('ai_retrospectives', sa.inspect(self.connection).get_table_names())
             self.connection.commit()
-            self.upgrade()
-            self.assert_current()
+            self.upgrade_to('0005_embedding_dimension')
+            self.assertEqual(self.connection.scalar(sa.text('SELECT version_num FROM alembic_version')), '0005_embedding_dimension')
         finally:
             self.connection.rollback()
             self.connection.execute(sa.text('DROP TABLE public.kms_vector_keep'))
@@ -312,9 +328,9 @@ class AIStoragePostgreSQLTests(unittest.TestCase):
         self.legacy_data()
         self.connection.execute(sa.text(f'SET search_path TO "{self.schema}"'))
         self.connection.commit()
-        self.upgrade()
+        self.upgrade_to('0005_embedding_dimension')
         schema = self.connection.scalar(sa.text("SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace WHERE e.extname='vector'"))
         self.assertEqual(schema, 'public')
         self.assertEqual(self.connection.scalar(sa.text('SELECT current_schema()')), self.schema)
         self.connection.commit()
-        self.assert_current()
+        self.assertEqual(self.connection.scalar(sa.text('SELECT version_num FROM alembic_version')), '0005_embedding_dimension')

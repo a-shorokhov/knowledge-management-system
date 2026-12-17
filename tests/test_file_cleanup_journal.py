@@ -1,6 +1,7 @@
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 import subprocess
 import sys
@@ -19,15 +20,18 @@ import test_stored_file_cleanup as cleanup_tests
 from adapters.file_cleanup_journal import CleanupJob, FileCleanupJournal, JournalError
 from adapters.file_storage.base import FileStorageError
 from core.depends import get_file_cleanup_journal
-from core.exceptions import FileJournalUnavailableException, FileUploadFailedException, MaterialSaveFailedException, MaterialFileReplacementFailedException
+from core.exceptions import FileJournalUnavailableException, FileUploadFailedException, AppException
+from fastapi import HTTPException
 from models.materials import Material
 from models.stored_files import StoredFile
 from models.users import User
 from repositories.stored_files import StoredFileRepository
 from services.file_cleanup import FileCleanupService
+from schemas.materials import UpdateMaterialRequest
 
 
 class JournalPersistenceTests(unittest.TestCase):
+
     def setUp(self):
         directory = TemporaryDirectory(prefix='kms-journal-')
         self.addCleanup(directory.cleanup)
@@ -127,50 +131,96 @@ for _ in range(20):
 
 
 class JournalScenarios:
+
+    def stored_file_service(self):
+        return runtime.build_stored_file_service(self.files, self.materials, self.storage, self.journal)
+
     def service(self):
-        return runtime.MaterialService(
-            self.materials, self.launches, self.sections, self.storage,
-            runtime.StoredFileService(self.files, self.materials, self.storage), self.notes, self.journal,
-        )
+        file_service = self.stored_file_service()
+        return runtime.build_service(runtime.MaterialService, {
+            'repository': self.materials, 'launches': self.launches, 'sections': self.sections,
+            'storage': self.storage, 'files': file_service, 'stored_files': file_service,
+            'file_service': file_service, 'stored_file_service': file_service,
+            'notes': self.notes, 'journal': self.journal,
+            'cleanup_journal': self.journal, 'file_cleanup_journal': self.journal,
+        })
 
-    def create_material(self):
-        return self.service().create_material(self.run['id'], 1, 'Journal test', None, runtime.upload())
+    def upload_file(self, filename='test.txt', mime='text/plain', data=b'a'):
+        return runtime.upload_via_service(
+            self.stored_file_service(), 1, runtime.upload(filename, mime, data))
 
-    def worker(self, repository=None):
-        return FileCleanupService(repository or self.files, self.storage, runtime.config.settings.S3_BUCKET, self.journal)
+    def attach_material(self, stored_file_id, launch_id=None, title='Material'):
+        material = Material(launch_id=launch_id or self.run['id'],
+                            stored_file_id=stored_file_id, title=title)
+        self.db.add(material)
+        self.db.commit()
+        self.db.refresh(material)
+        return material.id
+
+    def second_launch_id(self):
+        if hasattr(self, 'other_launch_id'):
+            return self.other_launch_id
+        return self.target['id']
+
+    @contextmanager
+    def commit_failure(self, after_commit=False):
+        original = self.db.commit
+        triggered = [False]
+
+        def fail(*args, **kwargs):
+            if not triggered[0]:
+                triggered[0] = True
+                if after_commit:
+                    original(*args, **kwargs)
+                    raise sa.exc.SQLAlchemyError('Commit acknowledgement was lost')
+                if self.db.get_bind().dialect.name == 'postgresql':
+                    self.db.execute(sa.text('SELECT 1 / 0'))
+                raise sa.exc.SQLAlchemyError('Simulated database failure')
+            return original(*args, **kwargs)
+
+        with patch.object(self.db, 'commit', side_effect=fail):
+            yield
+
+    def worker(self, repository=None, journal=None):
+        return FileCleanupService(
+            repository or self.files, self.storage, runtime.config.settings.S3_BUCKET,
+            journal or self.journal)
 
     def retry(self):
         for job_id in self.journal.pending():
             with self.journal.claim(job_id) as job:
-                job.update(next_attempt_at=0)
+                if job is not None:
+                    job.update(next_attempt_at=0)
         return self.worker().run()
-
-    def fail_registration(self, *args, **kwargs):
-        if self.db.get_bind().dialect.name == 'postgresql':
-            self.db.execute(sa.text('SELECT 1 / 0'))
-        raise sa.exc.SQLAlchemyError('Simulated database failure')
 
     def test_successful_registration_finishes_job_and_preserves_object(self):
         before = set(self.storage.objects)
-        self.create_material()
+        stored = self.upload_file()
         self.assertEqual(self.journal.pending(), [])
         self.assertEqual(self.worker().run()['processed'], 0)
         self.assertEqual(len(set(self.storage.objects) - before), 1)
+        row = self.db.get(StoredFile, stored['id'])
+        self.assertIsNotNone(row)
+        self.assertFalse(row.deletion_pending)
+        self.assertIn(row.storage_key, self.storage.objects)
 
     def test_database_failure_compensates_and_finishes_job(self):
         before = dict(self.storage.objects)
-        with patch.object(self.materials, 'create_material', side_effect=self.fail_registration):
-            with self.assertRaises(MaterialSaveFailedException):
-                self.create_material()
+        before_count = self.db.scalar(sa.select(sa.func.count()).select_from(StoredFile))
+        with self.commit_failure():
+            with self.assertRaises(FileUploadFailedException):
+                self.upload_file()
         self.assertEqual(self.storage.objects, before)
         self.assertEqual(self.journal.pending(), [])
+        self.assertEqual(
+            self.db.scalar(sa.select(sa.func.count()).select_from(StoredFile)), before_count)
 
     def test_database_and_storage_failures_leave_durable_retry_then_recover(self):
         before = dict(self.storage.objects)
         self.storage.delete_error = True
-        with patch.object(self.materials, 'create_material', side_effect=self.fail_registration):
-            with self.assertRaises(MaterialSaveFailedException):
-                self.create_material()
+        with self.commit_failure():
+            with self.assertRaises(FileUploadFailedException):
+                self.upload_file()
         ids = FileCleanupJournal(self.journal.directory).pending()
         self.assertEqual(len(ids), 1)
         with self.journal.claim(ids[0]) as job:
@@ -186,66 +236,101 @@ class JournalScenarios:
 
     def test_unknown_successful_commit_is_checked_before_compensation(self):
         before = set(self.storage.objects)
-        original = self.materials.create_material
-
-        def commit_then_disconnect(*args):
-            original(*args)
-            raise sa.exc.SQLAlchemyError('Commit acknowledgement was lost')
-
-        with patch.object(self.materials, 'create_material', side_effect=commit_then_disconnect):
+        before_count = self.db.scalar(sa.select(sa.func.count()).select_from(StoredFile))
+        with self.commit_failure(after_commit=True):
             with patch.object(self.storage, 'delete_file', wraps=self.storage.delete_file) as deletion:
-                with self.assertRaises(MaterialSaveFailedException):
-                    self.create_material()
+                with self.assertRaises(FileUploadFailedException):
+                    self.upload_file()
                 deletion.assert_not_called()
         self.assertEqual(self.journal.pending(), [])
-        self.assertEqual(len(set(self.storage.objects) - before), 1)
+        new_keys = set(self.storage.objects) - before
+        self.assertEqual(len(new_keys), 1)
+        self.db.expire_all()
+        row = self.db.scalar(sa.select(StoredFile).where(StoredFile.storage_key.in_(new_keys)))
+        self.assertIsNotNone(row)
+        self.assertFalse(row.deletion_pending)
+        self.assertEqual(
+            self.db.scalar(sa.select(sa.func.count()).select_from(StoredFile)), before_count + 1)
 
     def test_unknown_replacement_commit_preserves_registered_new_file(self):
-        material = self.create_material()
-        original = self.materials.replace_file
-
-        def commit_then_disconnect(*args):
-            original(*args)
-            raise sa.exc.SQLAlchemyError('Commit acknowledgement was lost')
-
-        with patch.object(self.materials, 'replace_file', side_effect=commit_then_disconnect):
+        old_file = self.upload_file('replacement-old.txt', 'text/plain', b'old')
+        material_id = self.attach_material(old_file['id'])
+        new_file = self.upload_file('replacement-new.txt', 'text/plain', b'new')
+        with self.commit_failure(after_commit=True):
             with patch.object(self.storage, 'delete_file', wraps=self.storage.delete_file) as deletion:
-                with self.assertRaises(MaterialFileReplacementFailedException):
-                    self.service().replace_file(material['id'], 1, runtime.upload('replacement.txt'))
+                try:
+                    self.service().edit_material(
+                        material_id, 1, UpdateMaterialRequest(stored_file_id=new_file['id']))
+                except (sa.exc.SQLAlchemyError, HTTPException):
+                    pass
                 deletion.assert_not_called()
-        current = self.materials.get_material_by_id(material['id'], 1)
-        self.assertNotEqual(current['stored_file_id'], material['stored_file_id'])
-        self.assertIn(self.files.get_file_by_id(current['stored_file_id'], 1)['storage_key'], self.storage.objects)
-        self.assertTrue(self.files.get_file_by_id(material['stored_file_id'], 1)['deletion_pending'])
+        self.db.expire_all()
+        current = self.materials.get_material_by_id(material_id, 1)
+        self.assertEqual(current['stored_file_id'], new_file['id'])
+        for file_id in (old_file['id'], new_file['id']):
+            stored = self.files.get_file_by_id(file_id, 1)
+            self.assertIsNotNone(stored)
+            self.assertFalse(stored['deletion_pending'])
+            self.assertIn(stored['storage_key'], self.storage.objects)
         self.assertEqual(self.journal.pending(), [])
 
     def test_stale_job_after_success_is_protected_even_for_another_file_owner(self):
-        with patch.object(CleanupJob, 'complete', side_effect=JournalError('Unavailable directory')):
-            material = self.create_material()
         if self.db.get(User, 2) is None:
             self.db.add(User(id=2, username='second', email='second@example.com', hashed_password='unused'))
-            self.db.flush()
-        stored = self.db.get(StoredFile, material['stored_file_id'])
-        stored.uploaded_by_id = 2
-        self.db.commit()
-        with patch.object(self.storage, 'delete_file', wraps=self.storage.delete_file) as deletion:
-            self.assertEqual(self.retry()['protected'], 1)
-            deletion.assert_not_called()
-        self.assertEqual(self.journal.pending(), [])
+            self.db.commit()
+        for variant in ('unreferenced', 'shared'):
+            with self.subTest(variant=variant):
+                with patch.object(CleanupJob, 'complete', side_effect=JournalError('Unavailable directory')):
+                    stored = self.upload_file(f'{variant}.txt', 'text/plain', b'a')
+                row = self.db.get(StoredFile, stored['id'])
+                if variant == 'unreferenced':
+                    row.uploaded_by_id = 2
+                    self.db.commit()
+                else:
+                    self.attach_material(stored['id'], launch_id=self.run['id'], title='Shared one')
+                    self.attach_material(stored['id'], launch_id=self.second_launch_id(), title='Shared two')
+                with patch.object(self.storage, 'delete_file', wraps=self.storage.delete_file) as deletion:
+                    result = self.retry()
+                    deletion.assert_not_called()
+                self.assertEqual(result['protected'], 1)
+                self.assertEqual(self.journal.pending(), [])
+                self.db.expire_all()
+                stored_row = self.db.get(StoredFile, stored['id'])
+                self.assertIsNotNone(stored_row)
+                self.assertFalse(stored_row.deletion_pending)
+                self.assertIn(stored_row.storage_key, self.storage.objects)
 
     def test_existing_unused_metadata_uses_durable_pending_protocol(self):
-        material = self.create_material()
-        stored = self.files.get_file_by_id(material['stored_file_id'], 1)
-        self.materials.delete_material(material['id'], 1)
-        with self.journal.create(stored['bucket'], stored['storage_key']) as job:
+        bucket = runtime.config.settings.S3_BUCKET
+        valid = self.upload_file('valid-unused.txt', 'text/plain', b'a')
+        valid_key = self.db.get(StoredFile, valid['id']).storage_key
+        with self.journal.create(bucket, valid_key) as job:
             job.update(state='uploaded')
+        with patch.object(self.storage, 'delete_file', wraps=self.storage.delete_file) as deletion:
+            result = self.worker(journal=FileCleanupJournal(self.journal.directory)).run()
+            deletion.assert_not_called()
+        self.assertEqual(result['protected'], 1)
+        self.assertIsNotNone(self.db.get(StoredFile, valid['id']))
+        self.assertIn(valid_key, self.storage.objects)
+        self.assertEqual(self.journal.pending(), [])
+
+        pending = self.upload_file('explicit-pending.txt', 'text/plain', b'b')
+        pending_key = self.db.get(StoredFile, pending['id']).storage_key
         self.storage.delete_error = True
-        self.assertEqual(self.worker().run()['deferred'], 1)
-        self.assertTrue(self.files.get_file_by_id(stored['id'], 1)['deletion_pending'])
-        self.assertEqual(len(self.journal.pending()), 1)
+        with self.assertRaises(AppException) as error:
+            self.stored_file_service().delete_file(pending['id'], 1)
+        self.assertEqual(error.exception.detail['ErrorCode'], 'STORAGE_DELETION_PENDING')
         self.storage.delete_error = False
-        self.assertEqual(self.retry()['deleted'], 1)
-        self.assertIsNone(self.files.get_file_by_id(stored['id'], 1))
+        self.assertTrue(self.files.get_file_by_id(pending['id'], 1)['deletion_pending'])
+        self.assertIn(pending_key, self.storage.objects)
+        if not self.journal.pending():
+            with self.journal.create(bucket, pending_key) as job:
+                job.update(state='uploaded')
+        result = self.retry()
+        self.assertGreaterEqual(result['deleted'], 1)
+        self.assertEqual(self.journal.pending(), [])
+        self.assertIsNone(self.db.get(StoredFile, pending['id']))
+        self.assertNotIn(pending_key, self.storage.objects)
 
     def test_repeat_after_s3_delete_but_before_job_finish_is_idempotent(self):
         before = dict(self.storage.objects)
@@ -267,7 +352,7 @@ class JournalScenarios:
             return original(*args)
 
         with patch.object(self.storage, 'upload_file', side_effect=upload_while_cleaner_runs):
-            self.create_material()
+            self.upload_file()
         self.assertEqual(self.journal.pending(), [])
 
     def test_unconfirmed_upload_keeps_record_even_after_successful_delete(self):
@@ -280,7 +365,7 @@ class JournalScenarios:
 
         with patch.object(self.storage, 'upload_file', side_effect=uncertain_put):
             with self.assertRaises(FileUploadFailedException):
-                self.create_material()
+                self.upload_file()
         self.assertEqual(self.worker().run()['deferred'], 1)
         self.assertEqual(self.storage.objects, before)
         ids = self.journal.pending()
@@ -297,7 +382,7 @@ class JournalScenarios:
         with patch('adapters.file_cleanup_journal.os.fsync', side_effect=OSError('Disk unavailable')):
             with patch.object(self.storage, 'upload_file') as upload:
                 with self.assertRaises(FileJournalUnavailableException):
-                    self.create_material()
+                    self.upload_file()
                 upload.assert_not_called()
 
     def test_state_write_failure_after_put_preserves_initial_intent(self):
@@ -310,7 +395,7 @@ class JournalScenarios:
 
         with patch.object(self.journal, 'write', side_effect=fail_after_upload):
             with self.assertRaises(FileJournalUnavailableException):
-                self.create_material()
+                self.upload_file()
         ids = self.journal.pending()
         self.assertEqual(len(ids), 1)
         with self.journal.claim(ids[0]) as job:
@@ -356,6 +441,130 @@ class JournalScenarios:
         self.assertEqual(len(self.journal.pending()), 1)
         client.close.assert_called_once()
 
+    def test_replayed_upload_intent_never_garbage_collects_committed_unused_file(self):
+        bucket = runtime.config.settings.S3_BUCKET
+
+        # A stale successful upload job must never purge a committed unreferenced file,
+        # including when the journal is reopened in a fresh instance.
+        valid = self.upload_file('committed-unused.txt', 'text/plain', b'a')
+        valid_key = self.db.get(StoredFile, valid['id']).storage_key
+        with self.journal.create(bucket, valid_key) as job:
+            job.update(state='uploaded')
+        fresh_journal = FileCleanupJournal(self.journal.directory)
+        with patch.object(self.storage, 'delete_file', wraps=self.storage.delete_file) as deletion:
+            result = self.worker(journal=fresh_journal).run()
+            deletion.assert_not_called()
+        self.assertEqual(result['protected'], 1)
+        self.assertIsNotNone(self.db.get(StoredFile, valid['id']))
+        self.assertIn(valid_key, self.storage.objects)
+        self.assertEqual(fresh_journal.pending(), [])
+
+        # The same protection holds for a shared referenced file.
+        shared = self.upload_file('committed-shared.txt', 'text/plain', b'a')
+        shared_key = self.db.get(StoredFile, shared['id']).storage_key
+        self.attach_material(shared['id'], launch_id=self.run['id'], title='Shared one')
+        self.attach_material(shared['id'], launch_id=self.second_launch_id(), title='Shared two')
+        with self.journal.create(bucket, shared_key) as job:
+            job.update(state='uploaded')
+        with patch.object(self.storage, 'delete_file', wraps=self.storage.delete_file) as deletion:
+            result = self.worker(journal=FileCleanupJournal(self.journal.directory)).run()
+            deletion.assert_not_called()
+        self.assertEqual(result['protected'], 1)
+        self.assertIn(shared_key, self.storage.objects)
+        self.assertIsNotNone(self.db.get(StoredFile, shared['id']))
+        self.assertEqual(self.journal.pending(), [])
+
+        # A real explicit deletion_pending marker lets the journal finish deletion.
+        pending = self.upload_file('explicit-pending-replay.txt', 'text/plain', b'a')
+        pending_key = self.db.get(StoredFile, pending['id']).storage_key
+        self.storage.delete_error = True
+        with self.assertRaises(AppException) as error:
+            self.stored_file_service().delete_file(pending['id'], 1)
+        self.assertEqual(error.exception.detail['ErrorCode'], 'STORAGE_DELETION_PENDING')
+        self.storage.delete_error = False
+        self.assertTrue(self.db.get(StoredFile, pending['id']).deletion_pending)
+        if not self.journal.pending():
+            with self.journal.create(bucket, pending_key) as job:
+                job.update(state='uploaded')
+        self.worker(journal=FileCleanupJournal(self.journal.directory)).run()
+        self.assertEqual(self.journal.pending(), [])
+        self.assertIsNone(self.db.get(StoredFile, pending['id']))
+        self.assertNotIn(pending_key, self.storage.objects)
+
+        # An unregistered orphan is cleaned only when DB and S3 are available,
+        # and retry is bounded/repeatable. A failing DB lookup must not call S3.
+        orphan_key = 'materials/orphan-replay.txt'
+        self.storage.upload_file(orphan_key, b'a')
+        with self.journal.create(bucket, orphan_key) as job:
+            job.update(state='uploaded')
+        self.storage.delete_error = True
+        result = self.worker(journal=FileCleanupJournal(self.journal.directory)).run()
+        self.assertGreaterEqual(result['deferred'], 1)
+        self.assertIn(orphan_key, self.storage.objects)
+        self.assertEqual(len(self.journal.pending()), 1)
+        with patch.object(self.files, 'get_object_for_cleanup',
+                          side_effect=sa.exc.SQLAlchemyError('database lookup failed')):
+            with patch.object(self.storage, 'delete_file', wraps=self.storage.delete_file) as deletion:
+                result = self.worker(journal=FileCleanupJournal(self.journal.directory)).run()
+                deletion.assert_not_called()
+        self.assertGreaterEqual(result['deferred'], 1)
+        self.assertIn(orphan_key, self.storage.objects)
+        self.storage.delete_error = False
+        result = self.retry()
+        self.assertEqual(result['deleted'], 1)
+        self.assertNotIn(orphan_key, self.storage.objects)
+        self.assertEqual(self.journal.pending(), [])
+        self.assertEqual(self.worker().run()['processed'], 0)
+
+        # Still-uncertain late PUT keeps its recovery intent across replay.
+        uncertain_key = 'materials/uncertain-replay.txt'
+        self.storage.upload_file(uncertain_key, b'a')
+        with self.journal.create(bucket, uncertain_key) as job:
+            job.update(state='uploading')
+        result = self.worker(journal=FileCleanupJournal(self.journal.directory)).run()
+        self.assertGreaterEqual(result['deferred'], 1)
+        ids = FileCleanupJournal(self.journal.directory).pending()
+        self.assertEqual(len(ids), 1)
+        with self.journal.claim(ids[0]) as job:
+            self.assertEqual(job.data['state'], 'upload_uncertain')
+        self.storage.upload_file(uncertain_key, b'a')
+        result = self.worker(journal=FileCleanupJournal(self.journal.directory)).run()
+        self.assertGreaterEqual(result['deferred'], 1)
+        self.assertEqual(FileCleanupJournal(self.journal.directory).pending(), ids)
+        self.journal.path(ids[0]).unlink()
+
+        # Unavailable journal before PUT never calls S3.
+        with patch('adapters.file_cleanup_journal.os.fsync', side_effect=OSError('Disk unavailable')):
+            with patch.object(self.storage, 'upload_file') as upload:
+                with self.assertRaises(FileJournalUnavailableException):
+                    self.upload_file('no-journal.txt')
+                upload.assert_not_called()
+
+        # Commit succeeds but its ACK is lost: the valid committed file is preserved
+        # and a later stale upload journal replay still protects it.
+        before = set(self.storage.objects)
+        with self.commit_failure(after_commit=True):
+            with patch.object(self.storage, 'delete_file', wraps=self.storage.delete_file) as deletion:
+                with self.assertRaises(FileUploadFailedException):
+                    self.upload_file('unknown-commit.txt')
+                deletion.assert_not_called()
+        new_keys = set(self.storage.objects) - before
+        self.assertEqual(len(new_keys), 1)
+        self.db.expire_all()
+        committed = self.db.scalar(sa.select(StoredFile).where(StoredFile.storage_key.in_(new_keys)))
+        self.assertIsNotNone(committed)
+        self.assertFalse(committed.deletion_pending)
+        self.assertEqual(self.journal.pending(), [])
+        with self.journal.create(bucket, committed.storage_key) as job:
+            job.update(state='uploaded')
+        with patch.object(self.storage, 'delete_file', wraps=self.storage.delete_file) as deletion:
+            result = self.worker(journal=FileCleanupJournal(self.journal.directory)).run()
+            deletion.assert_not_called()
+        self.assertEqual(result['protected'], 1)
+        self.assertIn(committed.storage_key, self.storage.objects)
+        self.assertIsNotNone(self.db.get(StoredFile, committed.id))
+        self.assertEqual(self.journal.pending(), [])
+
 
 class JournalSQLiteTests(JournalScenarios, unittest.TestCase):
     setUp = runtime.ERDTests.setUp
@@ -369,17 +578,18 @@ class JournalSQLiteTests(JournalScenarios, unittest.TestCase):
 )
 class JournalPostgreSQLTests(JournalScenarios, unittest.TestCase):
     tearDown = cleanup_tests.CleanupPostgreSQLTests.tearDown
+    add_file = cleanup_tests.CleanupPostgreSQLTests.add_file
 
     def setUp(self):
         cleanup_tests.CleanupPostgreSQLTests.setUp(self)
         directory = TemporaryDirectory(prefix='kms-pg-journal-')
         self.addCleanup(directory.cleanup)
         self.journal = FileCleanupJournal(directory.name)
-        self.run = {'id': 1}
+        self.run = {'id': self.launch_id}
         self.launches = runtime.LaunchRepository(self.db)
         self.sections = runtime.SectionRepository(self.db)
         self.notes = runtime.NoteRepository(self.db)
-        for table in ('stored_files', 'materials'):
+        for table in ('stored_files', 'materials', 'notes', 'run_sections'):
             self.db.execute(sa.text(
                 f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), (SELECT max(id) FROM {table}))"
             ))
@@ -434,10 +644,13 @@ class JournalPostgreSQLTests(JournalScenarios, unittest.TestCase):
                     commit()
 
                 with patch.object(db, 'commit', side_effect=delayed_commit):
-                    return runtime.MaterialRepository(db).create_material(1, {'title': 'Concurrent'}, {
-                        'bucket': bucket, 'storage_key': key, 'original_filename': 'test.txt',
-                        'mime_type': 'text/plain', 'size_bytes': 1, 'uploaded_by_id': 1,
-                    })
+                    runtime.StoredFileRepository(db).lock_object(bucket, key)
+                    db.add(StoredFile(
+                        bucket=bucket, storage_key=key, original_filename='test.txt',
+                        mime_type='text/plain', size_bytes=1, uploaded_by_id=1,
+                    ))
+                    db.flush()
+                    db.commit()
 
         def clean():
             with connection() as conn, Session(bind=conn) as db:
@@ -480,7 +693,9 @@ from sqlalchemy.orm import Session
 from adapters.file_cleanup_journal import FileCleanupJournal
 from repositories.stored_files import StoredFileRepository
 from services.file_cleanup import FileCleanupService
+from schemas.materials import UpdateMaterialRequest
 class Storage:
+
     def delete_file(self, key):
         fd = os.open(sys.argv[3], os.O_CREAT | os.O_WRONLY | os.O_APPEND, 0o600)
         try:

@@ -26,7 +26,6 @@ class NoteRepository:
             "title": note.title,
             "content": note.content,
             "problem_or_practice": note.problem_or_practice,
-            "cause": note.cause,
             "proposed_solution": note.proposed_solution,
             "priority": note.priority,
             "status": note.status,

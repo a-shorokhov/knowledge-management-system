@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { launchCreateRequest, validateLaunchForm } from '../components/LaunchForm';
+import { launchCopyRequest, validateLaunchForm } from '../components/LaunchForm';
 import { useAppDispatch, useAppSelector } from './reduxHooks';
 import { selectCurrentUser, selectSessionToken } from '../redux/selectors';
 import {
@@ -8,8 +8,6 @@ import {
   launchTags,
   materialTags,
   useCopyLaunchMutation,
-  useDeleteMaterialMutation,
-  useDeleteStoredFileMutation,
   type LaunchMap,
   type LaunchResponse,
   type MaterialMap,
@@ -21,7 +19,6 @@ import {
   readCopyAttempt,
   writeCopyAttempt,
   type CopyAttemptRecord,
-  type CopyCleanupCheckpoint,
 } from '../utils/copyJournal';
 import { normalizeApiError, type NormalizedApiError } from '../utils/errors';
 
@@ -41,9 +38,6 @@ export interface CopyRecoveryView {
   /** Exactly one post-dispatch candidate may be adopted, and only by explicit click. */
   confirmCandidateId: number | null;
   canCheckAgain: boolean;
-  /** Documented single-file cleanup of the deleted material, still retryable. */
-  pendingFileId: number | null;
-  protectedFile: boolean;
   /** A brand-new attempt may be started, but the duplicate warning is explicit. */
   canRetryCreation: boolean;
 }
@@ -58,7 +52,6 @@ export interface CopyAttemptController {
   submit: () => void;
   checkAgain: () => void;
   confirmCandidate: (launchId: number) => void;
-  retryFileCleanup: () => void;
   retryCreation: () => void;
 }
 
@@ -90,15 +83,9 @@ interface SessionSnapshot {
   token: string | null;
 }
 
-interface DestinationEvaluation {
-  problem: string | null;
-  outstanding: MaterialResponse[];
-}
-
-type DeleteOutcome =
-  | { kind: 'deleted' }
-  | { kind: 'retry-file'; fileId: number; code: string | null; message: string }
-  | { kind: 'unresolved'; code: string | null; message: string };
+type DestinationEvaluation =
+  | { problem: null }
+  | { problem: string };
 
 function isPositiveId(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
@@ -131,17 +118,10 @@ function isDefiniteRejection(error: NormalizedApiError): boolean {
   return error.httpStatus !== null && error.httpStatus >= 400 && error.httpStatus < 500;
 }
 
-/** The deleted material's own file, from the documented single-file context only. */
-function singleContextFileId(context: Record<string, unknown> | null): number | null {
-  const value = context?.file_id;
-
-  return isPositiveId(value) ? value : null;
-}
-
 /**
  * A copy commits only a source the wizard actually read and a selection the
  * reviewer initialized against that read. A pending or failed read leaves no
- * usable selection, so neither the click nor the key press may reach the POST.
+ * usable selection, so neither a click nor Enter may reach the POST.
  */
 function reviewedSourceSelection(
   draft: CopyWizardDraft,
@@ -174,10 +154,6 @@ const SUBMITTED_LAUNCH_FIELDS = [
   'changes_reason',
 ] as const;
 
-/**
- * One comparable form of a launch field: an omitted optional key and an explicit
- * `null` are the same empty value, and surrounding space is not a difference.
- */
 function normalizedLaunchField(value: unknown): string {
   if (value === null || value === undefined) {
     return '';
@@ -187,7 +163,7 @@ function normalizedLaunchField(value: unknown): string {
 }
 
 /**
- * A launch that appears after the dispatch is only this attempt's copy when it
+ * A launch that appeared after the dispatch is only this attempt's copy when it
  * repeats every submitted field. Sharing the module, the source and the title is
  * not enough: a look-alike of another semester or date range must never be
  * offered as the created copy.
@@ -259,123 +235,55 @@ function acceptedDestination(
 }
 
 /**
- * Fresh destination rows must all belong to the confirmed destination and are then
- * matched to source rows by `copied_from_material_id`. A row of another launch,
- * unknown or duplicated provenance, or a missing selected row stops every delete.
+ * Server-selected copy is read-only after creation: the destination must hold
+ * exactly one material per selected source ID and nothing else. Any mismatch,
+ * extra row, unknown provenance or foreign row stops safe without mutations.
  */
 function evaluateDestination(
   materials: readonly MaterialResponse[],
   record: CopyAttemptRecord,
   destinationId: number,
 ): DestinationEvaluation {
-  const eligible = new Set(record.eligibleMaterialIds);
   const selected = new Set(record.selectedMaterialIds);
-  const byProvenance = new Map<number, MaterialResponse[]>();
+  const byProvenance = new Map<number, MaterialResponse>();
 
   for (const material of materials) {
-    // A foreign row is never pruned, whatever its kind says about it.
     if (material.launch_id !== destinationId) {
       return {
         problem:
-          'В материалах копии найден материал другого запуска. Данные несогласованы, удаление остановлено.',
-        outstanding: [],
+          'В материалах копии найден материал другого запуска. Проверка остановлена, данные не изменялись.',
       };
-    }
-
-    // `feedback` is never copied, so a feedback row is outside this comparison.
-    if (material.kind === 'feedback') {
-      continue;
     }
 
     const provenance = material.copied_from_material_id;
 
-    if (!isPositiveId(provenance) || !eligible.has(provenance)) {
+    if (!isPositiveId(provenance) || !selected.has(provenance)) {
       return {
         problem:
-          'В новой копии найден материал с неизвестным происхождением. Удаление остановлено.',
-        outstanding: [],
+          'В новой копии найден лишний материал или материал с неизвестным происхождением. Проверка остановлена.',
       };
     }
 
-    const rows = byProvenance.get(provenance);
-
-    if (rows) {
-      rows.push(material);
-    } else {
-      byProvenance.set(provenance, [material]);
-    }
-  }
-
-  for (const rows of byProvenance.values()) {
-    if (rows.length > 1) {
+    if (byProvenance.has(provenance)) {
       return {
         problem:
-          'В новой копии несколько материалов ссылаются на один исходный. Удаление остановлено.',
-        outstanding: [],
+          'В новой копии несколько материалов ссылаются на один исходный. Проверка остановлена.',
       };
     }
+
+    byProvenance.set(provenance, material);
   }
 
   for (const sourceId of selected) {
     if (!byProvenance.has(sourceId)) {
       return {
         problem:
-          'В новой копии не найден выбранный материал. Проверка не завершена, удаление не выполнялось.',
-        outstanding: [],
+          'В новой копии не найден выбранный материал. Проверка остановлена, копия не подтверждена.',
       };
     }
   }
 
-  const outstanding = [...byProvenance.entries()]
-    .filter(([sourceId]) => !selected.has(sourceId))
-    .map(([, rows]) => rows[0] as MaterialResponse)
-    .sort((left, right) => left.id - right.id);
-
-  return { problem: null, outstanding };
-}
-
-function verificationBlocked(
-  record: CopyAttemptRecord,
-  message: string,
-  detail: string | null,
-  canResume: boolean,
-): CopyRecoveryView {
-  return {
-    message,
-    detail,
-    candidates: [],
-    confirmCandidateId: null,
-    canCheckAgain: record.newId === null ? false : canResume,
-    pendingFileId: null,
-    protectedFile: false,
-    canRetryCreation: false,
-  };
-}
-
-function cleanupView(record: CopyAttemptRecord): CopyRecoveryView {
-  const checkpoint = record.unresolvedCleanup[0] as CopyCleanupCheckpoint;
-
-  return {
-    message: 'Копия создана, но удаление лишних материалов не завершено.',
-    detail: checkpoint.message,
-    candidates: [],
-    confirmCandidateId: null,
-    canCheckAgain: false,
-    pendingFileId: checkpoint.retryable ? checkpoint.fileId : null,
-    protectedFile: checkpoint.protectedFile,
-    canRetryCreation: false,
-  };
-}
-
-/**
- * A checkpoint without a documented file retry and without a protected file: the
- * material DELETE itself was never confirmed, so only a fresh destination read can
- * say whether that row is still there and may be deleted again.
- */
-function hasUnconfirmedCleanup(record: CopyAttemptRecord): boolean {
-  return record.unresolvedCleanup.some(
-    (checkpoint) => !checkpoint.retryable && checkpoint.fileId === null,
-  );
+  return { problem: null };
 }
 
 function candidateView(
@@ -392,25 +300,34 @@ function candidateView(
     candidates: [...candidates],
     confirmCandidateId: candidates.length === 1 ? (candidates[0] as CopyRecoveryCandidate).id : null,
     canCheckAgain: record.newId === null,
-    pendingFileId: null,
-    protectedFile: false,
     canRetryCreation: true,
   };
 }
 
+function blockedView(
+  message: string,
+  detail: string | null,
+  canCheckAgain: boolean,
+): CopyRecoveryView {
+  return {
+    message,
+    detail,
+    candidates: [],
+    confirmCandidateId: null,
+    canCheckAgain,
+    canRetryCreation: false,
+  };
+}
+
 /**
- * Journaled `copy_launch` attempt.
+ * Journaled `copy_launch` attempt for the server-selected v3 contract.
  *
  * The guard is synchronous, the preflight launch list is forced fresh, and the
- * intent is persisted before the single POST; if that intent cannot be persisted
- * the submission fails closed with an inline error. A verified 201 persists
- * `new_id` before any destination read; an ambiguous outcome stays
- * `create_uncertain` with no automatic retry. Cleanup only runs after a fresh
- * destination read matches the attempt's snapshot, and every destructive
- * follow-up re-checks the session and the current selection. An interrupted
- * material DELETE resumes from a fresh destination read: that row is deleted again
- * only while it is still listed, and a row that is already gone never turns an
- * unknown physical cleanup into success.
+ * intent (including the explicit `material_ids` selection) is persisted before
+ * the single POST; an unwritable journal fails closed. A verified 201 persists
+ * `new_id` before any destination read; a malformed or uncertain outcome stays
+ * `create_uncertain` with no automatic replay. Destination verification is
+ * read-only and exact; there are no cleanup deletes.
  */
 export function useCopyAttempt({
   moduleId,
@@ -424,8 +341,6 @@ export function useCopyAttempt({
   const userId = useAppSelector(selectCurrentUser)?.id ?? null;
   const token = useAppSelector(selectSessionToken);
   const [copyLaunch] = useCopyLaunchMutation();
-  const [deleteMaterial] = useDeleteMaterialMutation();
-  const [deleteStoredFile] = useDeleteStoredFileMutation();
   const [pending, setPending] = useState(false);
   const [recovery, setRecovery] = useState<CopyRecoveryView | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -438,6 +353,7 @@ export function useCopyAttempt({
   const resumedRef = useRef(false);
   const completedRef = useRef(false);
   const draftRef = useRef<CopyWizardDraft | null>(draft);
+  const readinessRef = useRef(sourceReadiness);
   const sessionRef = useRef<SessionSnapshot>({ userId, token });
   const candidatesRef = useRef<CopyRecoveryCandidate[]>([]);
   const onSucceededRef = useRef(onSucceeded);
@@ -447,8 +363,6 @@ export function useCopyAttempt({
     activeRef.current = true;
 
     return () => {
-      // Unmounting stops further reads and destructive follow-ups: the journal
-      // stays for the same scope to resume, but nothing runs against a dead page.
       activeRef.current = false;
     };
   }, []);
@@ -456,6 +370,10 @@ export function useCopyAttempt({
   useEffect(() => {
     draftRef.current = draft;
   }, [draft]);
+
+  useEffect(() => {
+    readinessRef.current = sourceReadiness;
+  }, [sourceReadiness]);
 
   useEffect(() => {
     sessionRef.current = { userId, token };
@@ -488,7 +406,7 @@ export function useCopyAttempt({
     return tokenRef.current === null || current.token === tokenRef.current;
   }, []);
 
-  const save = useCallback((record: CopyAttemptRecord): CopyAttemptRecord => {
+  const saveAttempt = useCallback((record: CopyAttemptRecord): CopyAttemptRecord => {
     attemptRef.current = record;
     writeCopyAttempt(record);
 
@@ -541,8 +459,8 @@ export function useCopyAttempt({
         ]),
       );
 
-      // Await the refresh so the table opens on the created copy; a failed read is
-      // a read-only recovery on the table, never another copy attempt.
+      // Await the refresh so the list opens on the created copy; a failed read is
+      // a read-only list recovery, never another copy attempt.
       try {
         await readLaunches(record.moduleId);
       } catch {
@@ -556,248 +474,108 @@ export function useCopyAttempt({
     [dispatch, readLaunches, scopeOf],
   );
 
-  const deleteCopyRow = useCallback(
-    async (row: MaterialResponse): Promise<DeleteOutcome> => {
-      try {
-        await deleteMaterial({ materialId: row.id }).unwrap();
+  const verifyRef = useRef<(record: CopyAttemptRecord) => Promise<void>>(async () => {});
 
-        return { kind: 'deleted' };
+  const verify = useCallback(
+    async (record: CopyAttemptRecord): Promise<void> => {
+      if (!activeRef.current) {
+        return;
+      }
+
+      if (!sameSession(record)) {
+        setRecovery(
+          blockedView('Сессия или аккаунт изменились. Проверка копии остановлена.', null, false),
+        );
+
+        return;
+      }
+
+      const destinationId = record.newId;
+
+      if (destinationId === null) {
+        setRecovery(candidateView(record, candidatesRef.current, null));
+
+        return;
+      }
+
+      let materials: MaterialResponse[];
+
+      try {
+        materials = await readDestination(destinationId);
       } catch (raw) {
+        if (!activeRef.current) {
+          return;
+        }
+
         const error = normalizeApiError(raw);
 
-        // The row is gone; the following fresh read confirms it before success.
-        if (error.httpStatus === 404 || error.code === 'MATERIAL_NOT_FOUND') {
-          return { kind: 'deleted' };
-        }
-
-        if (error.code === 'DELETED_MATERIAL_CLEANUP_FAILED') {
-          const fileId = singleContextFileId(error.context);
-
-          if (fileId !== null && fileId === row.stored_file_id) {
-            return { kind: 'retry-file', fileId, code: error.code, message: error.message };
-          }
-        }
-
-        return { kind: 'unresolved', code: error.code, message: error.message };
-      }
-    },
-    [deleteMaterial],
-  );
-
-  const rememberCleaned = useCallback(
-    (record: CopyAttemptRecord, materialId: number): CopyAttemptRecord =>
-      save({
-        ...record,
-        cleanedMaterialIds: record.cleanedMaterialIds.includes(materialId)
-          ? record.cleanedMaterialIds
-          : [...record.cleanedMaterialIds, materialId],
-        unresolvedCleanup: record.unresolvedCleanup.filter(
-          (checkpoint) => checkpoint.materialId !== materialId,
-        ),
-      }),
-    [save],
-  );
-
-  const rememberCleanup = useCallback(
-    (record: CopyAttemptRecord, checkpoint: CopyCleanupCheckpoint): CopyAttemptRecord =>
-      save({
-        ...record,
-        unresolvedCleanup: [
-          ...record.unresolvedCleanup.filter((entry) => entry.materialId !== checkpoint.materialId),
-          checkpoint,
-        ],
-      }),
-    [save],
-  );
-
-  /** Verifies a known destination and sequentially prunes only unselected copies. */
-  const reconcileRef = useRef<(record: CopyAttemptRecord) => Promise<void>>(async () => {});
-
-  const reconcile = useCallback(
-    async (initial: CopyAttemptRecord): Promise<void> => {
-      let record = initial;
-      const notFoundRows = new Set<number>();
-
-      for (;;) {
-        if (!activeRef.current) {
-          return;
-        }
-
-        if (!sameSession(record)) {
-          setRecovery(
-            verificationBlocked(
-              record,
-              'Сессия или аккаунт изменились. Копирование остановлено.',
-              null,
-              false,
-            ),
-          );
-
-          return;
-        }
-
-        const destinationId = record.newId;
-
-        if (destinationId === null) {
-          setRecovery(candidateView(record, candidatesRef.current, null));
-
-          return;
-        }
-
-        let materials: MaterialResponse[];
-
-        try {
-          materials = await readDestination(destinationId);
-        } catch (raw) {
-          const error = normalizeApiError(raw);
-
-          setRecovery(
-            verificationBlocked(
-              record,
-              'Не удалось проверить материалы новой копии.',
-              `${error.message} Копия уже создана: повторное создание не выполняется.`,
-              true,
-            ),
-          );
-
-          return;
-        }
-
-        if (!activeRef.current) {
-          return;
-        }
-
-        if (!sameSession(record)) {
-          setRecovery(
-            verificationBlocked(
-              record,
-              'Сессия или аккаунт изменились. Копирование остановлено.',
-              null,
-              false,
-            ),
-          );
-
-          return;
-        }
-
-        if (!sameIdSet(draftRef.current?.selectedMaterialIds ?? [], record.selectedMaterialIds)) {
-          setRecovery(
-            verificationBlocked(
-              record,
-              'Выбор материалов изменился во время копирования.',
-              'Удаление остановлено; проверьте выбор и повторите проверку.',
-              true,
-            ),
-          );
-
-          return;
-        }
-
-        const evaluation = evaluateDestination(materials, record, destinationId);
-
-        if (evaluation.problem !== null) {
-          setRecovery(verificationBlocked(record, evaluation.problem, null, false));
-
-          return;
-        }
-
-        if (evaluation.outstanding.some((row) => notFoundRows.has(row.id))) {
-          setRecovery(
-            verificationBlocked(
-              record,
-              'Материал не найден на сервере, но всё ещё виден в копии.',
-              'Повторное удаление не выполняется.',
-              false,
-            ),
-          );
-
-          return;
-        }
-
-        const row = evaluation.outstanding[0];
-
-        if (!row) {
-          if (record.unresolvedCleanup.length > 0) {
-            setRecovery(cleanupView(record));
-
-            return;
-          }
-
-          await finish(record);
-
-          return;
-        }
-
-        if (!activeRef.current) {
-          return;
-        }
-
-        const outcome = await deleteCopyRow(row);
-
-        if (outcome.kind === 'deleted') {
-          notFoundRows.delete(row.id);
-          record = rememberCleaned(record, row.id);
-
-          continue;
-        }
-
-        if (outcome.kind === 'retry-file') {
-          record = rememberCleanup(record, {
-            materialId: row.id,
-            fileId: outcome.fileId,
-            code: outcome.code,
-            message: outcome.message,
-            retryable: true,
-            protectedFile: false,
-          });
-          setRecovery(cleanupView(record));
-
-          return;
-        }
-
-        // Unknown or mismatched cleanup outcome: confirm the row's state once more.
-        let stillPresent: boolean | null = null;
-
-        try {
-          const after = await readDestination(destinationId);
-          stillPresent = after.some((material) => material.id === row.id);
-        } catch {
-          stillPresent = null;
-        }
-
-        record = rememberCleanup(record, {
-          materialId: row.id,
-          fileId: null,
-          code: outcome.code,
-          message: outcome.message,
-          retryable: false,
-          protectedFile: false,
-        });
         setRecovery(
-          verificationBlocked(
-            record,
-            'Копия создана, но очистка не завершена.',
-            `${outcome.message}${
-              stillPresent === true ? ' Материал всё ещё на месте; удаление не подтверждено.' : ''
-            }`,
+          blockedView(
+            'Не удалось проверить материалы новой копии.',
+            `${error.message} Копия уже создана: повторное создание не выполняется.`,
+            true,
+          ),
+        );
+
+        return;
+      }
+
+      if (!activeRef.current) {
+        return;
+      }
+
+      if (!sameSession(record)) {
+        setRecovery(
+          blockedView('Сессия или аккаунт изменились. Проверка копии остановлена.', null, false),
+        );
+
+        return;
+      }
+
+      const currentDraft = draftRef.current;
+
+      if (
+        currentDraft?.selectionInitialized === true &&
+        !sameIdSet(currentDraft.selectedMaterialIds, record.selectedMaterialIds)
+      ) {
+        setRecovery(
+          blockedView(
+            'Выбор материалов изменился во время копирования.',
+            'Проверьте выбор и повторите проверку.',
+            true,
+          ),
+        );
+
+        return;
+      }
+
+      const evaluation = evaluateDestination(materials, record, destinationId);
+
+      if (evaluation.problem !== null) {
+        setRecovery(
+          blockedView(
+            'Копия создана, но состав материалов не совпадает с подтверждённым выбором.',
+            evaluation.problem,
             false,
           ),
         );
 
         return;
       }
+
+      await finish(record);
     },
-    [deleteCopyRow, finish, readDestination, rememberCleaned, rememberCleanup, sameSession],
+    [finish, readDestination, sameSession],
   );
 
   useEffect(() => {
-    reconcileRef.current = reconcile;
-  }, [reconcile]);
+    verifyRef.current = verify;
+  }, [verify]);
 
-  const verifyAndPrune = useCallback(
+  const runVerify = useCallback(
     async (record: CopyAttemptRecord): Promise<void> => {
       try {
-        await reconcileRef.current(record);
+        await verifyRef.current(record);
       } finally {
         busyRef.current = false;
         setPending(false);
@@ -844,20 +622,21 @@ export function useCopyAttempt({
       candidatesRef.current = [];
       tokenRef.current = sessionRef.current.token;
 
+      const requestBody = launchCopyRequest(
+        draftSnapshot.fields,
+        draftSnapshot.selectedMaterialIds,
+      );
       const record: CopyAttemptRecord = {
         userId: userIdSnapshot,
         moduleId,
         sourceLaunchId,
         attemptedAt: new Date().toISOString(),
         title: draftSnapshot.fields.title,
-        body: launchCreateRequest(draftSnapshot.fields),
+        body: requestBody,
         knownLaunchIds: [],
-        eligibleMaterialIds: [...draftSnapshot.eligibleMaterialIds],
         selectedMaterialIds: [...draftSnapshot.selectedMaterialIds],
         phase: 'intent',
         newId: null,
-        cleanedMaterialIds: [],
-        unresolvedCleanup: [],
       };
 
       let launches: LaunchResponse[];
@@ -910,7 +689,7 @@ export function useCopyAttempt({
       try {
         result = await copyLaunch({
           launchId: sourceLaunchId,
-          launchCreateRequest: record.body,
+          launchCopyRequest: requestBody,
         }).unwrap();
       } catch (raw) {
         const error = normalizeApiError(raw);
@@ -957,20 +736,20 @@ export function useCopyAttempt({
         return;
       }
 
-      // The destination ID is persisted before it is used for any read or delete.
-      const created = save({ ...record, phase: 'created', newId: destination.id });
+      // The destination ID is persisted before it is used for any read.
+      const created = saveAttempt({ ...record, phase: 'created', newId: destination.id });
 
-      await verifyAndPrune(created);
+      await runVerify(created);
     },
     [
       copyLaunch,
       enterUncertain,
       moduleId,
       readLaunches,
-      save,
+      runVerify,
+      saveAttempt,
       scopeOf,
       sourceLaunchId,
-      verifyAndPrune,
     ],
   );
 
@@ -987,7 +766,7 @@ export function useCopyAttempt({
     }
 
     // Event-independent guard: a pending, failed or unreviewed source read never posts.
-    if (!reviewedSourceSelection(draftSnapshot, sourceReadiness)) {
+    if (!reviewedSourceSelection(draftSnapshot, readinessRef.current)) {
       return;
     }
 
@@ -995,9 +774,8 @@ export function useCopyAttempt({
       return;
     }
 
-    resumedRef.current = true;
     void runNewAttempt(draftSnapshot, userIdSnapshot);
-  }, [runNewAttempt, sourceReadiness]);
+  }, [runNewAttempt]);
 
   const checkAgain = useCallback((): void => {
     const record = attemptRef.current;
@@ -1010,7 +788,7 @@ export function useCopyAttempt({
     if (record.newId !== null) {
       busyRef.current = true;
       setPending(true);
-      void verifyAndPrune(record);
+      void runVerify(record);
 
       return;
     }
@@ -1034,13 +812,15 @@ export function useCopyAttempt({
       } catch (raw) {
         const error = normalizeApiError(raw);
 
-        setRecovery(candidateView(record, candidatesRef.current, error.message));
+        if (activeRef.current) {
+          setRecovery(candidateView(record, candidatesRef.current, error.message));
+        }
       } finally {
         busyRef.current = false;
         setPending(false);
       }
     })();
-  }, [moduleId, readLaunches, verifyAndPrune]);
+  }, [moduleId, readLaunches, runVerify]);
 
   const confirmCandidate = useCallback(
     (launchId: number): void => {
@@ -1054,13 +834,13 @@ export function useCopyAttempt({
         return;
       }
 
-      const created = save({ ...record, phase: 'created', newId: launchId });
+      const created = saveAttempt({ ...record, phase: 'created', newId: launchId });
 
       busyRef.current = true;
       setPending(true);
-      void verifyAndPrune(created);
+      void runVerify(created);
     },
-    [save, verifyAndPrune],
+    [runVerify, saveAttempt],
   );
 
   const retryCreation = useCallback((): void => {
@@ -1080,7 +860,7 @@ export function useCopyAttempt({
       return;
     }
 
-    if (!reviewedSourceSelection(draftSnapshot, sourceReadiness)) {
+    if (!reviewedSourceSelection(draftSnapshot, readinessRef.current)) {
       return;
     }
 
@@ -1093,103 +873,7 @@ export function useCopyAttempt({
     attemptRef.current = null;
     setHasAttempt(false);
     void runNewAttempt(draftSnapshot, userIdSnapshot);
-  }, [runNewAttempt, scopeOf, sourceReadiness]);
-
-  const retryFileCleanup = useCallback((): void => {
-    const record = attemptRef.current;
-
-    if (!activeRef.current || busyRef.current || !record) {
-      return;
-    }
-
-    const checkpoint = record.unresolvedCleanup.find(
-      (entry) => entry.retryable && entry.fileId !== null,
-    );
-
-    if (!checkpoint || checkpoint.fileId === null) {
-      return;
-    }
-
-    if (!sameSession(record)) {
-      setRecovery(
-        verificationBlocked(
-          record,
-          'Сессия или аккаунт изменились. Очистка остановлена.',
-          null,
-          false,
-        ),
-      );
-
-      return;
-    }
-
-    const fileId = checkpoint.fileId;
-
-    busyRef.current = true;
-    setPending(true);
-
-    void (async () => {
-      try {
-        await deleteStoredFile({ fileId }).unwrap();
-
-        if (!activeRef.current) {
-          return;
-        }
-
-        const next = rememberCleaned(record, checkpoint.materialId);
-
-        await reconcileRef.current(next);
-      } catch (raw) {
-        if (!activeRef.current) {
-          return;
-        }
-
-        const error = normalizeApiError(raw);
-
-        if (error.code === 'FILE_IN_USE') {
-          // Only the authoritative in-use response protects a shared file: report
-          // it and stop retrying this ID.
-          rememberCleanup(record, {
-            ...checkpoint,
-            retryable: false,
-            protectedFile: true,
-            code: error.code,
-            message: `${checkpoint.message} ${error.message}`,
-          });
-          setRecovery(cleanupView(attemptRef.current as CopyAttemptRecord));
-
-          return;
-        }
-
-        if (error.code === 'FILE_NOT_FOUND' || error.httpStatus === 404) {
-          const next = rememberCleaned(record, checkpoint.materialId);
-
-          await reconcileRef.current(next);
-
-          return;
-        }
-
-        if (error.code === 'FILE_DELETION_CONFLICT') {
-          // The two-phase delete collided with a new reference. That is not a
-          // shared-file claim: the same file stays retryable with its own words.
-          rememberCleanup(record, {
-            ...checkpoint,
-            code: error.code,
-            message: `${checkpoint.message} ${error.message}`,
-          });
-          setRecovery(cleanupView(attemptRef.current as CopyAttemptRecord));
-
-          return;
-        }
-
-        rememberCleanup(record, { ...checkpoint, code: error.code, message: error.message });
-        setRecovery(cleanupView(attemptRef.current as CopyAttemptRecord));
-      } finally {
-        busyRef.current = false;
-        setPending(false);
-      }
-    })();
-  }, [deleteStoredFile, rememberCleanup, rememberCleaned, sameSession]);
+  }, [runNewAttempt, scopeOf]);
 
   const draftReady = draft !== null;
 
@@ -1213,20 +897,11 @@ export function useCopyAttempt({
         return;
       }
 
-      // A confirmed row removal only offers its documented file retry. An
-      // unconfirmed material DELETE is settled by a fresh destination read, which
-      // deletes that row again only while it is still listed.
-      if (record.unresolvedCleanup.length > 0 && !hasUnconfirmedCleanup(record)) {
-        setRecovery(cleanupView(record));
-
-        return;
-      }
-
       busyRef.current = true;
       setPending(true);
-      void verifyAndPrune(record);
+      void runVerify(record);
     },
-    [verifyAndPrune],
+    [runVerify],
   );
 
   useEffect(() => {
@@ -1247,7 +922,7 @@ export function useCopyAttempt({
     resumedRef.current = true;
     // The journal is external state; hydration happens outside the effect body.
     queueMicrotask(() => {
-      if (resumedRef.current) {
+      if (activeRef.current && resumedRef.current) {
         resumeJournal(record);
       }
     });
@@ -1261,7 +936,6 @@ export function useCopyAttempt({
     submit,
     checkAgain,
     confirmCandidate,
-    retryFileCleanup,
     retryCreation,
   };
 }

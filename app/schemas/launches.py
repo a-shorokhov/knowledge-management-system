@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -6,6 +7,12 @@ from models.enums import RunStatus
 from schemas.launch_designs import LaunchDesignResponse
 from schemas.launch_reflections import LaunchReflectionResponse
 from schemas.notes import NoteResponse
+
+
+SEMESTER_PATTERN = r"^(spring|autumn)-\d{4}$"
+Year = Annotated[int, Field(ge=1000, le=9999, strict=True)]
+Semester = Annotated[str, Field(pattern=SEMESTER_PATTERN)]
+PositiveMaterialId = Annotated[int, Field(ge=1, strict=True)]
 
 
 class LaunchDetails(BaseModel):
@@ -27,8 +34,8 @@ class CreateLaunchRequest(LaunchDetails):
 
     title: str = Field(min_length=1, max_length=255)
     description: str = ""
-    year: int = Field(ge=1, le=9999)
-    semester: str = Field(min_length=1, max_length=32)
+    year: Year
+    semester: Semester
     status: RunStatus = RunStatus.draft
 
 
@@ -37,8 +44,8 @@ class UpdateLaunchRequest(LaunchDetails):
 
     title: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = None
-    year: int | None = Field(default=None, ge=1, le=9999)
-    semester: str | None = Field(default=None, min_length=1, max_length=32)
+    year: Year | None = None
+    semester: Semester | None = None
     status: RunStatus | None = None
 
     @field_validator("title", "description", "year", "semester", "status")
@@ -49,13 +56,26 @@ class UpdateLaunchRequest(LaunchDetails):
         return value
 
 
+class LaunchCopyRequest(CreateLaunchRequest):
+    material_ids: list[PositiveMaterialId] | None = None
+
+    @field_validator("material_ids")
+    @classmethod
+    def validate_material_ids(cls, value):
+        if value is None:
+            raise ValueError("Поле не может быть пустым")
+        if len(set(value)) != len(value):
+            raise ValueError("Идентификаторы материалов не должны повторяться")
+        return value
+
+
 class LaunchResponse(LaunchDetails):
     id: int
     module_id: int
     title: str
     description: str
-    year: int
-    semester: str
+    year: Year
+    semester: Semester
     status: RunStatus
     copied_from_launch_id: int | None
     created_at: datetime

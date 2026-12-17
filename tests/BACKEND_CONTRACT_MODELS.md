@@ -1,11 +1,12 @@
-# Backend contract models (Phase A2)
+# Backend contract models
 
 Generation and runtime validation both read the frozen contract
 `docs/openapi.yaml` (strict OpenAPI 3.1.0 with the default JSON Schema 2020-12
-dialect, 48 operations). The generated package is never built from
-`app.openapi()` and never from `docs/api-contract.md`. This note records which
-generated DTOs the FastAPI boundary uses, why the others are retained, and how to
-reproduce the checks. It is not a second API contract.
+dialect, 50 operations across 29 paths, contract version 3.0.0). The generated
+package is never built from `app.openapi()` and never from `docs/api-contract.md`.
+This note records which generated DTOs the FastAPI boundary actually uses, why
+the others are retained, and how to reproduce the checks. It is not a second API
+contract.
 
 ## Generated package
 
@@ -55,12 +56,14 @@ generated artifacts and restores them afterwards.
 | `ModuleResponse` (all module responses) | `ModuleResponse` | Retained: hand-written; see below. |
 | `PATCH /modules/{id}` body | `ModuleUpdateRequest` | Retained: the generated model accepts explicit `null`, the contract forbids it. |
 | `POST /auth/login` response `Token` | `Token` | Retained: generated `extra="forbid"` rejects the service's additional `success` field. |
-| Every other DTO | — | Not migrated in this phase; no equivalence proof was requested beyond the module-create request. |
+| Every other DTO | — | Not migrated: generated v3 models are checked against the canonical contract, but live FastAPI schemas remain hand-written except `ModuleCreateRequest`. Adopting a generated DTO requires a separate boundary proof, not merely code generation. |
 
 Hand-written domain validators stay exactly where they were: password policy,
-launch date cross-field rules (including dates merged with existing data),
-JSONB launch-design validation/serialization and template generation, and
-authorization/ownership. This phase only replaced one HTTP request schema.
+launch date and canonical year/semester cross-field rules (including values
+merged with persisted launch data), JSONB launch-design validation/serialization
+and template generation, and authorization/ownership. Code generation alone does
+not migrate HTTP DTOs: the only adopted generated boundary in this checkout
+remains `ModuleCreateRequest`.
 
 ## Adopted: `ModuleCreateRequest` (`POST /modules`)
 
@@ -122,6 +125,16 @@ public schema description.
   models remain the serialization boundary until a separate response-side proof
   exists; adopting them now would add `extra="forbid"` and `AwareDatetime`
   constraints to every response.
+- Generated v3 models — including `LaunchCopyRequest`, `MaterialCreateRequest`,
+  `MaterialUpdateRequest`, `MaterialResponse` with its required `file` summary,
+  `StoredFileResponse.usage_count`, `StoredFileReferenceList`,
+  `StoredFileDeletionRequest`, and note DTOs without `cause` — are regenerated
+  from the canonical YAML and checked by `GeneratedV3ModelTests` and
+  `CanonicalV3SchemaFixtureTests`. Those checks are contract evidence, not proof
+  that the live HTTP boundary adopts the generated classes. The same suite also
+  pins OAS 3.1 constraints that Pydantic generation cannot fully preserve
+  (PATCH omitted vs null, array uniqueness/order, multipart binary and
+  cross-field rules) directly against the canonical schema.
 
 ## Commands
 
@@ -130,7 +143,7 @@ nix develop .#backend --no-update-lock-file --command just be-install be-test-co
 nix develop .#backend --no-update-lock-file --command just be-install be-test
 ```
 
-`be-test-contract` discovers 11 tests in `test_contract_models.py`; `be-test`
+`be-test-contract` discovers 18 tests in `test_contract_models.py`; `be-test`
 runs the whole suite on the disposable PostgreSQL container (no skips). The API
 image must be rebuilt after `app/contract_models/` changes so the package is
 present in `/app/app`:

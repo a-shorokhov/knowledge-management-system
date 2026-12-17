@@ -1,4 +1,4 @@
-import type { LaunchCreateRequest } from '../redux/api/kmsApi.generated';
+import type { LaunchCopyRequest } from '../redux/api/kmsApi.generated';
 import type { CopyWizardDraft, CopyWizardFields } from '../redux/slices/copyWizardSlice';
 import type { LaunchView } from '../routes/routes';
 
@@ -190,42 +190,26 @@ export function discardCopyDraft(scope: CopyDraftScope): void {
 /**
  * Copy-attempt journal.
  *
- * A submission is journaled under the same account/module/source scope as the
- * draft: the intent (body, preflight IDs, selection, attempt time) is written
- * before the `copy_launch` POST, and the accepted destination ID and cleanup
- * checkpoints are written as they become known. A reload can then resume the
- * same attempt without repeating the POST. No token or server secret is stored.
- * The POST is only dispatched once the intent record is durably written.
+ * The intent (server-selected request body, preflight launch IDs and attempt
+ * time) is written before the single `copy_launch` POST; once a validated
+ * destination ID is known it is persisted before any readback/verification.
+ * A reload resumes read-only verification without repeating the POST. No token
+ * or server secret is stored.
  */
-export const COPY_ATTEMPT_VERSION = 1;
+export const COPY_ATTEMPT_VERSION = 2;
 
-const ATTEMPT_KEY_PREFIX = 'kms.copy-attempt.v1';
-
-/** Cleanup outcome for one deleted destination material; unknown stays unresolved. */
-export interface CopyCleanupCheckpoint {
-  materialId: number;
-  /** The deleted material's own file, only for the documented single-file context. */
-  fileId: number | null;
-  code: string | null;
-  message: string;
-  /** True while the file may still be deleted through the documented context. */
-  retryable: boolean;
-  /** True when the server reported the file as shared; never retried. */
-  protectedFile: boolean;
-}
+const ATTEMPT_KEY_PREFIX = 'kms.copy-attempt.v2';
 
 export interface CopyAttemptRecord extends CopyDraftScope {
   attemptedAt: string;
   title: string;
-  body: LaunchCreateRequest;
+  body: LaunchCopyRequest;
   /** Launch IDs the forced preflight returned before the POST. */
   knownLaunchIds: number[];
-  eligibleMaterialIds: number[];
+  /** Exactly the request's selected material IDs, including an explicit empty list. */
   selectedMaterialIds: number[];
   phase: 'intent' | 'created';
   newId: number | null;
-  cleanedMaterialIds: number[];
-  unresolvedCleanup: CopyCleanupCheckpoint[];
 }
 
 export function copyAttemptStorageKey(scope: CopyDraftScope): string {
@@ -240,7 +224,7 @@ function isLaunchIdList(value: unknown): value is number[] {
   return Array.isArray(value) && value.every(isPositiveId);
 }
 
-function parseAttemptBody(value: unknown): LaunchCreateRequest | null {
+function parseAttemptBody(value: unknown): LaunchCopyRequest | null {
   if (!isRecord(value)) {
     return null;
   }
@@ -251,12 +235,16 @@ function parseAttemptBody(value: unknown): LaunchCreateRequest | null {
     typeof title !== 'string' ||
     typeof semester !== 'string' ||
     !isPositiveId(year) ||
-    (status !== 'draft' && status !== 'active' && status !== 'completed')
+    (status !== undefined && status !== 'draft' && status !== 'active' && status !== 'completed')
   ) {
     return null;
   }
 
-  const body: LaunchCreateRequest = { title, semester, year, status };
+  const body: LaunchCopyRequest = { title, semester, year };
+
+  if (status !== undefined) {
+    body.status = status;
+  }
 
   if (description !== undefined) {
     if (typeof description !== 'string') {
@@ -266,7 +254,7 @@ function parseAttemptBody(value: unknown): LaunchCreateRequest | null {
     body.description = description;
   }
 
-  for (const key of ['starts_on', 'ends_on'] as const) {
+  for (const key of ['starts_on', 'ends_on', 'changes_summary', 'changes_reason'] as const) {
     const optional = value[key];
 
     if (optional !== undefined && optional !== null && typeof optional !== 'string') {
@@ -292,47 +280,17 @@ function parseAttemptBody(value: unknown): LaunchCreateRequest | null {
     body.participant_count = participantCount;
   }
 
-  for (const key of ['changes_summary', 'changes_reason'] as const) {
-    const optional = value[key];
+  const materialIds = value.material_ids;
 
-    if (optional !== undefined && optional !== null && typeof optional !== 'string') {
+  if (materialIds !== undefined) {
+    if (!isMaterialIdList(materialIds)) {
       return null;
     }
 
-    if (optional !== undefined) {
-      body[key] = optional;
-    }
+    body.material_ids = [...materialIds];
   }
 
   return body;
-}
-
-function parseCleanupCheckpoint(value: unknown): CopyCleanupCheckpoint | null {
-  if (!isRecord(value) || !isPositiveId(value.materialId)) {
-    return null;
-  }
-
-  if (value.fileId !== null && !isPositiveId(value.fileId)) {
-    return null;
-  }
-
-  if (
-    typeof value.message !== 'string' ||
-    typeof value.retryable !== 'boolean' ||
-    typeof value.protectedFile !== 'boolean' ||
-    (value.code !== null && typeof value.code !== 'string')
-  ) {
-    return null;
-  }
-
-  return {
-    materialId: value.materialId,
-    fileId: value.fileId,
-    code: value.code,
-    message: value.message,
-    retryable: value.retryable,
-    protectedFile: value.protectedFile,
-  };
 }
 
 function parseCopyAttempt(raw: string, scope: CopyDraftScope): CopyAttemptRecord | null {
@@ -365,10 +323,7 @@ function parseCopyAttempt(raw: string, scope: CopyDraftScope): CopyAttemptRecord
     !Number.isFinite(Date.parse(parsed.attemptedAt)) ||
     (parsed.phase !== 'intent' && parsed.phase !== 'created') ||
     !isLaunchIdList(parsed.knownLaunchIds) ||
-    !isMaterialIdList(parsed.eligibleMaterialIds) ||
-    !isMaterialIdList(parsed.selectedMaterialIds) ||
-    !isLaunchIdList(parsed.cleanedMaterialIds) ||
-    !Array.isArray(parsed.unresolvedCleanup)
+    !isMaterialIdList(parsed.selectedMaterialIds)
   ) {
     return null;
   }
@@ -379,18 +334,6 @@ function parseCopyAttempt(raw: string, scope: CopyDraftScope): CopyAttemptRecord
     return null;
   }
 
-  const unresolvedCleanup: CopyCleanupCheckpoint[] = [];
-
-  for (const entry of parsed.unresolvedCleanup) {
-    const checkpoint = parseCleanupCheckpoint(entry);
-
-    if (!checkpoint) {
-      return null;
-    }
-
-    unresolvedCleanup.push(checkpoint);
-  }
-
   return {
     userId: scope.userId,
     moduleId: scope.moduleId,
@@ -399,12 +342,9 @@ function parseCopyAttempt(raw: string, scope: CopyDraftScope): CopyAttemptRecord
     title: parsed.title,
     body,
     knownLaunchIds: parsed.knownLaunchIds,
-    eligibleMaterialIds: parsed.eligibleMaterialIds,
     selectedMaterialIds: parsed.selectedMaterialIds,
     phase: parsed.phase,
     newId: parsed.phase === 'created' ? (newId as number) : null,
-    cleanedMaterialIds: parsed.cleanedMaterialIds,
-    unresolvedCleanup,
   };
 }
 
@@ -436,8 +376,7 @@ export function readCopyAttempt(scope: CopyDraftScope): CopyAttemptRecord | null
  * Persists the attempt and reports whether it is durable.
  *
  * The submission intent must be readable after a reload, so a caller that is
- * about to send the copy POST fails closed when this returns false. Later
- * checkpoints stay best-effort: they only refine a copy that already exists.
+ * about to send the copy POST fails closed when this returns false.
  */
 export function writeCopyAttempt(record: CopyAttemptRecord): boolean {
   const store = getStore();

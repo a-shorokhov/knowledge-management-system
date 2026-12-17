@@ -9,10 +9,13 @@ import {
   materialCheckbox,
   materialRow,
   materialsRoute,
+  nonCopyMutations,
   renderCopy,
   selectionCount,
   serveCopyWizard,
+  sortedMaterialIds,
   SOURCE_LAUNCH_ID,
+  submitButton,
 } from './copyFixtures';
 
 describe('copy launch — material selection for a draft', () => {
@@ -76,6 +79,14 @@ describe('copy launch — material selection for a draft', () => {
 
     expect(materialCheckbox(1005)).not.toBeChecked();
     expect(materialCheckbox(1002)).not.toBeChecked();
+
+    await user.click(submitButton());
+    await waitFor(() => expect(controller.copyPosts()).toBe(1));
+    const body = controller.log.bodies('POST', `/launches/${SOURCE_LAUNCH_ID}/copy`)[0]!;
+    expect(sortedMaterialIds(body)).toEqual([
+      1001, 1003,
+    ]);
+    expect(nonCopyMutations(controller)).toEqual([]);
   });
 
   it('drops saved choices that are no longer eligible', async () => {
@@ -101,6 +112,12 @@ describe('copy launch — material selection for a draft', () => {
     expect(screen.queryByTestId('copy-material-1003')).toBeNull();
     expect(materialCheckbox(1001)).toBeChecked();
     expect(materialCheckbox(1002)).not.toBeChecked();
+
+    await user.click(submitButton());
+    await waitFor(() => expect(controller.copyPosts()).toBe(1));
+    const body = controller.log.bodies('POST', `/launches/${SOURCE_LAUNCH_ID}/copy`)[0]!;
+    expect(body.material_ids).toEqual([1001]);
+    expect(nonCopyMutations(controller)).toEqual([]);
   });
 
   it('keeps the feedback row out of selection even after select all', async () => {

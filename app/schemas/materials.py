@@ -5,6 +5,7 @@ from typing import BinaryIO
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from models.enums import MaterialKind
+from schemas.stored_files import StoredFileSummary
 
 
 @dataclass
@@ -15,6 +16,17 @@ class MaterialUpload:
     size: int | None
 
 
+class MaterialCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    stored_file_id: int = Field(ge=1)
+    title: str = Field(min_length=1, max_length=255)
+    description: str | None = None
+    section_id: int | None = Field(default=None, ge=1)
+    kind: MaterialKind = MaterialKind.other
+    position: int = Field(default=0, ge=0)
+
+
 class UpdateMaterialRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -23,8 +35,9 @@ class UpdateMaterialRequest(BaseModel):
     section_id: int | None = Field(default=None, ge=1)
     kind: MaterialKind | None = None
     position: int | None = Field(default=None, ge=0)
+    stored_file_id: int | None = Field(default=None, ge=1)
 
-    @field_validator("title", "kind", "position")
+    @field_validator("title", "kind", "position", "stored_file_id")
     @classmethod
     def fields_cannot_be_null(cls, value):
         if value is None:
@@ -45,6 +58,7 @@ class MaterialResponse(BaseModel):
     launch_id: int
     section_id: int | None
     stored_file_id: int
+    file: StoredFileSummary
     title: str
     description: str | None
     kind: MaterialKind

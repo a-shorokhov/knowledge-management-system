@@ -528,25 +528,50 @@ class AccountLifecycleFlowTests(HTTPTestCase):
 
         boundary = 'users-auth-multipart'
         body = (
-            f'--{boundary}\r\nContent-Disposition: form-data; name="title"\r\n\r\nLecture\r\n'
             f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="notes.txt"\r\n'
             f'Content-Type: text/plain\r\n\r\na\r\n--{boundary}--\r\n'
         ).encode()
-        status, _, material = self.request(
-            'POST', f"/launches/{launch['id']}/materials", raw=body,
+        status, _, stored_file = self.request(
+            'POST', '/stored-files', raw=body,
             headers={'content-type': f'multipart/form-data; boundary={boundary}',
                      **self.auth(token)})
+        self.assertEqual(status, 201, stored_file)
+        self.assertEqual(stored_file['uploaded_by_id'], 3)
+        status, _, material = self.request(
+            'POST', f"/launches/{launch['id']}/materials",
+            {'stored_file_id': stored_file['id'], 'title': 'Lecture'},
+            headers=self.auth(token))
         self.assertEqual(status, 201, material)
+        self.assertEqual(material['stored_file_id'], stored_file['id'])
+        self.assertEqual(material['launch_id'], launch['id'])
 
         self.assert_error(
             self.request('DELETE', '/users/3', headers=self.auth(token)), 409, 'USER_HAS_CONTENT')
         self.assertEqual(self.request('DELETE', f"/modules/{module['id']}", headers=self.auth(token))[0], 200)
+
+        status, _, remaining = self.request(
+            'GET', f"/stored-files/{stored_file['id']}", headers=self.auth(token))
+        self.assertEqual(status, 200, remaining)
+        self.assertEqual(remaining['uploaded_by_id'], 3)
+        self.assertEqual(remaining['usage_count'], 0)
+        self.assertIsNotNone(self.db.get(runtime.StoredFile, stored_file['id']))
+        self.assertEqual(len(self.fixture.storage.objects), 1)
+
+        self.assert_error(
+            self.request('DELETE', '/users/3', headers=self.auth(token)), 409, 'USER_HAS_CONTENT')
+        self.assertIsNotNone(self.db.get(runtime.User, 3))
+
+        status, _, deleted_file = self.request(
+            'DELETE', f"/stored-files/{stored_file['id']}", headers=self.auth(token))
+        self.assertEqual(status, 200, deleted_file)
+        self.assertIsNone(self.db.get(runtime.StoredFile, stored_file['id']))
         self.assertEqual(self.fixture.storage.objects, {})
 
         status, _, deleted = self.request('DELETE', '/users/3', headers=self.auth(token))
         self.assertEqual(status, 200)
         self.assertEqual(deleted, {'success': True, 'message': 'Пользователь удалён'})
-        self.assertIsNone(self.db.get(runtime.StoredFile, material['stored_file_id']))
+        self.assertIsNone(self.db.get(runtime.User, 3))
+        self.assertIsNone(self.db.get(runtime.StoredFile, stored_file['id']))
 
 
 class CollidingEmailUserRepository(UserRepository):

@@ -34,26 +34,43 @@ class ErrorCode(str, Enum):
     FILE_UPLOAD_FAILED = "FILE_UPLOAD_FAILED"
     FILE_JOURNAL_UNAVAILABLE = "FILE_JOURNAL_UNAVAILABLE"
     MATERIAL_SAVE_FAILED = "MATERIAL_SAVE_FAILED"
-    MATERIAL_FILE_REPLACEMENT_FAILED = "MATERIAL_FILE_REPLACEMENT_FAILED"
     MATERIAL_SECTION_HAS_NOTES = "MATERIAL_SECTION_HAS_NOTES"
     CROSS_MODULE_COPY = "CROSS_MODULE_COPY"
     SAME_LAUNCH_COPY = "SAME_LAUNCH_COPY"
     FILE_UNAVAILABLE_FOR_COPY = "FILE_UNAVAILABLE_FOR_COPY"
+    MATERIAL_NOT_COPYABLE = "MATERIAL_NOT_COPYABLE"
     MATERIAL_DELETION_FAILED = "MATERIAL_DELETION_FAILED"
     FILE_NOT_FOUND = "FILE_NOT_FOUND"
     FILE_DELETION_PENDING = "FILE_DELETION_PENDING"
     FILE_STORAGE_NOT_CONFIGURED = "FILE_STORAGE_NOT_CONFIGURED"
     STORED_OBJECT_NOT_FOUND = "STORED_OBJECT_NOT_FOUND"
     DOWNLOAD_URL_FAILED = "DOWNLOAD_URL_FAILED"
-    UNUSED_FILE_DELETION_FAILED = "UNUSED_FILE_DELETION_FAILED"
     FILE_IN_USE = "FILE_IN_USE"
     FILE_DELETION_START_FAILED = "FILE_DELETION_START_FAILED"
     STORAGE_DELETION_PENDING = "STORAGE_DELETION_PENDING"
     FILE_DELETION_CONFLICT = "FILE_DELETION_CONFLICT"
     FILE_RECORD_DELETION_PENDING = "FILE_RECORD_DELETION_PENDING"
-    FILE_CLEANUP_FAILED = "FILE_CLEANUP_FAILED"
-    REPLACED_FILE_CLEANUP_FAILED = "REPLACED_FILE_CLEANUP_FAILED"
-    DELETED_MATERIAL_CLEANUP_FAILED = "DELETED_MATERIAL_CLEANUP_FAILED"
+    INVALID_LAUNCH_SEMESTER = "INVALID_LAUNCH_SEMESTER"
+    AI_NOT_CONFIGURED = "AI_NOT_CONFIGURED"
+    AI_AUTH_FAILED = "AI_AUTH_FAILED"
+    AI_RATE_LIMIT = "AI_RATE_LIMIT"
+    AI_UPSTREAM_ERROR = "AI_UPSTREAM_ERROR"
+    AI_TIMEOUT = "AI_TIMEOUT"
+    AI_UNAVAILABLE = "AI_UNAVAILABLE"
+    AI_INVALID_RESPONSE = "AI_INVALID_RESPONSE"
+    AI_EMPTY_RESPONSE = "AI_EMPTY_RESPONSE"
+    AI_INVALID_CITATIONS = "AI_INVALID_CITATIONS"
+    AI_OUTPUT_LIMIT = "AI_OUTPUT_LIMIT"
+    AI_CONTENT_FILTER = "AI_CONTENT_FILTER"
+    AI_UNFINISHED_RESPONSE = "AI_UNFINISHED_RESPONSE"
+    AI_INVALID_EMBEDDING = "AI_INVALID_EMBEDDING"
+    INDEX_ALREADY_PROCESSING = "INDEX_ALREADY_PROCESSING"
+    RETROSPECTIVE_SAME_LAUNCH = "RETROSPECTIVE_SAME_LAUNCH"
+    RETROSPECTIVE_DIFFERENT_MODULE = "RETROSPECTIVE_DIFFERENT_MODULE"
+    RETROSPECTIVE_CONTEXT_LIMIT = "RETROSPECTIVE_CONTEXT_LIMIT"
+    RETROSPECTIVE_INVALID_REPORT = "RETROSPECTIVE_INVALID_REPORT"
+    RETROSPECTIVE_SAVE_FAILED = "RETROSPECTIVE_SAVE_FAILED"
+    RETROSPECTIVE_CONTEXT_CHANGED = "RETROSPECTIVE_CONTEXT_CHANGED"
 
 
 class AppException(HTTPException):
@@ -287,7 +304,7 @@ class FileTooLargeException(AppException):
         super().__init__(
             status_code=413,
             error_code=ErrorCode.FILE_TOO_LARGE,
-            message="Размер файла превышает 5 МиБ",
+            message="Размер файла превышает 25 МБ",
             field="file",
         )
 
@@ -350,10 +367,12 @@ class MaterialSaveFailedException(AppException):
 
 
 class MaterialFileReplacementFailedException(AppException):
+    """Compatibility shim for the retired parent-file cleanup contract."""
+
     def __init__(self):
         super().__init__(
             status_code=503,
-            error_code=ErrorCode.MATERIAL_FILE_REPLACEMENT_FAILED,
+            error_code=ErrorCode.MATERIAL_SAVE_FAILED,
             message="Не удалось заменить файл в базе данных",
         )
 
@@ -452,10 +471,12 @@ class DownloadUrlFailedException(AppException):
 
 
 class UnusedFileDeletionFailedException(AppException):
+    """Compatibility shim for the retired automatic cleanup contract."""
+
     def __init__(self):
         super().__init__(
             status_code=503,
-            error_code=ErrorCode.UNUSED_FILE_DELETION_FAILED,
+            error_code=ErrorCode.FILE_RECORD_DELETION_PENDING,
             message="Не удалось удалить неиспользуемый файл",
         )
 
@@ -506,32 +527,37 @@ class FileRecordDeletionPendingException(AppException):
 
 
 class FileCleanupFailedException(AppException):
+    """Compatibility shim for the retired post-commit parent cleanup contract."""
+
     def __init__(self, file_ids: list[int], prefix: str = ""):
-        paths = ", ".join(f"DELETE /stored-files/{file_id}" for file_id in file_ids)
         super().__init__(
             status_code=503,
-            error_code=ErrorCode.FILE_CLEANUP_FAILED,
-            message=prefix + f"Не удалось завершить очистку файлов. Повторите: {paths}",
+            error_code=ErrorCode.CONTENT_DELETION_FAILED,
+            message=prefix + "Не удалось завершить очистку файлов",
             details={"file_ids": file_ids},
         )
 
 
 class ReplacedFileCleanupFailedException(AppException):
+    """Compatibility shim for the retired automatic replacement cleanup contract."""
+
     def __init__(self, file_id: int):
         super().__init__(
             status_code=503,
-            error_code=ErrorCode.REPLACED_FILE_CLEANUP_FAILED,
-            message=f"Файл материала заменён, но старый файл №{file_id} не удалось удалить. Повторите удаление через DELETE /stored-files/{file_id}",
+            error_code=ErrorCode.CONTENT_DELETION_FAILED,
+            message=f"Файл материала заменён, но старый файл №{file_id} не удалось удалить",
             details={"file_id": file_id},
         )
 
 
 class DeletedMaterialCleanupFailedException(AppException):
+    """Compatibility shim for the retired automatic material cleanup contract."""
+
     def __init__(self, file_id: int):
         super().__init__(
             status_code=503,
-            error_code=ErrorCode.DELETED_MATERIAL_CLEANUP_FAILED,
-            message=f"Материал удалён, но файл №{file_id} не удалось удалить. Повторите удаление через DELETE /stored-files/{file_id}",
+            error_code=ErrorCode.MATERIAL_DELETION_FAILED,
+            message=f"Материал удалён, но файл №{file_id} не удалось удалить",
             details={"file_id": file_id},
         )
 
@@ -543,4 +569,24 @@ class InvalidLaunchDatesException(AppException):
             error_code=ErrorCode.INVALID_LAUNCH_DATES,
             message="Дата окончания не может быть раньше даты начала",
             field="ends_on",
+        )
+
+
+class InvalidLaunchSemesterException(AppException):
+    def __init__(self):
+        super().__init__(
+            status_code=422,
+            error_code=ErrorCode.INVALID_LAUNCH_SEMESTER,
+            message="Семестр не соответствует календарному году запуска",
+            field="semester",
+        )
+
+
+class MaterialNotCopyableException(AppException):
+    def __init__(self):
+        super().__init__(
+            status_code=400,
+            error_code=ErrorCode.MATERIAL_NOT_COPYABLE,
+            message="Материал вида feedback нельзя выбрать для копирования",
+            field="material_ids",
         )

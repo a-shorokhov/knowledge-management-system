@@ -181,10 +181,10 @@ class ZoneTestCase(http_runtime.HTTPTestCase):
         self.assertEqual(status, 201, body)
         return body
 
-    def launch(self, module_id, title='AI launch', year=2031):
+    def launch(self, module_id, title='AI launch', year=2031, semester=None):
         status, _, body = self.request(
             'POST', f'/modules/{module_id}/launches',
-            body={'title': title, 'year': year, 'semester': 'Весна'})
+            body={'title': title, 'year': year, 'semester': semester or f'spring-{year}'})
         self.assertEqual(status, 201, body)
         return body
 
@@ -202,8 +202,12 @@ class ZoneTestCase(http_runtime.HTTPTestCase):
         return b''.join(parts), {'Content-Type': f'multipart/form-data; boundary={boundary}'}
 
     def upload_material(self, launch_id, title='AI material'):
-        raw, headers = self.multipart([('title', title)])
-        status, _, body = self.request('POST', f'/launches/{launch_id}/materials', raw=raw, headers=headers)
+        raw, headers = self.multipart([])
+        status, _, stored_file = self.request('POST', '/stored-files', raw=raw, headers=headers)
+        self.assertEqual(status, 201, stored_file)
+        status, _, body = self.request(
+            'POST', f'/launches/{launch_id}/materials',
+            body={'stored_file_id': stored_file['id'], 'title': title})
         self.assertEqual(status, 201, body)
         return body
 

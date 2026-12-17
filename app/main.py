@@ -23,7 +23,17 @@ async def lifespan(app: FastAPI):
         engine.dispose()
 
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(
+    lifespan=lifespan,
+    title="KMS API",
+    version="3.0.0",
+    description=(
+        "Контракт API системы управления знаниями преподавателя. Источник истины "
+        "для полей, ограничений, кодов ошибок и поведения эндпоинтов. Реализация: "
+        "FastAPI + PostgreSQL + S3 + OpenAI-совместимый ИИ-провайдер "
+        "(OpenAI-compatible AI provider)."
+    ),
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,

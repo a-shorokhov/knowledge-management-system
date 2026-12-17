@@ -8,7 +8,8 @@ class Launch(Base):
     __tablename__ = "launches"
     __table_args__ = (
         Index("ix_run_module_year", "module_id", "year"),
-        CheckConstraint("year > 0", name="chk_run_year"),
+        CheckConstraint("year >= 1000 AND year <= 9999", name="chk_run_year"),
+        CheckConstraint("semester IN ('spring-' || CAST(year AS TEXT), 'autumn-' || CAST(year AS TEXT))", name="chk_run_semester"),
         CheckConstraint("participant_count IS NULL OR participant_count >= 0", name="chk_launch_participant_count"),
         CheckConstraint("starts_on IS NULL OR ends_on IS NULL OR ends_on >= starts_on", name="chk_launch_dates"),
         CheckConstraint("copied_from_launch_id IS NULL OR copied_from_launch_id <> id", name="chk_run_copy_source"),

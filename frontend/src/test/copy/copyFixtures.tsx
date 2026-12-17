@@ -7,6 +7,7 @@ import { AppRoutes } from '../../routes';
 import { paths } from '../../routes/routes';
 import { LocationProbe } from './locationProbe';
 import type {
+  LaunchCopyRequest,
   LaunchResponse,
   MaterialResponse,
   ModuleResponse,
@@ -80,16 +81,33 @@ export function makeLaunch(
   };
 }
 
+export function makeStoredFileSummary(
+  id: number,
+  overrides: Partial<MaterialResponse['file']> = {},
+): MaterialResponse['file'] {
+  return {
+    id,
+    original_filename: `file-${id}.pdf`,
+    mime_type: 'application/pdf',
+    size_bytes: 1024,
+    ...overrides,
+  };
+}
+
 export function makeMaterial(
   launchId: number,
   materialId: number,
   overrides: Partial<MaterialResponse> = {},
 ): MaterialResponse {
+  const storedFileId = overrides.stored_file_id ?? materialId + 4000;
+  const file = overrides.file ?? makeStoredFileSummary(storedFileId);
+
   return {
     id: materialId,
     launch_id: launchId,
     section_id: null,
-    stored_file_id: materialId + 4000,
+    stored_file_id: storedFileId,
+    file,
     title: `Материал ${materialId}`,
     description: null,
     kind: 'plan',
@@ -107,6 +125,7 @@ export function makeStoredFile(id: number, overrides: Partial<StoredFileResponse
     original_filename: `file-${id}.pdf`,
     mime_type: 'application/pdf',
     size_bytes: 1024,
+    usage_count: 0,
     uploaded_by_id: teacher.id,
     deletion_pending: false,
     indexing_status: 'pending',
@@ -155,53 +174,74 @@ export const fixtureSourceMaterials: readonly MaterialResponse[] = [
     kind: 'feedback',
     position: 3,
     stored_file_id: 5004,
+    file: makeStoredFileSummary(5004, { original_filename: 'otzyv.pdf' }),
   }),
   makeMaterial(SOURCE_LAUNCH_ID, 1001, {
     title: 'Программа',
     kind: 'plan',
     position: 1,
     stored_file_id: 5001,
+    file: makeStoredFileSummary(5001, { original_filename: 'programma.pdf' }),
   }),
   makeMaterial(SOURCE_LAUNCH_ID, 1003, {
     title: 'Задание',
     kind: 'assignment',
     position: 2,
     stored_file_id: 5003,
+    file: makeStoredFileSummary(5003, { original_filename: 'zadanie.pdf' }),
   }),
   makeMaterial(SOURCE_LAUNCH_ID, 1002, {
     title: 'Презентация',
     kind: 'presentation',
     position: 0,
     stored_file_id: 5002,
+    file: makeStoredFileSummary(5002, { original_filename: 'prezentaciya.pdf' }),
   }),
 ];
 
 export const fixtureStoredFiles: readonly StoredFileResponse[] = [
-  makeStoredFile(5001, { original_filename: 'programma.pdf' }),
-  makeStoredFile(5003, { original_filename: 'zadanie.pdf' }),
-  makeStoredFile(5004, { original_filename: 'otzyv.pdf' }),
+  makeStoredFile(5001, { original_filename: 'programma.pdf', usage_count: 1 }),
+  makeStoredFile(5002, { original_filename: 'prezentaciya.pdf', usage_count: 1 }),
+  makeStoredFile(5003, { original_filename: 'zadanie.pdf', usage_count: 1 }),
+  makeStoredFile(5004, { original_filename: 'otzyv.pdf', usage_count: 1 }),
 ];
 
 /**
- * Destination rows the server creates from a copy: one per eligible source
- * material, with `copied_from_material_id` pointing back at the source row.
- * `feedback` is excluded by the copy operation itself.
+ * Destination rows the server creates for the selected source ids. The copy
+ * request selects the subset; rows keep the exact source file summary and
+ * provenance, and feedback is never copied.
  */
 export function copiedMaterials(
   source: readonly MaterialResponse[] = fixtureSourceMaterials,
   destinationLaunchId: number = COPY_LAUNCH_ID,
+  selectedIds?: readonly number[],
 ): MaterialResponse[] {
+  const selected = selectedIds === undefined ? null : new Set(selectedIds);
+
   return source
-    .filter((material) => material.kind !== 'feedback')
+    .filter(
+      (material) =>
+        material.kind !== 'feedback' && (selected === null || selected.has(material.id)),
+    )
     .map((material) =>
       makeMaterial(destinationLaunchId, material.id + 1100, {
         title: `Копия: ${material.title}`,
         kind: material.kind,
         position: material.position,
         stored_file_id: material.stored_file_id,
+        file: material.file,
         copied_from_material_id: material.id,
       }),
     );
+}
+
+/** Options for injecting server semantics into the stateful copy mock. */
+export interface CopyFailure {
+  status: number;
+  code: string;
+  message: string;
+  field?: string | null;
+  context?: Record<string, unknown> | null;
 }
 
 export function businessError(
@@ -279,7 +319,7 @@ export interface CopyWizardState {
   storedFiles: StoredFileResponse[];
   created: boolean;
   createdLaunch: LaunchResponse;
-  copyRequests: Record<string, unknown>[];
+  copyRequests: LaunchCopyRequest[];
 }
 
 export interface CopyWizardController {
@@ -298,8 +338,13 @@ export interface CopyWizardOptions {
   sourceLaunchId?: number;
   copyLaunchId?: number;
   sourceMaterials?: readonly MaterialResponse[];
+  /** Explicit readback rows used by tests modelling corrupted destination data. */
   destinationMaterials?: readonly MaterialResponse[];
   storedFiles?: readonly StoredFileResponse[];
+  /** Ordered definite server rejections before the mock accepts a copy. */
+  copyFailures?: readonly CopyFailure[];
+  /** Awaited after the request is recorded and before the mock answers. */
+  beforeCopyResponse?: (body: LaunchCopyRequest) => Promise<void>;
 }
 
 function launchById(state: CopyWizardState, launchId: number): LaunchResponse | undefined {
@@ -313,6 +358,8 @@ export function serveCopyWizard(options: CopyWizardOptions = {}): CopyWizardCont
   const copyLaunchId = options.copyLaunchId ?? COPY_LAUNCH_ID;
   const sourceMaterials = options.sourceMaterials ?? fixtureSourceMaterials;
   const launches = options.launches ?? [fixtureSourceLaunch, fixtureSiblingLaunch];
+  const destinationOverride = options.destinationMaterials;
+  let copyRequestsSeen = 0;
 
   const state: CopyWizardState = {
     me: options.me ?? teacher,
@@ -321,7 +368,7 @@ export function serveCopyWizard(options: CopyWizardOptions = {}): CopyWizardCont
     sourceLaunchId,
     copyLaunchId,
     sourceMaterials: [...sourceMaterials],
-    destinationMaterials: [...(options.destinationMaterials ?? copiedMaterials(sourceMaterials, copyLaunchId))],
+    destinationMaterials: [...(destinationOverride ?? [])],
     storedFiles: [...(options.storedFiles ?? fixtureStoredFiles)],
     created: false,
     createdLaunch: makeLaunch(MODULE_ID, copyLaunchId, {
@@ -397,10 +444,34 @@ export function serveCopyWizard(options: CopyWizardOptions = {}): CopyWizardCont
 
       return HttpResponse.json({});
     }),
-    http.get(`${API}/stored-files`, async ({ request }) => {
+    http.get(`${API}/launches/:launchId/sections`, async ({ request }) => {
       await log.record(request);
 
-      return HttpResponse.json(toStoredFileMap(state.storedFiles));
+      return HttpResponse.json({});
+    }),
+    http.get(`${API}/launches/:launchId/design`, async ({ params, request }) => {
+      await log.record(request);
+
+      return HttpResponse.json({
+        launch_id: Number(params.launchId),
+        template_version: 1,
+        data: {},
+        created_at: null,
+        updated_at: null,
+      });
+    }),
+    http.get(`${API}/launches/:launchId/reflection`, async ({ params, request }) => {
+      await log.record(request);
+
+      return HttpResponse.json({
+        launch_id: Number(params.launchId),
+        what_went_well: null,
+        recurring_problems: null,
+        materials_to_update: null,
+        decisions_to_keep: null,
+        created_at: null,
+        updated_at: null,
+      });
     }),
     http.post(`${API}/launches/:launchId/copy`, async ({ params, request }) => {
       await log.record(request);
@@ -409,33 +480,118 @@ export function serveCopyWizard(options: CopyWizardOptions = {}): CopyWizardCont
         return businessError(404, 'LAUNCH_NOT_FOUND', 'Запуск не найден');
       }
 
-      const body = JSON.parse(await request.clone().text()) as Record<string, unknown>;
+      const body = JSON.parse(await request.clone().text()) as LaunchCopyRequest;
       const source = launchById(state, state.sourceLaunchId);
 
       state.copyRequests.push(body);
+      copyRequestsSeen += 1;
+
+      const failure = options.copyFailures?.[copyRequestsSeen - 1];
+
+      if (failure) {
+        return businessError(failure.status, failure.code, failure.message, {
+          field: failure.field ?? null,
+          context: failure.context ?? null,
+        });
+      }
+
+      if (options.beforeCopyResponse) {
+        await options.beforeCopyResponse(body);
+      }
+
+      let selected: MaterialResponse[];
+
+      if (body.material_ids === undefined) {
+        selected = state.sourceMaterials.filter((material) => material.kind !== 'feedback');
+      } else {
+        selected = [];
+
+        for (const materialId of body.material_ids) {
+          const material = state.sourceMaterials.find((candidate) => candidate.id === materialId);
+
+          if (!material) {
+            return businessError(404, 'MATERIAL_NOT_FOUND_IN_LAUNCH', 'Материал не найден в исходном запуске');
+          }
+
+          if (material.kind === 'feedback') {
+            return businessError(400, 'MATERIAL_NOT_COPYABLE', 'Материал обратной связи нельзя копировать');
+          }
+
+          selected.push(material);
+        }
+      }
+
+      const createdMaterials = copiedMaterials([...state.sourceMaterials], copyLaunchId, selected.map((material) => material.id));
+
+      if (destinationOverride === undefined) {
+        state.destinationMaterials = createdMaterials;
+      }
+
       state.created = true;
       state.createdLaunch = {
         ...state.createdLaunch,
         module_id: source?.module_id ?? MODULE_ID,
         title: typeof body.title === 'string' ? body.title : state.createdLaunch.title,
+        description: typeof body.description === 'string' ? body.description : state.createdLaunch.description,
         semester: typeof body.semester === 'string' ? body.semester : state.createdLaunch.semester,
         year: typeof body.year === 'number' ? body.year : state.createdLaunch.year,
+        status:
+          body.status === 'active' || body.status === 'completed' || body.status === 'draft'
+            ? body.status
+            : state.createdLaunch.status,
+        starts_on: body.starts_on ?? null,
+        ends_on: body.ends_on ?? null,
+        participant_count: body.participant_count ?? null,
+        changes_summary: body.changes_summary ?? null,
+        changes_reason: body.changes_reason ?? null,
       };
 
       return HttpResponse.json(state.createdLaunch, { status: 201 });
     }),
-    http.delete(`${API}/materials/:materialId`, async ({ params, request }) => {
+  );
+
+  // Negative monitors: v3 copy is server-selected and read-only after creation.
+  // Any accidental cleanup/enrichment request is recorded (and fails visibly).
+  server.use(
+    http.get(`${API}/stored-files`, async ({ request }) => {
       await log.record(request);
-      const materialId = Number(params.materialId);
 
-      state.destinationMaterials = state.destinationMaterials.filter((material) => material.id !== materialId);
+      return HttpResponse.json({ detail: 'stored-file reads are not part of copy' }, { status: 503 });
+    }),
+    http.delete(`${API}/materials/:materialId`, async ({ request }) => {
+      await log.record(request);
 
-      return HttpResponse.json({ success: true, message: 'Материал удалён' });
+      return HttpResponse.json({ detail: 'copy must not delete materials' }, { status: 500 });
     }),
     http.delete(`${API}/stored-files/:fileId`, async ({ request }) => {
       await log.record(request);
 
-      return HttpResponse.json({ success: true, message: 'Файл удалён' });
+      return HttpResponse.json({ detail: 'copy must not delete stored files' }, { status: 500 });
+    }),
+    http.delete(`${API}/modules/:moduleId`, async ({ request }) => {
+      await log.record(request);
+
+      return HttpResponse.json({ detail: 'copy must not delete modules' }, { status: 500 });
+    }),
+    http.delete(`${API}/launches/:launchId`, async ({ request }) => {
+      await log.record(request);
+
+      return HttpResponse.json({ detail: 'copy must not delete launches' }, { status: 500 });
+    }),
+    http.post(`${API}/materials/:materialId/copy`, async ({ request }) => {
+      await log.record(request);
+
+      return HttpResponse.json({ detail: 'copy must not create per-material copies' }, { status: 500 });
+    }),
+    http.post(`${API}/materials`, async ({ request }) => {
+      await log.record(request);
+
+      return HttpResponse.json({ detail: 'copy must not create materials directly' }, { status: 500 });
+    }),
+    http.patch(`${API}/materials/:materialId`, async ({ request }) => {
+      await log.record(request);
+
+      return HttpResponse.json({ detail: 'copy must not patch materials' }, { status: 500 });
     }),
   );
 
@@ -451,6 +607,26 @@ export function serveCopyWizard(options: CopyWizardOptions = {}): CopyWizardCont
 
 function idFromPath(path: string): number {
   return Number(path.split('/').pop());
+}
+
+/** Sorted numeric material_ids from a captured copy body; [] when absent/invalid. */
+export function sortedMaterialIds(body: Record<string, unknown>): number[] {
+  const ids = body.material_ids;
+
+  return Array.isArray(ids)
+    ? ids.filter((id): id is number => typeof id === 'number').sort((left, right) => left - right)
+    : [];
+}
+
+/** Every non-read request except the one selected server copy POST. */
+export function nonCopyMutations(controller: CopyWizardController): string[] {
+  return controller.log.requests
+    .filter(
+      (entry) =>
+        entry.method !== 'GET' &&
+        !(entry.method === 'POST' && /^\/launches\/\d+\/copy$/.test(entry.path)),
+    )
+    .map((entry) => `${entry.method} ${entry.path}`);
 }
 
 /**
@@ -571,7 +747,6 @@ export function seasonChoice(preferredYear: number = 2026): SeasonChoice {
 export interface DraftFieldInput {
   title?: string;
   semester?: string;
-  year?: string;
   startsOn?: string;
   endsOn?: string;
 }
@@ -597,10 +772,6 @@ export async function fillCopyFields(user: UserEvent, values: DraftFieldInput = 
 
   if (values.endsOn) {
     setFieldValue(ENDS_LABEL, values.endsOn);
-  }
-
-  if (values.year) {
-    setFieldValue(YEAR_LABEL, values.year);
   }
 
   return { semester: fieldValue(SEMESTER_LABEL), year: fieldValue(YEAR_LABEL) };

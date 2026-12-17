@@ -1,5 +1,6 @@
 from datetime import date
 from unittest.mock import patch
+from uuid import uuid4
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -17,12 +18,44 @@ class LaunchDesignTests(http_runtime.HTTPTestCase):
     def put(self, data, **extra):
         return self.request('PUT', self.path(), body={'data': data, **extra})
 
+    def upload_stored_file(self, filename='material.txt', content=b'Material text'):
+        boundary = f'launch-designs-{uuid4().hex}'
+        body = (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+            f'Content-Type: text/plain\r\n\r\n'
+        ).encode() + content + f'\r\n--{boundary}--\r\n'.encode()
+        status, _, stored = self.request(
+            'POST', '/stored-files', raw=body,
+            headers={'Content-Type': f'multipart/form-data; boundary={boundary}'})
+        self.assertEqual(status, 201, stored)
+        return stored
+
+    def attach_material(self, launch_id, stored_file_id, title='Material', description=None,
+                        section_id=None, kind='other', position=0):
+        payload = {
+            'stored_file_id': stored_file_id, 'title': title,
+            'kind': kind, 'position': position,
+        }
+        if description is not None:
+            payload['description'] = description
+        if section_id is not None:
+            payload['section_id'] = section_id
+        status, _, material = self.request('POST', f'/launches/{launch_id}/materials', body=payload)
+        self.assertEqual(status, 201, material)
+        return material
+
+    def upload_material(self, launch_id=None, title='Material', section_id=None, kind='other', position=0):
+        stored = self.upload_stored_file(filename=f'{kind}-{uuid4().hex}.txt')
+        return self.attach_material(
+            launch_id or self.fixture.run['id'], stored['id'], title=title,
+            section_id=section_id, kind=kind, position=position)
+
     def test_minimal_creation_is_empty_and_does_not_copy_previous(self):
         self.put({'passport': {'category': 'Previous'}})
         self.fixture.section()
-        self.fixture.material()
+        self.upload_material()
         status, _, launch = self.request('POST', f"/modules/{self.fixture.module['id']}/launches", body={
-            'title': 'New', 'year': 2027, 'semester': 'Весна',
+            'title': 'New', 'year': 2027, 'semester': 'spring-2027',
         })
         self.assertEqual(status, 201)
         self.assertEqual(launch['description'], '')
@@ -158,7 +191,7 @@ class LaunchDesignTests(http_runtime.HTTPTestCase):
     def test_copy_transfers_design(self):
         self.put({'project': {'task': 'Source project'}})
         status, _, copied = self.request('POST', f"/launches/{self.fixture.run['id']}/copy", body={
-            'title': 'Copy', 'year': 2027, 'semester': 'Весна',
+            'title': 'Copy', 'year': 2027, 'semester': 'spring-2027',
         })
         self.assertEqual(status, 201)
         self.assertEqual(copied['copied_from_launch_id'], self.fixture.run['id'])
@@ -205,7 +238,7 @@ class LaunchDesignTests(http_runtime.HTTPTestCase):
             with self.subTest(fields=fields):
                 self.assertEqual(self.request('PATCH', path, body=fields)[0], 422)
                 self.assertEqual(self.request('POST', f"/modules/{self.fixture.module['id']}/launches", body={
-                    'title': 'Bad', 'year': 2027, 'semester': 'Весна', **fields})[0], 422)
+                    'title': 'Bad', 'year': 2027, 'semester': 'spring-2027', **fields})[0], 422)
         self.assertEqual(self.request('PATCH', path, body={'starts_on': '2027-02-01', 'ends_on': '2027-05-01'})[0], 200)
         for fields in ({'starts_on': '2027-06-01'}, {'ends_on': '2027-01-01'}):
             response = self.request('PATCH', path, body=fields)
@@ -216,7 +249,7 @@ class LaunchDesignTests(http_runtime.HTTPTestCase):
 
     def copy_launch(self, **fields):
         return self.request('POST', f"/launches/{self.fixture.run['id']}/copy", body={
-            'title': 'Copied launch', 'year': 2028, 'semester': 'Весна', **fields,
+            'title': 'Copied launch', 'year': 2028, 'semester': 'spring-2028', **fields,
         })
 
     def test_copy_transfers_teaching_materials_and_all_sections_without_s3_calls(self):
@@ -227,11 +260,12 @@ class LaunchDesignTests(http_runtime.HTTPTestCase):
         originals = {}
         for position, kind in enumerate(MaterialKind):
             section_id = None if kind == MaterialKind.plan else feedback_section['id'] if kind == MaterialKind.feedback else teaching['id']
-            material = self.fixture.material_service.create_material(
-                self.fixture.run['id'], 1, kind.value, f'Description {kind.value}', runtime.upload(),
-                section_id, kind, position,
+            stored = self.upload_stored_file(filename=f'{kind.value}.txt', content=f'Content {kind.value}'.encode())
+            material = self.attach_material(
+                self.fixture.run['id'], stored['id'], title=kind.value,
+                description=f'Description {kind.value}', section_id=section_id,
+                kind=kind.value, position=position,
             )
-            self.assertTrue(material['success'], material)
             originals[kind.value] = material
         self.assertEqual(self.request('POST', f"/launches/{self.fixture.run['id']}/notes", body={
             'title': 'Source note', 'content': 'Not for copying',
@@ -266,6 +300,7 @@ class LaunchDesignTests(http_runtime.HTTPTestCase):
             self.assertEqual(item['title'], original['title'])
             self.assertEqual(item['description'], original['description'])
             self.assertEqual(item['position'], original['position'])
+            self.assertEqual(item['file'], original['file'])
             expected_section = None if item['kind'] == 'plan' else section_map[teaching['title']]['id']
             self.assertEqual(item['section_id'], expected_section)
         self.assertEqual(self.request('GET', f"/launches/{copied['id']}/notes")[2], {})
@@ -274,9 +309,9 @@ class LaunchDesignTests(http_runtime.HTTPTestCase):
         self.assertIsNotNone(self.fixture.materials.get_material_by_id(originals['feedback']['id'], 1))
 
     def test_feedback_pending_deletion_does_not_block_launch_copy(self):
-        from models.enums import MaterialKind
-        feedback = self.fixture.material_service.create_material(
-            self.fixture.run['id'], 1, 'Feedback', None, runtime.upload(), kind=MaterialKind.feedback,
+        stored = self.upload_stored_file(filename='feedback.txt', content=b'Feedback')
+        feedback = self.attach_material(
+            self.fixture.run['id'], stored['id'], title='Feedback', kind='feedback',
         )
         stored_file = self.fixture.db.get(runtime.StoredFile, feedback['stored_file_id'])
         stored_file.deletion_pending = True
@@ -338,7 +373,7 @@ class LaunchDesignTests(http_runtime.HTTPTestCase):
         self.assertEqual(empty['description'], '')
         for name in source_fields:
             self.assertIsNone(empty[name])
-        requested = {'title': 'Requested', 'year': 2029, 'semester': 'Осень', 'description': 'New description',
+        requested = {'title': 'Requested', 'year': 2029, 'semester': 'autumn-2029', 'description': 'New description',
                      'status': 'active', 'starts_on': '2029-03-01', 'ends_on': '2029-05-01',
                      'participant_count': 0, 'changes_summary': 'New summary', 'changes_reason': 'New reason'}
         status, _, copied = self.copy_launch(**requested)
@@ -349,23 +384,35 @@ class LaunchDesignTests(http_runtime.HTTPTestCase):
             self.assertEqual(self.request('GET', f"/launches/{self.fixture.run['id']}")[2][name], value)
 
     def test_copy_file_replacement_keeps_source_file_and_material_unchanged(self):
-        original = self.fixture.material()
+        original = self.upload_material(title='Original')
         status, _, copied = self.copy_launch()
         self.assertEqual(status, 201)
         copied_material = next(iter(self.request('GET', f"/launches/{copied['id']}/materials")[2].values()))
         source_file = self.fixture.files.get_file_by_id(original['stored_file_id'], 1)
         source_key = source_file['storage_key']
         original_object = self.fixture.storage.objects[source_key]
-        boundary = 'copy-file-test-boundary'
-        body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="new.txt"\r\n'
-                f'Content-Type: text/plain\r\n\r\nNew copy content\r\n--{boundary}--\r\n').encode()
-        status, _, replaced = self.request('PUT', f"/materials/{copied_material['id']}/file", raw=body,
-                                           headers={'Content-Type': f'multipart/form-data; boundary={boundary}'})
-        self.assertEqual(status, 200)
+        replacement = self.upload_stored_file(filename='new.txt', content=b'New copy content')
+        replacement_file = self.fixture.files.get_file_by_id(replacement['id'], 1)
+        replacement_key = replacement_file['storage_key']
+        replacement_object = self.fixture.storage.objects[replacement_key]
+        status, _, replaced = self.request(
+            'PATCH', f"/materials/{copied_material['id']}", body={'stored_file_id': replacement['id']})
+        self.assertEqual(status, 200, replaced)
         self.assertNotEqual(replaced['stored_file_id'], original['stored_file_id'])
+        self.assertEqual(replaced['stored_file_id'], replacement['id'])
+        self.assertEqual(replaced['file'], {
+            'id': replacement['id'],
+            'original_filename': replacement['original_filename'],
+            'mime_type': replacement['mime_type'],
+            'size_bytes': replacement['size_bytes'],
+        })
         self.assertEqual(self.request('GET', f"/materials/{original['id']}")[2]['stored_file_id'], original['stored_file_id'])
+        self.assertEqual(self.request('GET', f"/materials/{copied_material['id']}")[2]['stored_file_id'], replacement['id'])
         self.assertEqual(self.fixture.storage.objects[source_key], original_object)
+        self.assertEqual(self.fixture.storage.objects[replacement_key], replacement_object)
         self.assertEqual(self.request('GET', f"/materials/{original['id']}/download")[0], 200)
+        self.assertEqual(self.request('GET', f"/materials/{copied_material['id']}/download")[0], 200)
+        self.assertEqual(self.request('GET', f"/stored-files/{original['stored_file_id']}")[2]['usage_count'], 1)
 
     def test_copy_foreign_or_missing_source_creates_nothing(self):
         before = {table: self.fixture.db.scalar(select(func.count()).select_from(table))
@@ -373,14 +420,16 @@ class LaunchDesignTests(http_runtime.HTTPTestCase):
         for launch_id in (self.fixture.other_run['id'], 999999):
             with self.subTest(launch_id=launch_id):
                 self.assert_error(self.request('POST', f'/launches/{launch_id}/copy', body={
-                    'title': 'Forbidden', 'year': 2028, 'semester': 'Spring',
+                    'title': 'Forbidden', 'year': 2028, 'semester': 'spring-2028',
                 }), 404, 'LAUNCH_NOT_FOUND', 'Запуск не найден')
         for table, count in before.items():
             self.assertEqual(self.fixture.db.scalar(select(func.count()).select_from(table)), count)
 
     def test_copy_late_failure_rolls_back_launch_design_sections_and_materials(self):
         self.put({'project': {'task': 'Keep source'}})
-        self.fixture.material(self.fixture.section()['id'])
+        section = self.fixture.section()
+        selected = self.upload_material(section_id=section['id'], title='Selected')
+        self.upload_material(section_id=section['id'], title='Unselected')
         tables = (Launch, LaunchDesign, runtime.RunSection, runtime.Material, runtime.StoredFile)
         before = {table: self.fixture.db.scalar(select(func.count()).select_from(table)) for table in tables}
         original_flush = self.fixture.db.flush
@@ -395,18 +444,22 @@ class LaunchDesignTests(http_runtime.HTTPTestCase):
         with patch.object(self.fixture.db, 'flush', side_effect=fail_after_material_insert), \
              patch.object(self.fixture.storage, 'upload_file', side_effect=AssertionError('Copy uploads')):
             with self.assertRaises(SQLAlchemyError):
-                self.copy_launch()
+                self.copy_launch(material_ids=[selected['id']])
         for table, count in before.items():
             self.assertEqual(self.fixture.db.scalar(select(func.count()).select_from(table)), count)
         self.assertEqual(self.request('GET', self.path())[2]['data'], {'project': {'task': 'Keep source'}})
-        self.assertEqual(self.copy_launch()[0], 201)
+        status, _, recovered = self.copy_launch(material_ids=[selected['id']])
+        self.assertEqual(status, 201, recovered)
+        copied_materials = self.request('GET', f"/launches/{recovered['id']}/materials")[2]
+        self.assertEqual([item['title'] for item in copied_materials.values()], ['Selected'])
 
     def test_copy_commit_failure_leaves_no_partial_records(self):
-        self.fixture.material(self.fixture.section()['id'])
+        section = self.fixture.section()
+        selected = self.upload_material(section_id=section['id'], title='Selected')
         tables = (Launch, LaunchDesign, runtime.RunSection, runtime.Material)
         before = {table: self.fixture.db.scalar(select(func.count()).select_from(table)) for table in tables}
         with patch.object(self.fixture.db, 'commit', side_effect=SQLAlchemyError('fake commit failure')):
             with self.assertRaises(SQLAlchemyError):
-                self.copy_launch()
+                self.copy_launch(material_ids=[selected['id']])
         for table, count in before.items():
             self.assertEqual(self.fixture.db.scalar(select(func.count()).select_from(table)), count)

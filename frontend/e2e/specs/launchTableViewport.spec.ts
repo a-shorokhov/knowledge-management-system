@@ -102,15 +102,20 @@ test('на 360 px страница помещается в экран, а таб
 
   await reopenedMenu.getByRole('menuitem', { name: 'Редактировать' }).click();
 
-  const dialog = page.getByRole('dialog');
-
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByLabel('Название запуска')).toHaveValue(
+  await expect(page).toHaveURL(
+    new RegExp(`/modules/${String(module.id)}/launches/${String(secondLaunch.id)}/edit$`),
+  );
+  await expect(page.getByRole('heading', { level: 1, name: 'Редактировать запуск' })).toBeVisible();
+  await expect(page.getByLabel('Название запуска')).toHaveValue(
     'E2E запуск: второй поток с длинным названием',
   );
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  await dialog.getByRole('button', { name: 'Отмена' }).click();
+  await page.getByRole('link', { name: 'Отмена' }).click();
 
+  await expect(page).toHaveURL(
+    new RegExp(`/modules/${String(module.id)}/launches/${String(secondLaunch.id)}$`),
+  );
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   // The labelled region contains the table, but the page itself must also fit.

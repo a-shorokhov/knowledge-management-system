@@ -10,7 +10,7 @@ class NumericValidationTests(http_runtime.HTTPTestCase):
     maximum = 2147483647
 
     def launch_body(self, **fields):
-        return {'title': 'Boundary test', 'year': 2028, 'semester': 'Spring', **fields}
+        return {'title': 'Boundary test', 'year': 2028, 'semester': 'spring-2028', **fields}
 
     def design_path(self):
         return f"/launches/{self.fixture.run['id']}/design"

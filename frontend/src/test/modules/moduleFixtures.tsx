@@ -1,9 +1,11 @@
 import { screen, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
 
 import { ModulesPage } from '../../pages/ModulesPage';
 import type { LaunchMap, LaunchResponse, ModuleMap, ModuleResponse } from '../../redux/api';
 import { renderWithProviders } from '../renderWithProviders';
+import { server } from '../server';
 
 /** Base URL the Vitest config feeds `VITE_API_URL`. */
 export const API = 'http://127.0.0.1:8000';
@@ -58,6 +60,8 @@ export interface RecordedRequest {
 
 export interface RequestLog {
   requests: RecordedRequest[];
+  count(method: string, path: string): number;
+  paths(method: string): string[];
   record(request: Request): Promise<RecordedRequest>;
 }
 
@@ -67,11 +71,17 @@ export function createRequestLog(): RequestLog {
 
   return {
     requests,
+    count(method, path) {
+      return requests.filter((entry) => entry.method === method && entry.path === path).length;
+    },
+    paths(method) {
+      return requests.filter((entry) => entry.method === method).map((entry) => entry.path);
+    },
     async record(request) {
       const entry = {
         method: request.method,
         path: new URL(request.url).pathname,
-        body: await request.text(),
+        body: await request.clone().text(),
       };
 
       requests.push(entry);
@@ -114,4 +124,21 @@ export function moduleCard(cards: readonly HTMLElement[], id: number): HTMLEleme
   }
 
   return card;
+}
+
+
+/** Negative monitors for stored-file reads/writes: module deletion never touches files. */
+export function monitorStoredFileRequests(log: RequestLog): void {
+  server.use(
+    http.get(`${API}/stored-files`, async ({ request }) => {
+      await log.record(request);
+
+      return HttpResponse.json({ detail: 'module operations must not read stored files' }, { status: 503 });
+    }),
+    http.delete(`${API}/stored-files/:fileId`, async ({ request }) => {
+      await log.record(request);
+
+      return HttpResponse.json({ detail: 'module deletion must not delete stored files' }, { status: 500 });
+    }),
+  );
 }

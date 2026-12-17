@@ -18,7 +18,7 @@ export function isSeasonalSemester(semester: string): boolean {
   return SEASONAL_SEMESTER_PATTERN.test(semester);
 }
 
-/** Year encoded by a seasonal semester code; a custom value has no year clue. */
+/** Year encoded by a canonical seasonal semester code (four-digit 1000–9999). */
 export function semesterYear(semester: string): number | null {
   const match = SEASONAL_SEMESTER_PATTERN.exec(semester);
 
@@ -28,7 +28,7 @@ export function semesterYear(semester: string): number | null {
 
   const year = Number(match[2]);
 
-  return year >= 1 && year <= 9999 ? year : null;
+  return year >= 1000 && year <= 9999 ? year : null;
 }
 
 /** Both launch views show newest first; module cards show increasing IDs. */

@@ -8,6 +8,7 @@ import {
   API,
   currentLocation,
   fixtureLaunch,
+  launchEditPath,
   openLaunchMenu,
   renderLaunches,
   serveLaunchesPage,
@@ -114,18 +115,21 @@ describe('launch actions menu', () => {
     expect(copyPosts).toHaveLength(0);
   });
 
-  it('opens the edit form and the named delete confirmation from the menu', async () => {
+  it('opens the edit route and the named delete confirmation from the menu', async () => {
     const user = userEvent.setup();
 
     serveLaunchesPage();
-    renderLaunches();
+    const first = renderLaunches();
 
     const editMenu = await openLaunchMenu(user, 10);
     await user.click(within(editMenu).getByRole('menuitem', { name: 'Редактировать' }));
-    expect(await screen.findByRole('dialog', { name: /Редактировать/ })).toBeInTheDocument();
 
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(currentLocation()).toBe(launchEditPath(1, 10)));
+    expect(await screen.findByLabelText('Название запуска')).toHaveValue('Запуск 10');
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    first.unmount();
+    renderLaunches();
 
     const deleteMenu = await openLaunchMenu(user, 10);
     await user.click(within(deleteMenu).getByRole('menuitem', { name: 'Удалить запуск' }));

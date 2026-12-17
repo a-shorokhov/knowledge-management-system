@@ -1,10 +1,8 @@
 export { LaunchForm } from './LaunchForm';
-export { LaunchFormDialog } from './LaunchFormDialog';
 export {
-  CUSTOM_SEMESTER_VALUE,
   EMPTY_LAUNCH_FORM_VALUES,
-  deriveLaunchYear,
-  isCustomSemester,
+  isCanonicalSemester,
+  launchCopyRequest,
   launchCreateRequest,
   launchFieldErrors,
   launchFormValuesFromLaunch,

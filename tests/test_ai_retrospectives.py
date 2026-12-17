@@ -61,12 +61,13 @@ class RetrospectiveServiceTests(unittest.TestCase):
 
     def test_comparison_labels_runs_and_keeps_note_and_reflection_fields(self):
         first, second = context(), context(2)
-        first['notes'] = [{'id': 10, 'content': 'Problem', 'cause': 'Cause', 'proposed_solution': 'Plan'}]
+        first['notes'] = [{'id': 10, 'content': 'Problem', 'problem_or_practice': 'Practice', 'proposed_solution': 'Plan'}]
         second['reflection'] = {'what_went_well': 'Training happened'}
         service, repo, rag, ai = self.service([first, second])
         service.generate(1, 1, 2)
         payload = json.loads(ai.generate.call_args.args[0][1]['content'])
         self.assertEqual([run['role'] for run in payload['launches']], ['analyzed', 'comparison'])
+        self.assertIn('Practice', str(payload))
         self.assertIn('Plan', str(payload))
         self.assertIn('Training happened', str(payload))
 
@@ -129,7 +130,7 @@ class RetrospectivePostgreSQLTests(unittest.TestCase):
         self.upgrade()
         self.connection.execute(sa.text("UPDATE launch_designs SET data='{" + '"passport":{"annotation":"Plan"}' + "}'::jsonb WHERE launch_id=1"))
         self.connection.execute(sa.text("INSERT INTO launch_reflections (launch_id,what_went_well) VALUES (1,'Manual reflection stays')"))
-        self.connection.execute(sa.text("INSERT INTO launches (id,module_id,title,year,semester) VALUES (2,1,'Comparison',2025,'Fall')"))
+        self.connection.execute(sa.text("INSERT INTO launches (id,module_id,title,year,semester) VALUES (2,1,'Comparison',2025,'autumn-2025')"))
         self.connection.commit()
 
     def test_reports_append_preserve_manual_data_and_remain_unchanged(self):

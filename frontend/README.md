@@ -2,9 +2,11 @@
 
 React + TypeScript (strict) + Vite application for KMS.
 `SPEC.md` is the product/behavior specification; `../docs/openapi.yaml` is the canonical
-OpenAPI 3.1.0 contract (API version 2.0.0, 48 operations). The app implements the nine
-design screens, the generated RTK Query client, the copy workflow and recovery journal, and
-the real-backend Vitest/Playwright suite.
+OpenAPI 3.1.0 contract (API version 3.0.0, 50 operations). The app implements the nine
+part-1 design screens plus the PR 1 core launch workspace (launch create/overview/edit,
+form design, sections and materials, notes, reflection), the generated RTK Query client,
+server-selected copy with recovery journal, and the real-backend Vitest/Playwright suite.
+The Library and Assistant entries remain disabled until PR 2/PR 3.
 
 ## Prerequisites
 
@@ -79,7 +81,7 @@ src/
 
 ## API client generation
 
-`rtk-query-codegen.config.ts` points at `../docs/openapi.yaml`, injects all 48 operations
+`rtk-query-codegen.config.ts` points at `../docs/openapi.yaml`, injects all 50 operations
 into the single hand-written `src/redux/api/baseApi.ts` and emits
 `src/redux/api/kmsApi.generated.ts` with React hooks. Never edit generated code, the
 contract or the YAML to satisfy tooling.
@@ -127,11 +129,11 @@ endpoints. `src/test/setup.ts` fails any unhandled request, resets MSW handlers,
 storage and timers after each test; `renderWithProviders` creates a per-test store and a
 memory router. The suite covers transport/auth/session, modules, launches, the copy
 draft/readiness/recovery paths, accessibility and responsive behavior; `TEST_MATRIX.md`
-maps requirements and post-review cases to files. `npm run test -- --run` runs 312 tests in
-58 files and `npx playwright test --list` lists 14 browser cases in 9 files.
-`src/test/transport/contractFixtures.test.ts` also pins the generated surface itself: 48
-endpoints, no `listUsers`/`getUser`, and the retained `getMe`, login/register and
-update/delete operations.
+maps requirements and post-review cases to files. `npm run test -- --run` runs 408 tests in
+62 files and `npx playwright test --list` lists 18 browser cases in 12 files.
+`src/test/transport/contractFixtures.test.ts` also pins the generated surface itself: 50
+endpoints, no `listUsers`/`getUser`/`replaceMaterialFile`, and the retained `getMe`,
+login/register, update/delete and v3 stored-file/material operations.
 
 ## Real-backend E2E stack
 
@@ -223,7 +225,7 @@ it when set, so the whole flow goes through the recipes:
 ```bash
 nix develop --command just e2e-up              # disposable Compose stack
 nix develop --command just fe-e2e-seed         # fixtures
-nix develop .#frontend --command just fe-e2e   # 14 Chromium specs inside the sandbox
+nix develop .#frontend --command just fe-e2e   # 18 Chromium specs inside the sandbox
 nix develop --command just e2e-down            # always, including on failure
 ```
 

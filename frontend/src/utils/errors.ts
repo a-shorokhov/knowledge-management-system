@@ -53,10 +53,19 @@ export const BUSINESS_ERROR_MESSAGES: Record<string, string> = {
   NOTE_NOT_FOUND: 'Заметка не найдена',
   FILE_NOT_FOUND: 'Файл не найден',
   INVALID_LAUNCH_DATES: 'Дата окончания не может быть раньше даты начала',
-  FILE_TOO_LARGE: 'Файл больше 5 МиБ',
+  INVALID_LAUNCH_SEMESTER: 'Семестр не соответствует году запуска',
+  MATERIAL_NOT_COPYABLE: 'Материал обратной связи нельзя скопировать',
+  MATERIAL_NOT_FOUND_IN_LAUNCH: 'Выбранный материал не найден в исходном запуске',
+  FILE_TOO_LARGE: 'Файл больше 25 МБ',
   UNSUPPORTED_FILE_TYPE: 'Этот тип файла не поддерживается',
   EMPTY_FILE: 'Файл пустой',
   FILE_IN_USE: 'Файл используется другой записью',
+  FILE_DELETION_PENDING: 'Файл помечен на удаление и недоступен для прикрепления',
+  STORAGE_DELETION_PENDING: 'Файл помечен на удаление, объект ещё не удалён',
+  FILE_RECORD_DELETION_PENDING: 'Объект удалён, но запись файла ещё не удалена',
+  FILE_DELETION_START_FAILED: 'Не удалось начать удаление файла',
+  FILE_STORAGE_NOT_CONFIGURED: 'Хранилище файлов не настроено',
+  FILE_DELETION_CONFLICT: 'Удаление файла конфликтует с другим изменением',
   FILE_CLEANUP_FAILED: 'Ресурс удалён, но очистка файлов не завершена',
   DELETED_MATERIAL_CLEANUP_FAILED: 'Материал удалён, но очистка файла не завершена',
   REPLACED_FILE_CLEANUP_FAILED: 'Файл заменён, но очистка прежнего файла не завершена',
@@ -207,7 +216,15 @@ export function normalizeApiError(raw: unknown): NormalizedApiError {
   if (isErrorEnvelope(data)) {
     const detail = data.error;
     const field = detail.ErrorField ?? null;
-    const message = BUSINESS_ERROR_MESSAGES[detail.ErrorCode] ?? detail.ErrorMessage ?? FALLBACK_MESSAGES.unknown;
+    const knownMessage = BUSINESS_ERROR_MESSAGES[detail.ErrorCode];
+    const rawMessage = typeof detail.ErrorMessage === 'string' ? detail.ErrorMessage : '';
+    // Known codes keep the safe Russian mapping unless the server already sent
+    // a Russian contractual ErrorMessage (e.g. more specific variant copy).
+    const message = knownMessage
+      ? /[А-Яа-яЁё]/.test(rawMessage)
+        ? rawMessage
+        : knownMessage
+      : rawMessage || FALLBACK_MESSAGES.unknown;
 
     return {
       kind: 'business',
