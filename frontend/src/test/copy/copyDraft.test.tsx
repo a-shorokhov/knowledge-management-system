@@ -9,6 +9,7 @@ import {
   SEMESTER_LABEL,
   STARTS_LABEL,
   TITLE_LABEL,
+  YEAR_LABEL,
   field,
   fieldValue,
   fieldsRoute,
@@ -40,6 +41,7 @@ describe('copy launch — draft persistence', () => {
 
     await waitFor(() => expect(fieldValue(TITLE_LABEL)).toBe(DRAFT_TITLE));
     expect(fieldValue(SEMESTER_LABEL)).toBe(choice.value);
+    expect(fieldValue(YEAR_LABEL)).toBe(choice.year);
   });
 
   it('restores the draft after a reload of the tab', async () => {
@@ -63,6 +65,7 @@ describe('copy launch — draft persistence', () => {
 
     await waitFor(() => expect(fieldValue(TITLE_LABEL)).toBe(DRAFT_TITLE));
     expect(fieldValue(SEMESTER_LABEL)).toBe(choice.value);
+    expect(fieldValue(YEAR_LABEL)).toBe(choice.year);
     expect(fieldValue(STARTS_LABEL)).toBe('2026-02-01');
     expect(fieldValue(ENDS_LABEL)).toBe('2026-03-15');
   });
@@ -87,5 +90,6 @@ describe('copy launch — draft persistence', () => {
 
     expect(fieldValue(TITLE_LABEL)).toBe('');
     expect(fieldValue(SEMESTER_LABEL)).toBe('');
+    expect(fieldValue(YEAR_LABEL)).toBe('');
   });
 });

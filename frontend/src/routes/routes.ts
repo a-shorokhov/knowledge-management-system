@@ -9,6 +9,13 @@ export const ROUTES = {
   login: '/login',
   modules: '/modules',
   module: '/modules/:moduleId',
+  launchOverview: '/modules/:moduleId/launches/:launchId',
+  launchCreate: '/modules/:moduleId/launches/new',
+  launchEdit: '/modules/:moduleId/launches/:launchId/edit',
+  launchForm: '/modules/:moduleId/launches/:launchId/form',
+  launchMaterials: '/modules/:moduleId/launches/:launchId/materials',
+  launchNotes: '/modules/:moduleId/launches/:launchId/notes',
+  launchReflection: '/modules/:moduleId/launches/:launchId/reflection',
   copyFields: '/modules/:moduleId/launches/:launchId/copy/fields',
   copyMaterials: '/modules/:moduleId/launches/:launchId/copy/materials',
   profile: '/profile',
@@ -23,6 +30,19 @@ export const paths = {
   module: (moduleId: number | string) => `/modules/${String(moduleId)}`,
   launches: (moduleId: number | string, view: LaunchView = DEFAULT_LAUNCH_VIEW) =>
     `/modules/${String(moduleId)}?view=${view}`,
+  launchOverview: (moduleId: number | string, launchId: number | string) =>
+    `/modules/${String(moduleId)}/launches/${String(launchId)}`,
+  launchCreate: (moduleId: number | string) => `/modules/${String(moduleId)}/launches/new`,
+  launchEdit: (moduleId: number | string, launchId: number | string) =>
+    `/modules/${String(moduleId)}/launches/${String(launchId)}/edit`,
+  launchForm: (moduleId: number | string, launchId: number | string) =>
+    `/modules/${String(moduleId)}/launches/${String(launchId)}/form`,
+  launchMaterials: (moduleId: number | string, launchId: number | string) =>
+    `/modules/${String(moduleId)}/launches/${String(launchId)}/materials`,
+  launchNotes: (moduleId: number | string, launchId: number | string) =>
+    `/modules/${String(moduleId)}/launches/${String(launchId)}/notes`,
+  launchReflection: (moduleId: number | string, launchId: number | string) =>
+    `/modules/${String(moduleId)}/launches/${String(launchId)}/reflection`,
   copyFields: (moduleId: number | string, launchId: number | string) =>
     `/modules/${String(moduleId)}/launches/${String(launchId)}/copy/fields`,
   copyMaterials: (moduleId: number | string, launchId: number | string) =>

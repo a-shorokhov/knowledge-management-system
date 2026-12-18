@@ -76,6 +76,19 @@ test.describe('модули', () => {
       title: 'E2E модуль: удаление',
       description: 'Модуль для подтверждённого удаления.',
     });
+    const libraryWrites: string[] = [];
+
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      const isLibraryDelete =
+        request.method() === 'DELETE' && url.pathname.startsWith('/stored-files/');
+      const isExplicitCascade =
+        request.method() === 'POST' && /^\/stored-files\/\d+\/deletions$/.test(url.pathname);
+
+      if (isLibraryDelete || isExplicitCascade) {
+        libraryWrites.push(`${request.method()} ${url.pathname}`);
+      }
+    });
 
     await page.goto('/modules');
 
@@ -105,5 +118,6 @@ test.describe('модули', () => {
     await expect.poll(async () => (await getModuleOrNull(account, created.id)) === null, {
       timeout: 15_000,
     }).toBe(true);
+    expect(libraryWrites).toEqual([]);
   });
 });

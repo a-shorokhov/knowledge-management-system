@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -7,13 +7,15 @@ import {
   expectKeyboardReachable,
   makeMaterial,
   makeModule,
-  makeStoredFile,
+  makeSection,
   MODULE_ID,
   renderApp,
   serveModuleArea,
   setViewportWidth,
   SOURCE_LAUNCH_ID,
   stubViewportMediaQueries,
+  WORKSPACE_LAUNCH_ID,
+  workspacePaths,
 } from './a11yFixtures';
 
 const NARROW_WIDTH = 360;
@@ -52,10 +54,13 @@ describe('narrow viewport (360 px) and long content', () => {
     serveModuleArea({
       materials: {
         [SOURCE_LAUNCH_ID]: [
-          makeMaterial(SOURCE_LAUNCH_ID, 1201, { title: LONG_MATERIAL_TITLE, stored_file_id: 9200 }),
+          makeMaterial(SOURCE_LAUNCH_ID, 1201, {
+            title: LONG_MATERIAL_TITLE,
+            stored_file_id: 9200,
+            file: { original_filename: 'long.txt' },
+          }),
         ],
       },
-      storedFiles: [makeStoredFile(9200, { original_filename: 'long.txt' })],
     });
     renderApp(paths.copyMaterials(MODULE_ID, SOURCE_LAUNCH_ID));
 
@@ -101,6 +106,55 @@ describe('narrow viewport (360 px) and long content', () => {
     const actions = await screen.findByRole('button', { name: `Меню Запуск ${SOURCE_LAUNCH_ID}` });
     expect(actions.tagName).toBe('BUTTON');
     expect(actions.closest('a')).toBeNull();
+  });
+
+  it('keeps workspace tabs and resource menus keyboard reachable at 360 px', async () => {
+    useNarrowViewport();
+    serveModuleArea({
+      sections: {
+        [WORKSPACE_LAUNCH_ID]: [
+          makeSection(WORKSPACE_LAUNCH_ID, 501, { title: 'Неделя 1. Основы' }),
+        ],
+      },
+      materials: {
+        [WORKSPACE_LAUNCH_ID]: [
+          makeMaterial(WORKSPACE_LAUNCH_ID, 1202, {
+            title: LONG_MATERIAL_TITLE,
+            section_id: 501,
+            file: { original_filename: 'long-workspace.txt' },
+          }),
+        ],
+      },
+    });
+    renderApp(workspacePaths.materials(MODULE_ID, WORKSPACE_LAUNCH_ID));
+
+    let tabs: HTMLElement | null = null;
+    await waitFor(() => {
+      tabs =
+        screen.queryByRole('navigation', { name: 'Разделы запуска' }) ??
+        screen.queryByRole('tablist', { name: 'Разделы запуска' });
+      expect(tabs).not.toBeNull();
+    });
+    const tabsGroup = tabs as unknown as HTMLElement;
+    const materialsTab =
+      within(tabsGroup).queryByRole('link', { name: 'Разделы и материалы' }) ??
+      within(tabsGroup).getByRole('tab', { name: 'Разделы и материалы' });
+    expectKeyboardReachable(materialsTab);
+
+    const menuTriggers = screen
+      .getAllByRole('button')
+      .filter((button) => button.getAttribute('aria-haspopup') === 'menu');
+    expect(menuTriggers.length).toBeGreaterThan(0);
+
+    for (const trigger of menuTriggers) {
+      const accessibleName = (
+        trigger.getAttribute('aria-label') ??
+        trigger.textContent ??
+        ''
+      ).trim();
+      expect(accessibleName).not.toBe('');
+      expectKeyboardReachable(trigger);
+    }
   });
 
   it('keeps dialog actions focusable at 360 px', () => {

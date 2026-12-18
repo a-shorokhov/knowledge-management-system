@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: KMS API
-  version: 2.0.0
-  description: 'Контракт API системы управления знаниями преподавателя. Источник истины для полей, ограничений, кодов ошибок и поведения эндпоинтов. Реализация: FastAPI + PostgreSQL + S3 + Yandex AI Studio.'
+  version: 0.1.0
+  description: 'Контракт API системы управления знаниями преподавателя. Источник истины для полей, ограничений, кодов ошибок и поведения эндпоинтов. Реализация: FastAPI + PostgreSQL + S3 + OpenAI-совместимый ИИ-провайдер (OpenAI-compatible AI provider).'
 servers:
   - url: http://127.0.0.1:8000
     description: Локальный Docker Compose (API_PORT по умолчанию 8000)
@@ -473,7 +473,7 @@ paths:
       tags:
         - modules
       summary: Удалить модуль
-      description: Удаляет модуль, запуски, разделы, материалы и заметки. Файлы, ставшие неиспользуемыми, удаляются из S3 и БД; при сбое очистки ресурс уже удалён, а ответ 503 содержит file_ids.
+      description: 'Удаляет модуль каскадно со всеми запусками, разделами, материалами и заметками. Физические stored files не удаляются автоматически: они остаются в библиотеке пользователя и удаляются только через эндпоинты stored-files.'
       operationId: delete_module
       responses:
         "200":
@@ -512,7 +512,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ValidationErrorDetail'
         "503":
-          description: CONTENT_DELETION_FAILED, FILE_CLEANUP_FAILED
+          description: CONTENT_DELETION_FAILED
           content:
             application/json:
               schema:
@@ -564,11 +564,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
         "422":
-          description: Ошибка валидации запроса.
+          description: 'Ошибка валидации запроса; также INVALID_LAUNCH_SEMESTER при несовпадении semester и year.'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ValidationErrorDetail'
+                oneOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - $ref: '#/components/schemas/ValidationErrorDetail'
         "400":
           description: 'Framework 400 при ошибке парсинга тела: {"detail": "<строка>"}.'
           content:
@@ -718,7 +720,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
         "422":
-          description: Ошибка валидации запроса; также INVALID_LAUNCH_DATES.
+          description: Ошибка валидации запроса; также INVALID_LAUNCH_DATES и INVALID_LAUNCH_SEMESTER.
           content:
             application/json:
               schema:
@@ -750,7 +752,7 @@ paths:
       tags:
         - launches
       summary: Удалить запуск
-      description: Удаляет запуск и его содержимое. Неиспользуемые файлы удаляются из S3; при сбое очистки ресурс уже удалён, ответ 503 содержит file_ids.
+      description: 'Удаляет запуск каскадно вместе с его содержимым, включая заметки запуска. Физические stored files не удаляются автоматически: они остаются в библиотеке пользователя и удаляются только через эндпоинты stored-files.'
       operationId: delete_launch
       responses:
         "200":
@@ -789,7 +791,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ValidationErrorDetail'
         "503":
-          description: CONTENT_DELETION_FAILED, FILE_CLEANUP_FAILED
+          description: CONTENT_DELETION_FAILED
           content:
             application/json:
               schema:
@@ -808,7 +810,7 @@ paths:
       tags:
         - launches
       summary: Скопировать запуск
-      description: Создаёт новый запуск по source. Тело — полный CreateLaunchRequest для новой записи. Копируются все разделы, вся форма версии 1 и все материалы source, кроме kind=feedback; stored_file_id переиспользуются без загрузки в S3. Выбрать подмножество материалов этим эндпоинтом нельзя.
+      description: 'Создаёт новый запуск по source. Тело — LaunchCopyRequest: все поля создания запуска плюс необязательный material_ids. Всегда копируются все разделы source и вся форма версии 1. Материалы копируются по выбору: material_ids не передан — копируются все материалы source, кроме kind=feedback; передан (включая пустой массив) — копируются ровно выбранные материалы source (пустой массив означает ни одного). Каждый выбранный id должен принадлежать source и не иметь kind=feedback: выбор feedback-материала отклоняется (400 MATERIAL_NOT_COPYABLE), а не игнорируется молча; подмножество выбирается на сервере этим полем, без клиентских delete-обходных путей. stored_file_id копий переиспользуются без загрузки в S3; при копировании файлы не удаляются и не очищаются.'
       operationId: copy_launch
       responses:
         "201":
@@ -829,7 +831,7 @@ paths:
               schema:
                 type: string
         "404":
-          description: LAUNCH_NOT_FOUND
+          description: 'LAUNCH_NOT_FOUND; MATERIAL_NOT_FOUND_IN_LAUNCH — выбранный в material_ids материал не принадлежит исходному запуску.'
           content:
             application/json:
               schema:
@@ -841,17 +843,21 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
         "422":
-          description: Ошибка валидации запроса.
+          description: 'Ошибка валидации запроса; также INVALID_LAUNCH_SEMESTER при несовпадении semester и year.'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ValidationErrorDetail'
+                oneOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - $ref: '#/components/schemas/ValidationErrorDetail'
         "400":
-          description: 'Framework 400 при ошибке парсинга тела: {"detail": "<строка>"}.'
+          description: 'MATERIAL_NOT_COPYABLE — в material_ids выбран материал вида feedback; или framework 400 {"detail": "<строка>"} при ошибке парсинга тела.'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TransportErrorDetail'
+                oneOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - $ref: '#/components/schemas/TransportErrorDetail'
       security:
         - oauth2Password: []
       parameters:
@@ -866,7 +872,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/LaunchCreateRequest'
+              $ref: '#/components/schemas/LaunchCopyRequest'
   /launches/{launch_id}/previous-context:
     get:
       tags:
@@ -1135,11 +1141,11 @@ paths:
       tags:
         - sections
       summary: Удалить раздел
-      description: Удаляет раздел вместе с материалами и заметками, привязанными к разделу. Неиспользуемые файлы удаляются из S3; при сбое очистки ресурс уже удалён, ответ 503 содержит file_ids.
+      description: 'Удаляет раздел вместе с его материалами. Заметки не удаляются: заметки этого раздела и заметки удалённых материалов сохраняются, их section_id и material_id устанавливаются в null. Физические stored files не удаляются автоматически: они остаются в библиотеке пользователя.'
       operationId: delete_section
       responses:
         "200":
-          description: Раздел и его содержимое удалены.
+          description: Раздел и его материалы удалены; связанные заметки сохранены.
           content:
             application/json:
               schema:
@@ -1174,7 +1180,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ValidationErrorDetail'
         "503":
-          description: CONTENT_DELETION_FAILED, FILE_CLEANUP_FAILED
+          description: CONTENT_DELETION_FAILED
           content:
             application/json:
               schema:
@@ -1192,8 +1198,8 @@ paths:
     post:
       tags:
         - materials
-      summary: Загрузить материал
-      description: 'multipart/form-data. Content-Type части file должен быть одним из разрешённых MIME (см. encoding ниже), а не Content-Type всего multipart. Расширение имени файла должно соответствовать MIME. Размер до 5 МиБ; содержимое проверяется по сигнатуре. Файл кладётся в S3 по ключу materials/{uuid}/{filename}. Индексация асинхронная: worker обрабатывает файл только при AI_ENABLED=true; до этого indexing_status=pending.'
+      summary: Создать материал
+      description: 'Создаёт материал в этом запуске, ссылающийся на существующий физический файл библиотеки пользователя (stored_file_id): файл не загружается повторно, stored_file_id переиспользуется без загрузки в S3. Раздел section_id, если задан, должен принадлежать этому запуску. Один stored file может использоваться несколькими материалами, запусками и модулями; файл с deletion_pending прикрепить нельзя (409 FILE_DELETION_PENDING). Индексация асинхронная: worker обрабатывает файл только при AI_ENABLED=true и наличии хотя бы одного material reference; до этого indexing_status=pending.'
       operationId: create_material
       responses:
         "201":
@@ -1203,13 +1209,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/MaterialResponse'
         "400":
-          description: 'UNSUPPORTED_FILE_TYPE, INVALID_FILENAME, FILE_EXTENSION_MISMATCH, EMPTY_FILE, INVALID_FILE_CONTENT, FILENAME_TOO_LONG; или framework 400 {"detail": "<строка>"} при ошибке парсинга multipart.'
+          description: 'Framework 400 при ошибке парсинга тела: {"detail": "<строка>"}.'
           content:
             application/json:
               schema:
-                oneOf:
-                  - $ref: '#/components/schemas/ErrorEnvelope'
-                  - $ref: '#/components/schemas/TransportErrorDetail'
+                $ref: '#/components/schemas/TransportErrorDetail'
         "401":
           description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
           content:
@@ -1222,13 +1226,13 @@ paths:
               schema:
                 type: string
         "404":
-          description: LAUNCH_NOT_FOUND, SECTION_NOT_FOUND_IN_LAUNCH
+          description: LAUNCH_NOT_FOUND, SECTION_NOT_FOUND_IN_LAUNCH, FILE_NOT_FOUND
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-        "413":
-          description: FILE_TOO_LARGE
+        "409":
+          description: FILE_DELETION_PENDING — выбранный stored file ещё находится в процессе удаления.
           content:
             application/json:
               schema:
@@ -1240,7 +1244,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ValidationErrorDetail'
         "503":
-          description: FILE_UPLOAD_FAILED, FILE_JOURNAL_UNAVAILABLE, MATERIAL_SAVE_FAILED
+          description: MATERIAL_SAVE_FAILED
           content:
             application/json:
               schema:
@@ -1257,12 +1261,9 @@ paths:
       requestBody:
         required: true
         content:
-          multipart/form-data:
+          application/json:
             schema:
-              $ref: '#/components/schemas/MaterialCreateForm'
-            encoding:
-              file:
-                contentType: image/png, image/jpeg, text/plain, text/csv, application/pdf, application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.openxmlformats-officedocument.presentationml.presentation
+              $ref: '#/components/schemas/MaterialCreateRequest'
     get:
       tags:
         - materials
@@ -1358,7 +1359,7 @@ paths:
       tags:
         - materials
       summary: Изменить материал
-      description: 'PATCH: переданные поля заменяются, отсутствующие не меняются. title, kind и position не могут быть null; description и section_id можно очистить null. Перенос материала в другой раздел запрещён, если у материала есть заметки, привязанные к другому разделу.'
+      description: 'PATCH: переданные поля заменяются, отсутствующие не меняются. title, kind, position и stored_file_id не могут быть null; description и section_id можно очистить null. Замена stored_file_id проверяет владение новым файлом и переводит материал на этот stored file из библиотеки; файл с deletion_pending заменить нельзя (409 FILE_DELETION_PENDING), а прежний stored file остаётся в библиотеке и автоматически не удаляется. Перенос материала в другой раздел запрещён, если у материала есть заметки, привязанные к другому разделу.'
       operationId: update_material
       responses:
         "200":
@@ -1379,13 +1380,13 @@ paths:
               schema:
                 type: string
         "404":
-          description: MATERIAL_NOT_FOUND, SECTION_NOT_FOUND_IN_LAUNCH
+          description: MATERIAL_NOT_FOUND, SECTION_NOT_FOUND_IN_LAUNCH, FILE_NOT_FOUND
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
         "409":
-          description: MATERIAL_SECTION_HAS_NOTES, RELATED_DATA_CHANGED
+          description: MATERIAL_SECTION_HAS_NOTES, RELATED_DATA_CHANGED, FILE_DELETION_PENDING
           content:
             application/json:
               schema:
@@ -1421,7 +1422,7 @@ paths:
       tags:
         - materials
       summary: Удалить материал
-      description: Удаляет материал; файл удаляется из S3 и БД, если на него больше не ссылаются другие материалы. При сбое очистки материал уже удалён, ответ 503 содержит file_id.
+      description: 'Удаляет материал. Его физический файл не удаляется автоматически: stored file остаётся в библиотеке пользователя и может быть удалён только через эндпоинты stored-files. Заметки, ссылающиеся на материал, сохраняются: их material_id устанавливается в null, а section_id остаётся, если раздел всё ещё существует.'
       operationId: delete_material
       responses:
         "200":
@@ -1460,7 +1461,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ValidationErrorDetail'
         "503":
-          description: MATERIAL_DELETION_FAILED, DELETED_MATERIAL_CLEANUP_FAILED
+          description: MATERIAL_DELETION_FAILED
           content:
             application/json:
               schema:
@@ -1540,81 +1541,6 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/MaterialCopyRequest'
-  /materials/{material_id}/file:
-    put:
-      tags:
-        - materials
-      summary: Заменить файл материала
-      description: multipart/form-data с одним полем file. Content-Type части file должен быть одним из разрешённых MIME (см. encoding ниже), а не Content-Type всего multipart. Загружает новый объект в S3, переключает материал и пытается удалить старый файл, если он больше не используется. Индексация выполняется worker-ом только при AI_ENABLED=true. При сбое очистки материал уже обновлён, ответ 503 содержит file_id старого файла.
-      operationId: replace_material_file
-      responses:
-        "200":
-          description: Файл заменён.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MaterialResponse'
-        "400":
-          description: 'UNSUPPORTED_FILE_TYPE, INVALID_FILENAME, FILE_EXTENSION_MISMATCH, EMPTY_FILE, INVALID_FILE_CONTENT, FILENAME_TOO_LONG; или framework 400 {"detail": "<строка>"} при ошибке парсинга multipart.'
-          content:
-            application/json:
-              schema:
-                oneOf:
-                  - $ref: '#/components/schemas/ErrorEnvelope'
-                  - $ref: '#/components/schemas/TransportErrorDetail'
-        "401":
-          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-          headers:
-            WWW-Authenticate:
-              description: Bearer
-              schema:
-                type: string
-        "404":
-          description: MATERIAL_NOT_FOUND
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-        "413":
-          description: FILE_TOO_LARGE
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-        "422":
-          description: Ошибка валидации запроса.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ValidationErrorDetail'
-        "503":
-          description: FILE_UPLOAD_FAILED, FILE_JOURNAL_UNAVAILABLE, MATERIAL_FILE_REPLACEMENT_FAILED, REPLACED_FILE_CLEANUP_FAILED
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-      security:
-        - oauth2Password: []
-      parameters:
-        - name: material_id
-          in: path
-          required: true
-          description: id материала
-          schema:
-            type: integer
-      requestBody:
-        required: true
-        content:
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/MaterialReplaceFileForm'
-            encoding:
-              file:
-                contentType: image/png, image/jpeg, text/plain, text/csv, application/pdf, application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.openxmlformats-officedocument.presentationml.presentation
   /materials/{material_id}/download:
     get:
       tags:
@@ -1993,11 +1919,72 @@ paths:
           schema:
             type: integer
   /stored-files:
+    post:
+      tags:
+        - stored-files
+      summary: Загрузить физический файл в библиотеку
+      description: 'multipart/form-data с одним обязательным полем file. Content-Type части file должен быть одним из разрешённых MIME (см. encoding ниже), а не Content-Type всего multipart: PNG, JPEG, TXT, CSV, PDF, DOCX, XLSX, PPTX. Расширение имени файла должно соответствовать MIME; содержимое проверяется по сигнатуре; действуют правила валидации имени файла. Максимальный размер — 25 МБ. Файл кладётся в S3 по ключу materials/{uuid}/{filename} и записывается в upload journal; незавершённые загрузки обрабатываются durable cleanup. Физический файл принадлежит пользователю и появляется в библиотеке (GET /stored-files), даже если ни один материал на него ещё не ссылается. Индексация асинхронная: worker обрабатывает файл только при AI_ENABLED=true и наличии хотя бы одного material reference; до этого indexing_status=pending.'
+      operationId: create_stored_file
+      responses:
+        "201":
+          description: Файл загружен в библиотеку.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoredFileResponse'
+        "400":
+          description: 'UNSUPPORTED_FILE_TYPE, INVALID_FILENAME, FILE_EXTENSION_MISMATCH, EMPTY_FILE, INVALID_FILE_CONTENT, FILENAME_TOO_LONG; или framework 400 {"detail": "<строка>"} при ошибке парсинга multipart.'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - $ref: '#/components/schemas/TransportErrorDetail'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "413":
+          description: FILE_TOO_LARGE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "503":
+          description: FILE_UPLOAD_FAILED, FILE_JOURNAL_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+        - oauth2Password: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StoredFileUploadForm'
+            encoding:
+              file:
+                contentType: image/png, image/jpeg, text/plain, text/csv, application/pdf, application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.openxmlformats-officedocument.presentationml.presentation
     get:
       tags:
         - stored-files
-      summary: Физические файлы пользователя
-      description: Файлы, загруженные текущим пользователем, по возрастанию id. Включая файлы, на которые ссылаются материалы.
+      summary: Библиотека физических файлов пользователя
+      description: 'Файлы библиотеки текущего пользователя по возрастанию id, включая файлы, ещё не привязанные ни к одному материалу: физический файл существует независимо от использования и удаляется только через эндпоинты stored-files. Каждый файл содержит usage_count — число различных запусков, материалы которых ссылаются на этот файл.'
       operationId: list_stored_files
       responses:
         "200":
@@ -2024,7 +2011,7 @@ paths:
       tags:
         - stored-files
       summary: Физический файл по id
-      description: Только загрузивший пользователь.
+      description: 'Только загрузивший пользователь. Возвращает ресурс библиотеки пользователя, включая usage_count — число различных запусков, материалы которых ссылаются на этот файл; файл существует в библиотеке, даже если ни один материал на него не ссылается.'
       operationId: get_stored_file
       responses:
         "200":
@@ -2069,7 +2056,7 @@ paths:
       tags:
         - stored-files
       summary: Удалить физический файл
-      description: 'Двухфазное удаление: сначала deletion_pending, затем delete_object в S3 и удаление записи. Файл, используемый материалами, удалить нельзя. При сбое на середине запись остаётся в состоянии deletion_pending; повторный DELETE завершает очистку.'
+      description: 'Двухфазное удаление: сначала deletion_pending, затем delete_object в S3 и удаление записи. Файл, используемый материалами, удалить нельзя (409 FILE_IN_USE); для каскадного удаления используйте POST /stored-files/{file_id}/deletions. При сбое на середине запись остаётся в состоянии deletion_pending; повторный DELETE завершает очистку. Зафиксированные stored files являются ресурсами библиотеки пользователя и НЕ удаляются автоматически при удалении материалов, разделов, запусков или модулей, а также при смене material.stored_file_id; объекты S3 и строки удаляют только эндпоинты stored-files. Durable cleanup journal обрабатывает незавершённые загрузки и повторные попытки удаления.'
       operationId: delete_stored_file
       responses:
         "200":
@@ -2122,6 +2109,116 @@ paths:
           description: id физического файла
           schema:
             type: integer
+  /stored-files/{file_id}/references:
+    get:
+      tags:
+        - stored-files
+      summary: Где используется файл
+      description: 'Только владелец файла. Возвращает список всех материалов, ссылающихся на этот stored file, с их модулями и запусками, по возрастанию module_id, launch_id и material_id. Экран подтверждения каскадного удаления (POST /stored-files/{file_id}/deletions) использует этот список, чтобы показать, какие материалы будут удалены.'
+      operationId: list_stored_file_references
+      responses:
+        "200":
+          description: Ссылающиеся материалы.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoredFileReferenceList'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: FILE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: file_id
+          in: path
+          required: true
+          description: id физического файла
+          schema:
+            type: integer
+  /stored-files/{file_id}/deletions:
+    post:
+      tags:
+        - stored-files
+      summary: Каскадно удалить файл и ссылающиеся материалы
+      description: 'Явное каскадное удаление: удаляет stored file, все материалы, ссылающиеся на него, и объект S3 с durable cleanup. Заметки не удаляются: материалы удаляются, поэтому material_id у их заметок устанавливается в null, а section_id остаётся, если раздел не удаляется. Тело обязано содержать include_referencing_materials=true; это единственный способ удалить используемый файл вместе с материалами — обычный DELETE /stored-files/{file_id} при ссылках возвращает 409 FILE_IN_USE.'
+      operationId: create_stored_file_deletion
+      responses:
+        "200":
+          description: Файл и ссылающиеся материалы удалены.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteMessageResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: FILE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: RELATED_DATA_CHANGED, FILE_DELETION_CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "503":
+          description: FILE_DELETION_START_FAILED, STORAGE_DELETION_PENDING, FILE_RECORD_DELETION_PENDING, FILE_STORAGE_NOT_CONFIGURED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: file_id
+          in: path
+          required: true
+          description: id физического файла
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StoredFileDeletionRequest'
   /stored-files/{file_id}/download:
     get:
       tags:
@@ -2872,12 +2969,13 @@ components:
           default: ""
         year:
           type: integer
-          minimum: 1
+          minimum: 1000
           maximum: 9999
+          description: Календарный год проведения запуска; четыре цифры, должен совпадать с суффиксом YYYY в semester. Не учебный год.
         semester:
           type: string
-          minLength: 1
-          maxLength: 32
+          pattern: ^(spring|autumn)-\d{4}$
+          description: Канонический формат spring-YYYY или autumn-YYYY в нижнем регистре; YYYY — четырёхзначный календарный год, совпадающий с year.
         status:
           type: string
           enum:
@@ -2913,12 +3011,13 @@ components:
           type: string
         year:
           type: integer
-          minimum: 1
+          minimum: 1000
           maximum: 9999
+          description: Календарный год проведения запуска; четыре цифры, должен совпадать с суффиксом YYYY в semester. Не учебный год.
         semester:
           type: string
-          minLength: 1
-          maxLength: 32
+          pattern: ^(spring|autumn)-\d{4}$
+          description: Канонический формат spring-YYYY или autumn-YYYY в нижнем регистре; YYYY — четырёхзначный календарный год, совпадающий с year.
         status:
           type: string
           enum:
@@ -2972,12 +3071,13 @@ components:
           type: string
         year:
           type: integer
-          minimum: 1
+          minimum: 1000
           maximum: 9999
+          description: Календарный год проведения запуска; четыре цифры, должен совпадать с суффиксом YYYY в semester. Не учебный год.
         semester:
           type: string
-          minLength: 1
-          maxLength: 32
+          pattern: ^(spring|autumn)-\d{4}$
+          description: Канонический формат spring-YYYY или autumn-YYYY в нижнем регистре; YYYY — четырёхзначный календарный год, совпадающий с year.
         status:
           type: string
           enum:
@@ -3006,6 +3106,60 @@ components:
         updated_at:
           type: string
           format: date-time
+    LaunchCopyRequest:
+      type: object
+      description: 'Тело копирования запуска: все поля LaunchCreateRequest для новой записи плюс необязательный material_ids. Если material_ids не передан, копируются все материалы исходного запуска, кроме kind=feedback; если передан, копируются ровно эти материалы исходного запуска, пустой массив означает ни одного материала; feedback-материалы выбрать нельзя.'
+      required:
+        - title
+        - year
+        - semester
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          default: ""
+        year:
+          type: integer
+          minimum: 1000
+          maximum: 9999
+          description: Календарный год проведения запуска; четыре цифры, должен совпадать с суффиксом YYYY в semester. Не учебный год.
+        semester:
+          type: string
+          pattern: ^(spring|autumn)-\d{4}$
+          description: Канонический формат spring-YYYY или autumn-YYYY в нижнем регистре; YYYY — четырёхзначный календарный год, совпадающий с year.
+        status:
+          type: string
+          enum:
+            - draft
+            - active
+            - completed
+          default: draft
+        starts_on:
+          type: [string, 'null']
+          format: date
+        ends_on:
+          type: [string, 'null']
+          format: date
+        participant_count:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 2147483647
+          description: Строго целое число; boolean, строка и дробное значение не принимаются.
+        changes_summary:
+          type: [string, 'null']
+        changes_reason:
+          type: [string, 'null']
+        material_ids:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          uniqueItems: true
+          description: 'Необязательный выбор материалов исходного запуска для копирования. Не передан — копируются все материалы исходного запуска, кроме kind=feedback. Передан — копируются ровно указанные материалы; пустой массив означает ни одного. Каждый id должен принадлежать исходному запуску и не иметь kind=feedback; выбор feedback отклоняется с MATERIAL_NOT_COPYABLE.'
     PreviousLaunchContextResponse:
       type: object
       required:
@@ -3084,25 +3238,27 @@ components:
         position:
           type: integer
           minimum: 0
-    MaterialCreateForm:
+    MaterialCreateRequest:
       type: object
       required:
+        - stored_file_id
         - title
-        - file
+      additionalProperties: false
       properties:
+        stored_file_id:
+          type: integer
+          minimum: 1
+          description: Существующий физический файл из библиотеки пользователя, на который ссылается материал; файл не загружается повторно; файл с deletion_pending отклоняется 409 FILE_DELETION_PENDING.
         title:
           type: string
           minLength: 1
           maxLength: 255
         description:
           type: [string, 'null']
-        file:
-          type: string
-          format: binary
-          description: Файл; обязателен.
         section_id:
           type: [integer, 'null']
           minimum: 1
+          description: Раздел этого запуска; если задан, должен принадлежать запуску создания материала.
         kind:
           type: string
           enum:
@@ -3113,21 +3269,14 @@ components:
             - feedback
             - other
           default: other
+          description: 'Вид материала — plan (тематический план), presentation (презентация), assignment (задание), reading (материал для чтения), feedback (обратная связь) или other (прочее).'
         position:
           type: integer
           minimum: 0
           default: 0
-    MaterialReplaceFileForm:
-      type: object
-      required:
-        - file
-      properties:
-        file:
-          type: string
-          format: binary
     MaterialUpdateRequest:
       type: object
-      description: 'PATCH: переданные поля заменяются, отсутствующие не меняются. null запрещён для title, kind, position; null допустим для description и section_id.'
+      description: 'PATCH: переданные поля заменяются, отсутствующие не меняются. null запрещён для title, kind, position и stored_file_id; null допустим для description и section_id. Замена stored_file_id проверяет владение новым файлом и переводит материал на этот stored file; прежний stored file остаётся в библиотеке и автоматически не удаляется.'
       additionalProperties: false
       properties:
         title:
@@ -3151,6 +3300,10 @@ components:
         position:
           type: integer
           minimum: 0
+        stored_file_id:
+          type: integer
+          minimum: 1
+          description: Новый физический файл из библиотеки пользователя; передача поля переключает материал на этот файл, null запрещён; файл с deletion_pending отклоняется 409 FILE_DELETION_PENDING.
     MaterialCopyRequest:
       type: object
       required:
@@ -3174,6 +3327,7 @@ components:
         - launch_id
         - section_id
         - stored_file_id
+        - file
         - title
         - description
         - kind
@@ -3191,6 +3345,8 @@ components:
           type: [integer, 'null']
         stored_file_id:
           type: integer
+        file:
+          $ref: '#/components/schemas/StoredFileSummary'
         title:
           type: string
           minLength: 1
@@ -3233,8 +3389,6 @@ components:
           minLength: 1
         problem_or_practice:
           type: [string, 'null']
-        cause:
-          type: [string, 'null']
         proposed_solution:
           type: [string, 'null']
         priority:
@@ -3271,8 +3425,6 @@ components:
           minLength: 1
         problem_or_practice:
           type: [string, 'null']
-        cause:
-          type: [string, 'null']
         proposed_solution:
           type: [string, 'null']
         priority:
@@ -3304,7 +3456,6 @@ components:
         - title
         - content
         - problem_or_practice
-        - cause
         - proposed_solution
         - priority
         - status
@@ -3331,8 +3482,6 @@ components:
           minLength: 1
         problem_or_practice:
           type: [string, 'null']
-        cause:
-          type: [string, 'null']
         proposed_solution:
           type: [string, 'null']
         priority:
@@ -3353,13 +3502,92 @@ components:
         updated_at:
           type: string
           format: date-time
-    StoredFileResponse:
+    StoredFileUploadForm:
       type: object
+      required:
+        - file
+      additionalProperties: false
+      properties:
+        file:
+          type: string
+          format: binary
+          description: 'Физический файл; обязателен, максимальный размер 25 МБ.'
+    StoredFileSummary:
+      type: object
+      description: Компактная метадата физического файла, вложенная в MaterialResponse.
       required:
         - id
         - original_filename
         - mime_type
         - size_bytes
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+        original_filename:
+          type: string
+          maxLength: 255
+        mime_type:
+          type: string
+          maxLength: 255
+        size_bytes:
+          type: integer
+          minimum: 0
+    StoredFileReference:
+      type: object
+      description: Материал, ссылающийся на stored file, вместе с его запуском и модулем.
+      required:
+        - module_id
+        - module_title
+        - launch_id
+        - launch_title
+        - material_id
+        - material_title
+      additionalProperties: false
+      properties:
+        module_id:
+          type: integer
+        module_title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        launch_id:
+          type: integer
+        launch_title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        material_id:
+          type: integer
+        material_title:
+          type: string
+          minLength: 1
+          maxLength: 255
+    StoredFileReferenceList:
+      type: array
+      description: Все материалы, ссылающиеся на stored file.
+      items:
+        $ref: '#/components/schemas/StoredFileReference'
+    StoredFileDeletionRequest:
+      type: object
+      description: 'Тело явного каскадного удаления stored file: сервер удаляет файл, все ссылающиеся на него материалы и объект S3; заметки этих материалов сохраняются с material_id=null.'
+      required:
+        - include_referencing_materials
+      additionalProperties: false
+      properties:
+        include_referencing_materials:
+          type: boolean
+          const: true
+          description: Обязательное подтверждение каскадного удаления; допустимо только значение true.
+    StoredFileResponse:
+      type: object
+      description: 'Физический файл пользователя — ресурс библиотеки; существует независимо от того, ссылается ли на него материал, и удаляется только через эндпоинты stored-files.'
+      required:
+        - id
+        - original_filename
+        - mime_type
+        - size_bytes
+        - usage_count
         - uploaded_by_id
         - deletion_pending
         - indexing_status
@@ -3379,6 +3607,10 @@ components:
         size_bytes:
           type: integer
           minimum: 0
+        usage_count:
+          type: integer
+          minimum: 0
+          description: Число различных запусков, материалы которых ссылаются на этот файл; счётчик «используется» в библиотеке.
         uploaded_by_id:
           type: integer
         deletion_pending:

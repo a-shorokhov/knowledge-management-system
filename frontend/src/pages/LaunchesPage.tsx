@@ -2,17 +2,14 @@ import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { LaunchFormDialog } from '../components/LaunchForm';
 import { LaunchList } from '../components/LaunchList';
 import { ModuleFormDialog } from '../components/ModuleForm';
 import { ResourceActions } from '../components/ResourceActions';
 import { StatusNotice } from '../components/StatusNotice';
 import { Button, Icon } from '../components/ui';
 import {
-  isCommittedParentCleanupFailure,
   useAppDispatch,
   useBoundedCounts,
-  useStoredFileCleanup,
   type CountKey,
   type CountLoader,
   type CountState,
@@ -105,9 +102,6 @@ function LaunchArea({ moduleId, view }: LaunchAreaProps) {
   const launchesQuery = useListLaunchesQuery({ moduleId });
   const [deleteLaunch] = useDeleteLaunchMutation();
   const [deleteModule, moduleDeleteState] = useDeleteModuleMutation();
-  const cleanup = useStoredFileCleanup();
-  const [createOpen, setCreateOpen] = useState(false);
-  const [editTarget, setEditTarget] = useState<LaunchResponse | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<LaunchResponse | null>(null);
   const [deleteFailure, setDeleteFailure] = useState<DeleteFailure | null>(null);
   const [moduleFormOpen, setModuleFormOpen] = useState(false);
@@ -176,13 +170,6 @@ function LaunchArea({ moduleId, view }: LaunchAreaProps) {
   if (moduleError?.httpStatus === 404 || launchesError?.httpStatus === 404) {
     return (
       <div className={pageStyles.page} data-testid="launches-page">
-        {cleanup.warning ? (
-          <StatusNotice
-            tone="error"
-            title={cleanup.warning.message}
-            onRetry={cleanup.warning.fileIds.length > 0 && !cleanup.running ? cleanup.retry : undefined}
-          />
-        ) : null}
         <MissingModuleNotice />
       </div>
     );
@@ -206,12 +193,6 @@ function LaunchArea({ moduleId, view }: LaunchAreaProps) {
       // even when this page was left while the DELETE was outstanding.
     } catch (raw) {
       const error = normalizeApiError(raw);
-
-      if (isCommittedParentCleanupFailure(error)) {
-        cleanup.report(error);
-
-        return;
-      }
 
       if (error.kind === 'network') {
         // No response: the launch may already be gone, so re-read instead of guessing.
@@ -252,31 +233,12 @@ function LaunchArea({ moduleId, view }: LaunchAreaProps) {
     } catch (raw) {
       const error = normalizeApiError(raw);
 
-      if (isCommittedParentCleanupFailure(error)) {
-        // The module is already gone; the neutral state replaces the header and the
-        // cleanup warning stays reachable on this screen.
-        cleanup.report(error);
-        setModuleDeleteOpen(false);
-      } else {
-        setModuleDeleteError(error.message);
-      }
+      setModuleDeleteError(error.message);
     }
   }
 
   return (
     <div className={pageStyles.page} data-testid="launches-page">
-      {cleanup.warning ? (
-        <StatusNotice
-          tone="error"
-          title={cleanup.warning.message}
-          onRetry={cleanup.warning.fileIds.length > 0 && !cleanup.running ? cleanup.retry : undefined}
-        >
-          {cleanup.warning.protectedFileIds.length > 0 ? (
-            <p>Файл используется другой записью и не будет удалён автоматически.</p>
-          ) : null}
-        </StatusNotice>
-      ) : null}
-
       {deleteFailure ? (
         <StatusNotice
           tone="error"
@@ -354,7 +316,11 @@ function LaunchArea({ moduleId, view }: LaunchAreaProps) {
             </div>
             <div className={pageStyles.toolbar}>
               <ViewSwitch moduleId={moduleId} view={view} />
-              <Button icon="add" data-testid="create-launch" onClick={() => setCreateOpen(true)}>
+              <Button
+                icon="add"
+                data-testid="create-launch"
+                onClick={() => navigate(paths.launchCreate(moduleId))}
+              >
                 Создать запуск
               </Button>
             </div>
@@ -399,7 +365,7 @@ function LaunchArea({ moduleId, view }: LaunchAreaProps) {
                 view={view}
                 materialCounts={materialCounts}
                 noteCounts={noteCounts}
-                onEdit={(launch) => setEditTarget(launch)}
+                onEdit={(launch) => navigate(paths.launchEdit(moduleId, launch.id))}
                 onCopy={(launch) => {
                   // The wizard owns the draft; the origin view travels with the route.
                   navigate(paths.copyFields(moduleId, launch.id), { state: { originView: view } });
@@ -411,25 +377,6 @@ function LaunchArea({ moduleId, view }: LaunchAreaProps) {
               />
             ) : null}
           </section>
-
-          {createOpen ? (
-            <LaunchFormDialog
-              mode="create"
-              moduleId={moduleId}
-              onClose={() => setCreateOpen(false)}
-              fallbackFocus={survivingListControl}
-            />
-          ) : null}
-
-          {editTarget ? (
-            <LaunchFormDialog
-              mode="edit"
-              moduleId={moduleId}
-              launch={editTarget}
-              onClose={() => setEditTarget(null)}
-              fallbackFocus={survivingListControl}
-            />
-          ) : null}
 
           {moduleFormOpen ? (
             <ModuleFormDialog
@@ -444,7 +391,10 @@ function LaunchArea({ moduleId, view }: LaunchAreaProps) {
             open={deleteTarget !== null}
             title={deleteTarget ? `Удалить запуск «${deleteTarget.title}»?` : 'Удалить запуск?'}
             description={
-              <p>Запуск, его материалы, заметки и связанные файлы будут удалены. Действие необратимо.</p>
+              <p>
+                Запуск, его материалы и заметки будут удалены без возможности восстановления. Файлы
+                останутся в библиотеке и не удаляются.
+              </p>
             }
             confirmLabel="Удалить запуск"
             preferFallbackOnConfirm
@@ -461,8 +411,8 @@ function LaunchArea({ moduleId, view }: LaunchAreaProps) {
             description={
               <>
                 <p>
-                  Вместе с модулем будут удалены все его запуски, материалы, заметки и связанные файлы.
-                  Действие необратимо.
+                  Вместе с модулем будут удалены все его запуски, материалы и заметки. Файлы останутся
+                  в библиотеке и не удаляются. Действие необратимо.
                 </p>
                 {moduleDeleteError ? <p role="alert">{moduleDeleteError}</p> : null}
               </>

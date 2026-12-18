@@ -86,6 +86,16 @@ describe('launch integration across pages', () => {
       }),
       http.get(`${API}/launches/:launchId/materials`, () => HttpResponse.json({})),
       http.get(`${API}/launches/:launchId/notes`, () => HttpResponse.json({})),
+      http.get(`${API}/stored-files`, async ({ request }) => {
+        await log.record(request);
+
+        return HttpResponse.json({ detail: 'launch deletion must not read stored files' }, { status: 503 });
+      }),
+      http.delete(`${API}/stored-files/:fileId`, async ({ request }) => {
+        await log.record(request);
+
+        return HttpResponse.json({ detail: 'launch deletion must not delete stored files' }, { status: 500 });
+      }),
       http.delete(`${API}/launches/:launchId`, async ({ request }) => {
         await log.record(request);
         await deleted.promise;
@@ -128,6 +138,7 @@ describe('launch integration across pages', () => {
         expect(within(refreshedCard).getByText(`Запуски: ${remainingLaunches.length}`)).toBeInTheDocument(),
       );
       expect(log.count('DELETE', `/launches/${DELETED_LAUNCH_ID}`)).toBe(1);
+      expect(log.requests.some((entry) => entry.path.startsWith('/stored-files'))).toBe(false);
     } finally {
       deleted.resolve();
     }

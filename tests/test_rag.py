@@ -230,7 +230,7 @@ class RagPostgreSQLTests(unittest.TestCase):
         self.prepare()
         self.connection.execute(sa.text("INSERT INTO users (id,username,email,hashed_password) VALUES (2,'other','other@example.com','hash')"))
         self.connection.execute(sa.text("INSERT INTO modules (id,owner_id,title,description) VALUES (2,2,'Private','Private')"))
-        self.connection.execute(sa.text("INSERT INTO launches (id,module_id,title,year,semester) VALUES (2,2,'Private',2026,'Fall'),(3,1,'Copy',2027,'Fall')"))
+        self.connection.execute(sa.text("INSERT INTO launches (id,module_id,title,year,semester) VALUES (2,2,'Private',2026,'autumn-2026'),(3,1,'Copy',2027,'autumn-2027')"))
         self.connection.execute(sa.text("INSERT INTO stored_files (id,bucket,storage_key,original_filename,mime_type,size_bytes,uploaded_by_id,indexing_status) VALUES (2,'test','private','private.txt','text/plain',10,2,'ready')"))
         self.connection.execute(sa.text("INSERT INTO materials (launch_id,stored_file_id,title) VALUES (2,2,'Private'),(3,1,'Copy')"))
         self.connection.execute(sa.text("UPDATE stored_files SET indexing_status='ready' WHERE id=1"))

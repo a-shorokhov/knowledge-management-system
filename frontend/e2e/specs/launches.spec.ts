@@ -9,8 +9,8 @@ import {
 import {
   authenticatePage,
   chooseSemester,
+  dialogCancel,
   dialogDelete,
-  dialogSubmit,
   fillYearIfEditable,
   openActionsMenu,
   waitForLaunchByTitle,
@@ -118,7 +118,7 @@ test.describe('запуски модуля', () => {
     await expect(page.getByRole('link', { name: 'Карточки' })).toHaveAttribute('aria-current', 'true');
   });
 
-  test('создаёт и редактирует запуск через диалог с проверкой API', async ({ page }) => {
+  test('создаёт и редактирует запуск через мастер и обзор с проверкой API', async ({ page }) => {
     const module = await createModule(account.config, account.token, {
       title: 'E2E модуль: форма запуска',
       description: 'Модуль для проверки формы.',
@@ -127,26 +127,49 @@ test.describe('запуски модуля', () => {
     const editedTitle = 'E2E запуск: отредактирован';
 
     await page.goto(`/modules/${String(module.id)}?view=cards`);
-    await page.getByRole('button', { name: 'Создать запуск' }).click();
+    await page
+      .getByRole('button', { name: 'Создать запуск' })
+      .or(page.getByRole('link', { name: 'Создать запуск' }))
+      .first()
+      .click();
+    await expect(page).toHaveURL(new RegExp(`/modules/${String(module.id)}/launches/new$`));
 
-    const createDialog = page.getByRole('dialog');
-
-    await expect(createDialog).toBeVisible();
-    await createDialog.getByLabel('Название запуска').fill(title);
+    await page.getByLabel('Название запуска').fill(title);
 
     const semester = await chooseSemester(page);
 
     await fillYearIfEditable(page, semester.year);
-    await createDialog.getByLabel('Участники').fill('7');
-    await dialogSubmit(page).click();
-    await expect(createDialog).toBeHidden();
+    await page.getByLabel('Участники').fill('7');
 
-    const created = await waitForLaunchByTitle(account, module.id, title);
+    const createResponsePromise = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+
+      return response.request().method() === 'POST' && url.pathname === `/modules/${String(module.id)}/launches`;
+    });
+
+    await page.getByRole('button', { name: 'Создать запуск' }).click();
+    const createResponse = await createResponsePromise;
+
+    expect(createResponse.status()).toBe(201);
+    const createBody = createResponse.request().postDataJSON() as Record<string, unknown>;
+
+    expect(createBody).toMatchObject({ title, semester: semester.value, year: semester.year });
+    expect(createBody).not.toHaveProperty('passport');
+    expect(createBody).not.toHaveProperty('module_id');
+
+    const created = (await createResponse.json()) as Awaited<ReturnType<typeof waitForLaunchByTitle>>;
+
+    await expect(page).toHaveURL(
+      new RegExp(`/modules/${String(module.id)}/launches/${String(created.id)}$`),
+    );
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
 
     expect(created.year).toBe(semester.year);
     expect(created.semester).toBe(semester.value);
     expect(created.status).toBe('draft');
     expect(created.participant_count).toBe(7);
+
+    await page.goto(`/modules/${String(module.id)}?view=cards`);
 
     const card = page.getByTestId(`launch-card-${created.id}`);
 
@@ -156,17 +179,31 @@ test.describe('запуски модуля', () => {
 
     await openActionsMenu(page, `launch-actions-${created.id}`);
     await page.getByRole('menuitem', { name: 'Редактировать' }).click();
+    await expect(page).toHaveURL(
+      new RegExp(`/modules/${String(module.id)}/launches/${String(created.id)}/edit$`),
+    );
+    await expect(page.getByLabel('Название запуска')).toHaveValue(title);
+    await expect(page.getByLabel('Участники')).toHaveValue('7');
 
-    const editDialog = page.getByRole('dialog');
+    await page.getByLabel('Название запуска').fill(editedTitle);
+    await page.getByLabel('Статус').selectOption('active');
 
-    await expect(editDialog).toBeVisible();
-    await expect(editDialog.getByLabel('Название запуска')).toHaveValue(title);
-    await expect(editDialog.getByLabel('Участники')).toHaveValue('7');
+    const patchResponsePromise = page.waitForResponse((response) => {
+      const url = new URL(response.url());
 
-    await editDialog.getByLabel('Название запуска').fill(editedTitle);
-    await editDialog.getByLabel('Статус').selectOption('active');
-    await dialogSubmit(page).click();
-    await expect(editDialog).toBeHidden();
+      return (
+        response.request().method() === 'PATCH' && url.pathname === `/launches/${String(created.id)}`
+      );
+    });
+
+    await page.getByRole('button', { name: 'Сохранить' }).click();
+    const patchResponse = await patchResponsePromise;
+
+    expect(patchResponse.status()).toBe(200);
+    const patchBody = patchResponse.request().postDataJSON() as Record<string, unknown>;
+
+    expect(patchBody).toMatchObject({ title: editedTitle, status: 'active' });
+    expect(patchBody).not.toHaveProperty('module_id');
 
     const edited = await waitForLaunchByTitle(account, module.id, editedTitle);
 
@@ -175,6 +212,12 @@ test.describe('запуски модуля', () => {
     expect(edited.year).toBe(semester.year);
     expect(edited.participant_count).toBe(7);
 
+    await expect(page).toHaveURL(
+      new RegExp(`/modules/${String(module.id)}/launches/${String(created.id)}$`),
+    );
+    await expect(page.getByRole('heading', { level: 1, name: editedTitle })).toBeVisible();
+
+    await page.goto(`/modules/${String(module.id)}?view=cards`);
     await expect(page.getByTestId(`launch-card-${created.id}`)).toContainText(editedTitle);
     await expect(page.getByTestId(`launch-card-${created.id}`)).toContainText('В процессе');
   });
@@ -189,6 +232,18 @@ test.describe('запуски модуля', () => {
       semester: 'autumn-2026',
       year: 2026,
       status: 'draft',
+    });
+    const storedFileDeletes: string[] = [];
+
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+
+      if (
+        request.method() === 'DELETE' &&
+        (url.pathname.startsWith('/stored-files/') || url.pathname.startsWith('/materials/'))
+      ) {
+        storedFileDeletes.push(url.pathname);
+      }
     });
 
     await page.goto(`/modules/${String(module.id)}?view=cards`);
@@ -206,10 +261,19 @@ test.describe('запуски модуля', () => {
     await expect(dialog).toContainText(launch.title);
     await expect(dialog).toContainText(/материал/i);
 
+    await dialogCancel(page).click();
+    await expect(dialog).toBeHidden();
+    await expect(card).toBeVisible();
+    expect(await getLaunchOrNull(account, launch.id)).not.toBeNull();
+
+    await openActionsMenu(page, `launch-actions-${launch.id}`);
+    await page.getByRole('menuitem', { name: /^Удалить/ }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
     await dialogDelete(page).click();
     await expect(card).toBeHidden({ timeout: 15_000 });
     await expect.poll(async () => (await getLaunchOrNull(account, launch.id)) === null, {
       timeout: 15_000,
     }).toBe(true);
+    expect(storedFileDeletes).toEqual([]);
   });
 });

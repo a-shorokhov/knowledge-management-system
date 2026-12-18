@@ -7,7 +7,6 @@ from models.enums import NotePriority, NoteStatus
 
 class NoteTextFields(BaseModel):
     problem_or_practice: str | None = None
-    cause: str | None = None
     proposed_solution: str | None = None
 
 

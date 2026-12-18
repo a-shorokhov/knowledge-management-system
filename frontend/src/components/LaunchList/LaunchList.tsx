@@ -1,6 +1,8 @@
+import { Link } from 'react-router-dom';
+
 import type { LaunchMap, LaunchResponse } from '../../redux/api/kmsApi.generated';
 import type { CountState } from '../../hooks/useBoundedCounts';
-import type { LaunchView } from '../../routes/routes';
+import { paths, type LaunchView } from '../../routes/routes';
 import { classNames } from '../../utils/classNames';
 import { formatDateRange } from '../../utils/date';
 import { launchOriginLabel, launchStatusLabel, sortLaunchesDescending } from '../../utils/launch';
@@ -97,7 +99,9 @@ export function LaunchList({
             {ordered.map((launch) => (
               <tr key={launch.id} data-testid={`launch-row-${launch.id}`}>
                 <td>
-                  <div className={styles.rowTitle}>{launch.title}</div>
+                  <div className={styles.rowTitle}>
+                    <Link to={paths.launchOverview(launch.module_id, launch.id)}>{launch.title}</Link>
+                  </div>
                   <div className={styles.rowSub}>{launchOriginLabel(launch, launches)}</div>
                 </td>
                 <td>{formatDateRange(launch.starts_on, launch.ends_on)}</td>
@@ -126,7 +130,9 @@ export function LaunchList({
               <LaunchActions launch={launch} onEdit={onEdit} onCopy={onCopy} onDelete={onDelete} />
             </div>
             <div className={styles.metaStack}>
-              <h3 className={styles.cardTitle}>{launch.title}</h3>
+              <h3 className={styles.cardTitle}>
+                <Link to={paths.launchOverview(launch.module_id, launch.id)}>{launch.title}</Link>
+              </h3>
               <div className={styles.meta}>
                 {formatDateRange(launch.starts_on, launch.ends_on)} • Участники:{' '}
                 {launch.participant_count ?? '—'}

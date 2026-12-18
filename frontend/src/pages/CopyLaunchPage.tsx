@@ -15,7 +15,7 @@ import {
   type LaunchFormValues,
 } from '../components/LaunchForm';
 import { useAppDispatch, useCopyAttempt, useCopyDraft, type CopySourceReadiness } from '../hooks';
-import { useGetLaunchQuery, useListMaterialsQuery, useListStoredFilesQuery } from '../redux/api';
+import { useGetLaunchQuery, useListMaterialsQuery } from '../redux/api';
 import type { CopyWizardDraft, CopyWizardFields } from '../redux/slices/copyWizardSlice';
 import { toastShown } from '../redux/slices/uiSlice';
 import { DEFAULT_LAUNCH_VIEW, parseRouteId, paths, type LaunchView } from '../routes/routes';
@@ -85,7 +85,6 @@ function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
     { launchId: sourceLaunchId },
     { skip: step !== 'materials' },
   );
-  const storedFilesQuery = useListStoredFilesQuery(undefined, { skip: step !== 'materials' });
   const copyDraft = useCopyDraft({
     moduleId,
     sourceLaunchId,
@@ -129,31 +128,14 @@ function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
     sourceReadiness,
     onResumeSelection: copyDraft.selectMaterials,
     onSucceeded: (title) => {
+      const originView = copyDraft.draft?.originView ?? DEFAULT_LAUNCH_VIEW;
+
       dispatch(toastShown({ message: `«${title}» успешно создан!`, tone: 'success' }));
       copyDraft.discard();
-      navigate(paths.launches(moduleId, 'table'));
+      navigate(paths.launches(moduleId, originView));
     },
   });
   const arrivedFromFields = readArrivedFromFields(location.state);
-
-  const originalFilenames = useMemo(() => {
-    const filenames = new Map<number, string>();
-    const files = storedFilesQuery.data;
-
-    if (!files || !materials) {
-      return filenames;
-    }
-
-    for (const material of Object.values(materials)) {
-      const file = files[String(material.stored_file_id)];
-
-      if (file) {
-        filenames.set(material.id, file.original_filename);
-      }
-    }
-
-    return filenames;
-  }, [materials, storedFilesQuery.data]);
 
   useEffect(() => {
     const name = pendingFocus.current;
@@ -344,7 +326,6 @@ function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
           <CopyMaterials
             materials={{}}
             selectedMaterialIds={draft.selectedMaterialIds}
-            originalFilenames={originalFilenames}
             onToggle={copyDraft.toggleMaterial}
             countedMaterialIds={draft.eligibleMaterialIds}
             error="Не удалось загрузить материалы источника"
@@ -368,7 +349,6 @@ function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
             <CopyMaterials
               materials={materials}
               selectedMaterialIds={draft.selectedMaterialIds}
-              originalFilenames={originalFilenames}
               onToggle={copyDraft.toggleMaterial}
               countedMaterialIds={draft.eligibleMaterialIds}
               onSelectAll={() => copyDraft.selectMaterials(selectableMaterialIds(materials))}
@@ -416,7 +396,6 @@ function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
           pending={attempt.pending}
           onCheckAgain={attempt.checkAgain}
           onConfirmCandidate={attempt.confirmCandidate}
-          onRetryFileCleanup={attempt.retryFileCleanup}
           onRetryCreation={() => setRetryOpen(true)}
         />
       ) : null}

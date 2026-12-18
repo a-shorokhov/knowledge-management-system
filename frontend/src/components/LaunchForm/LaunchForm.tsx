@@ -1,14 +1,7 @@
-import { useState } from 'react';
-
 import { LAUNCH_STATUS_LABELS } from '../../utils/launch';
+import { semesterYear } from '../../utils/launch';
 import { SelectField, TextAreaField, TextField, type SelectOption } from '../ui';
-import {
-  CUSTOM_SEMESTER_VALUE,
-  deriveLaunchYear,
-  isCustomSemester,
-  type LaunchFormErrors,
-  type LaunchFormValues,
-} from './launchFormValues';
+import type { LaunchFormErrors, LaunchFormValues } from './launchFormValues';
 import styles from './LaunchForm.module.scss';
 
 const STATUS_OPTIONS: SelectOption[] = Object.entries(LAUNCH_STATUS_LABELS).map(([value, label]) => ({
@@ -23,18 +16,14 @@ interface LaunchFormProps {
   errors?: LaunchFormErrors;
   /** Read-only source label shown on the copy screen (07). */
   sourceTitle?: string;
-  /**
-   * Keep «Год» visible even when the semester or the dates yield it. The copy
-   * step always shows the submitted year; the dialogs show it only when the
-   * clues are absent or disagree, per the form rules.
-   */
+  /** Kept for callers that always show the paired year control. */
   showYear?: boolean;
 }
 
 /**
- * Shared launch form used by create/edit dialogs and the copy wizard: season
- * codes with a custom semester escape hatch, reviewable year and the contract's
- * label/error wiring.
+ * Shared launch form used by the create/edit routes and the copy wizard:
+ * canonical season codes, a paired read-only year and the contract's field
+ * labels/error wiring. No custom semester escape hatch is offered.
  */
 export function LaunchForm({
   values,
@@ -42,23 +31,11 @@ export function LaunchForm({
   semesterOptions,
   errors,
   sourceTitle,
-  showYear = false,
 }: LaunchFormProps) {
-  const [customSemesterChosen, setCustomSemesterChosen] = useState(() => isCustomSemester(values.semester));
-  const customSemester = isCustomSemester(values.semester) || (customSemesterChosen && values.semester === '');
-  const hasDerivedYear = deriveLaunchYear(values.semester, values.startsOn, values.endsOn) !== null;
-  const showYearField = showYear || errors?.year !== undefined || !hasDerivedYear;
-
   function handleSemesterChange(value: string) {
-    if (value === CUSTOM_SEMESTER_VALUE) {
-      setCustomSemesterChosen(true);
-      onChange({ semester: '' });
+    const year = semesterYear(value);
 
-      return;
-    }
-
-    setCustomSemesterChosen(false);
-    onChange({ semester: value });
+    onChange(year === null ? { semester: value } : { semester: value, year: String(year) });
   }
 
   return (
@@ -76,37 +53,22 @@ export function LaunchForm({
         <SelectField
           label="Семестр"
           name="semester"
-          options={[...semesterOptions, { value: CUSTOM_SEMESTER_VALUE, label: 'Другой семестр' }]}
+          options={semesterOptions}
           placeholder="Выберите семестр"
-          value={customSemester ? CUSTOM_SEMESTER_VALUE : values.semester}
+          value={values.semester}
           onChange={(event) => handleSemesterChange(event.target.value)}
-          error={customSemester ? undefined : errors?.semester}
+          error={errors?.semester}
           required
         />
-        {customSemester ? (
-          <TextField
-            label="Свой семестр"
-            name="customSemester"
-            value={values.semester}
-            onChange={(event) => onChange({ semester: event.target.value })}
-            error={errors?.semester}
-            maxLength={32}
-            hint="Укажите нестандартный семестр, например «осень-2026-интенсив»"
-            required
-          />
-        ) : null}
-        {showYearField ? (
-          <TextField
-            label="Год"
-            name="year"
-            inputMode="numeric"
-            value={values.year}
-            onChange={(event) => onChange({ year: event.target.value })}
-            error={errors?.year}
-            hint="Укажите год, если его нельзя определить по семестру или датам"
-            required
-          />
-        ) : null}
+        <TextField
+          label="Год"
+          name="year"
+          inputMode="numeric"
+          value={values.year}
+          readOnly
+          error={errors?.year}
+          required
+        />
         <div className={styles.dateRow}>
           <TextField
             label="Дата начала"

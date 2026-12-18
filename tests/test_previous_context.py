@@ -17,28 +17,36 @@ class PreviousContextTests(http_runtime.HTTPTestCase):
 
     def create_launch(self, title='New'):
         status, _, launch = self.request('POST', f"/modules/{self.fixture.module['id']}/launches", body={
-            'title': title, 'year': 2028, 'semester': 'Spring',
+            'title': title, 'year': 2028, 'semester': 'spring-2028',
         })
         self.assertEqual(status, 201, launch)
         return launch
 
-    def copy_launch(self, source_id):
+    def copy_launch(self, source_id, **fields):
         status, _, copied = self.request('POST', f'/launches/{source_id}/copy', body={
-            'title': 'Copy', 'year': 2029, 'semester': 'Spring',
+            'title': 'Copy', 'year': 2029, 'semester': 'spring-2029', **fields,
         })
         self.assertEqual(status, 201, copied)
         return copied
 
-    def upload_material(self, launch_id, kind, section_id=None):
+    def upload_stored_file(self, filename='material.txt', content=b'Material content'):
         boundary = 'mvp-workflow-boundary'
-        fields = {'title': f'Material {kind}', 'kind': kind}
+        body = (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+            f'Content-Type: text/plain\r\n\r\n'
+        ).encode() + content + f'\r\n--{boundary}--\r\n'.encode()
+        status, _, stored = self.request(
+            'POST', '/stored-files', raw=body,
+            headers={'Content-Type': f'multipart/form-data; boundary={boundary}'})
+        self.assertEqual(status, 201, stored)
+        return stored
+
+    def upload_material(self, launch_id, kind, section_id=None):
+        stored = self.upload_stored_file(filename=f'{kind}.txt')
+        payload = {'stored_file_id': stored['id'], 'title': f'Material {kind}', 'kind': kind}
         if section_id is not None:
-            fields['section_id'] = str(section_id)
-        parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'
-                 for key, value in fields.items()]
-        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{kind}.txt"\r\nContent-Type: text/plain\r\n\r\nMaterial content\r\n--{boundary}--\r\n')
-        status, _, material = self.request('POST', f'/launches/{launch_id}/materials', raw=''.join(parts).encode(),
-                                           headers={'Content-Type': f'multipart/form-data; boundary={boundary}'})
+            payload['section_id'] = section_id
+        status, _, material = self.request('POST', f'/launches/{launch_id}/materials', body=payload)
         self.assertEqual(status, 201, material)
         return material
 
@@ -95,13 +103,23 @@ class PreviousContextTests(http_runtime.HTTPTestCase):
         material = self.upload_material(self.fixture.run['id'], 'plan')
         copied = self.copy_launch(self.fixture.run['id'])
         file_key = self.fixture.files.get_file_by_id(material['stored_file_id'], 1)['storage_key']
+        copied_material = next(iter(self.request('GET', f"/launches/{copied['id']}/materials")[2].values()))
+        self.assertEqual(copied_material['copied_from_material_id'], material['id'])
+        self.assertEqual(copied_material['stored_file_id'], material['stored_file_id'])
+        self.assertEqual(copied_material['file'], material['file'])
+        self.assertEqual(self.request('GET', f"/stored-files/{material['stored_file_id']}")[2]['usage_count'], 2)
+
         self.assertEqual(self.request('DELETE', f"/launches/{self.fixture.run['id']}")[0], 200)
+        self.assert_error(self.request('GET', f"/materials/{material['id']}"), 404,
+                          'MATERIAL_NOT_FOUND', 'Материал не найден')
         status, _, context = self.request('GET', self.context_path(copied['id']))
         self.assertEqual(status, 200)
         self.assertEqual(context, self.empty)
         self.assertIsNone(self.request('GET', f"/launches/{copied['id']}")[2]['copied_from_launch_id'])
         self.assertIn(file_key, self.fixture.storage.objects)
-        copied_material = next(iter(self.request('GET', f"/launches/{copied['id']}/materials")[2].values()))
+        self.assertEqual(self.request('GET', f"/stored-files/{material['stored_file_id']}")[2]['usage_count'], 1)
+        self.assertEqual(copied_material['id'],
+                         self.request('GET', f"/launches/{copied['id']}/materials")[2][str(copied_material['id'])]['id'])
         self.assertEqual(self.request('GET', f"/materials/{copied_material['id']}/download")[0], 200)
 
     def test_missing_or_foreign_requested_launch_returns_existing_404(self):
@@ -160,9 +178,11 @@ class PreviousContextTests(http_runtime.HTTPTestCase):
         self.upload_material(source_id, 'feedback')
         note = self.request('POST', f'/launches/{source_id}/notes', body={
             'title': 'Issue', 'content': 'What happened', 'material_id': plan['id'], 'section_id': sections[0]['id'],
-            'cause': 'Cause', 'priority': 'high', 'status': 'in_progress',
+            'problem_or_practice': 'Practice', 'proposed_solution': 'Solution',
+            'priority': 'high', 'status': 'in_progress',
         })
         self.assertEqual(note[0], 201)
+        self.assertNotIn('cause', note[2])
         reflection = self.request('PUT', f'/launches/{source_id}/reflection', body={'decisions_to_keep': 'Keep'})
         self.assertEqual(reflection[0], 200)
         with patch.object(self.fixture.storage, 'upload_file', side_effect=AssertionError('Copy uploads')):
@@ -187,6 +207,7 @@ class PreviousContextTests(http_runtime.HTTPTestCase):
         self.assertEqual(context['source_launch'], source)
         self.assertEqual(context['design']['data'], form)
         self.assertEqual(context['notes'], {str(note[2]['id']): note[2]})
+        self.assertNotIn('cause', context['notes'][str(note[2]['id'])])
         self.assertEqual(context['reflection'], reflection[2])
         self.assertEqual(self.request('PUT', f'/launches/{copy_id}/design', body={'data': {'passport': {'planned_capacity': 15}}})[0], 200)
         self.assertEqual(self.request('PATCH', f"/materials/{copied_plan['id']}", body={'title': 'Copy plan'})[0], 200)

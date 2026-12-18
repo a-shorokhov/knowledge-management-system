@@ -69,7 +69,7 @@ def update_section(
 
 @router.delete("/sections/{section_id}",
                summary="Удалить раздел",
-               description="Удаляет раздел вместе с материалами и заметками. Неиспользуемые файлы удаляются из S3; при сбое очистки ресурс уже удалён, ответ 503 содержит file_ids.",
+               description="Удаляет раздел вместе с материалами; заметки сохраняются, а ссылки material_id/section_id на удалённые объекты очищаются. Физические stored files не удаляются автоматически.",
                responses=error_responses(401, 404, 409, 503))
 def delete_section(
     section_id: int,

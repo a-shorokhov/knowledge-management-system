@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 
-import { EMPTY_LAUNCH_FORM_VALUES, deriveLaunchYear } from '../components/LaunchForm';
+import { EMPTY_LAUNCH_FORM_VALUES, isCanonicalSemester } from '../components/LaunchForm';
+import { semesterYear } from '../utils/launch';
 import { useAppDispatch, useAppSelector } from './reduxHooks';
 import { selectCopyWizardDraft, selectCurrentUser } from '../redux/selectors';
 import {
@@ -107,16 +108,21 @@ export function useCopyDraft({ moduleId, sourceLaunchId, originView }: UseCopyDr
       }
 
       const fields: CopyWizardFields = { ...stored.fields, ...patch };
-      let yearSource: CopyYearSource = patch.year === undefined ? stored.yearSource : 'manual';
+      let yearSource: CopyYearSource = stored.yearSource;
 
-      if (patch.semester !== undefined || patch.startsOn !== undefined || patch.endsOn !== undefined) {
-        const derived = deriveLaunchYear(fields.semester, fields.startsOn, fields.endsOn);
+      if (patch.year !== undefined) {
+        yearSource = 'manual';
+      }
 
-        if (derived !== null) {
-          fields.year = String(derived);
+      if (patch.semester !== undefined) {
+        // The canonical semester suffix owns the paired calendar year. Dates never
+        // override the reviewed year, including cross-year date ranges.
+        const year = semesterYear(patch.semester);
+
+        if (isCanonicalSemester(patch.semester) && year !== null) {
+          fields.year = String(year);
           yearSource = 'derived';
-        } else if (yearSource === 'derived') {
-          // The clues no longer agree, so the previously derived year is not a choice.
+        } else if (patch.semester.trim() === '') {
           fields.year = '';
           yearSource = null;
         }

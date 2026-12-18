@@ -87,7 +87,7 @@ const injectedRtkApi = api.injectEndpoints({
       query: (queryArg) => ({
         url: `/launches/${queryArg.launchId}/copy`,
         method: "POST",
-        body: queryArg.launchCreateRequest,
+        body: queryArg.launchCopyRequest,
       }),
     }),
     getPreviousContext: build.query<
@@ -140,7 +140,7 @@ const injectedRtkApi = api.injectEndpoints({
       query: (queryArg) => ({
         url: `/launches/${queryArg.launchId}/materials`,
         method: "POST",
-        body: queryArg.materialCreateForm,
+        body: queryArg.materialCreateRequest,
       }),
     }),
     listMaterials: build.query<ListMaterialsApiResponse, ListMaterialsApiArg>({
@@ -175,16 +175,6 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/materials/${queryArg.materialId}/copy`,
         method: "POST",
         body: queryArg.materialCopyRequest,
-      }),
-    }),
-    replaceMaterialFile: build.mutation<
-      ReplaceMaterialFileApiResponse,
-      ReplaceMaterialFileApiArg
-    >({
-      query: (queryArg) => ({
-        url: `/materials/${queryArg.materialId}/file`,
-        method: "PUT",
-        body: queryArg.materialReplaceFileForm,
       }),
     }),
     downloadMaterial: build.query<
@@ -227,6 +217,16 @@ const injectedRtkApi = api.injectEndpoints({
         method: "POST",
       }),
     }),
+    createStoredFile: build.mutation<
+      CreateStoredFileApiResponse,
+      CreateStoredFileApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/stored-files`,
+        method: "POST",
+        body: queryArg.storedFileUploadForm,
+      }),
+    }),
     listStoredFiles: build.query<
       ListStoredFilesApiResponse,
       ListStoredFilesApiArg
@@ -243,6 +243,24 @@ const injectedRtkApi = api.injectEndpoints({
       query: (queryArg) => ({
         url: `/stored-files/${queryArg.fileId}`,
         method: "DELETE",
+      }),
+    }),
+    listStoredFileReferences: build.query<
+      ListStoredFileReferencesApiResponse,
+      ListStoredFileReferencesApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/stored-files/${queryArg.fileId}/references`,
+      }),
+    }),
+    createStoredFileDeletion: build.mutation<
+      CreateStoredFileDeletionApiResponse,
+      CreateStoredFileDeletionApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/stored-files/${queryArg.fileId}/deletions`,
+        method: "POST",
+        body: queryArg.storedFileDeletionRequest,
       }),
     }),
     downloadStoredFile: build.query<
@@ -423,7 +441,7 @@ export type CopyLaunchApiResponse =
 export type CopyLaunchApiArg = {
   /** id исходного запуска */
   launchId: number;
-  launchCreateRequest: LaunchCreateRequest;
+  launchCopyRequest: LaunchCopyRequest;
 };
 export type GetPreviousContextApiResponse =
   /** status 200 Контекст источника. */ PreviousLaunchContextResponse;
@@ -456,7 +474,7 @@ export type UpdateSectionApiArg = {
   sectionUpdateRequest: SectionUpdateRequest;
 };
 export type DeleteSectionApiResponse =
-  /** status 200 Раздел и его содержимое удалены. */ DeleteMessageResponse;
+  /** status 200 Раздел и его материалы удалены; связанные заметки сохранены. */ DeleteMessageResponse;
 export type DeleteSectionApiArg = {
   /** id раздела */
   sectionId: number;
@@ -466,7 +484,7 @@ export type CreateMaterialApiResponse =
 export type CreateMaterialApiArg = {
   /** id запуска */
   launchId: number;
-  materialCreateForm: MaterialCreateForm;
+  materialCreateRequest: MaterialCreateRequest;
 };
 export type ListMaterialsApiResponse = /** status 200 Материалы. */ MaterialMap;
 export type ListMaterialsApiArg = {
@@ -498,13 +516,6 @@ export type CopyMaterialApiArg = {
   /** id исходного материала */
   materialId: number;
   materialCopyRequest: MaterialCopyRequest;
-};
-export type ReplaceMaterialFileApiResponse =
-  /** status 200 Файл заменён. */ MaterialResponse;
-export type ReplaceMaterialFileApiArg = {
-  /** id материала */
-  materialId: number;
-  materialReplaceFileForm: MaterialReplaceFileForm;
 };
 export type DownloadMaterialApiResponse =
   /** status 200 Ссылка на файл. */ DownloadResponse;
@@ -548,6 +559,11 @@ export type ReindexFileApiArg = {
   /** id физического файла */
   fileId: number;
 };
+export type CreateStoredFileApiResponse =
+  /** status 201 Файл загружен в библиотеку. */ StoredFileResponse;
+export type CreateStoredFileApiArg = {
+  storedFileUploadForm: StoredFileUploadForm;
+};
 export type ListStoredFilesApiResponse = /** status 200 Файлы. */ StoredFileMap;
 export type ListStoredFilesApiArg = void;
 export type GetStoredFileApiResponse =
@@ -561,6 +577,19 @@ export type DeleteStoredFileApiResponse =
 export type DeleteStoredFileApiArg = {
   /** id физического файла */
   fileId: number;
+};
+export type ListStoredFileReferencesApiResponse =
+  /** status 200 Ссылающиеся материалы. */ StoredFileReferenceList;
+export type ListStoredFileReferencesApiArg = {
+  /** id физического файла */
+  fileId: number;
+};
+export type CreateStoredFileDeletionApiResponse =
+  /** status 200 Файл и ссылающиеся материалы удалены. */ DeleteMessageResponse;
+export type CreateStoredFileDeletionApiArg = {
+  /** id физического файла */
+  fileId: number;
+  storedFileDeletionRequest: StoredFileDeletionRequest;
 };
 export type DownloadStoredFileApiResponse =
   /** status 200 Ссылка на файл. */ DownloadResponse;
@@ -703,7 +732,9 @@ export type LaunchResponse = {
   module_id: number;
   title: string;
   description: string;
+  /** Календарный год проведения запуска; четыре цифры, должен совпадать с суффиксом YYYY в semester. Не учебный год. */
   year: number;
+  /** Канонический формат spring-YYYY или autumn-YYYY в нижнем регистре; YYYY — четырёхзначный календарный год, совпадающий с year. */
   semester: string;
   status: "draft" | "active" | "completed";
   copied_from_launch_id: number | null;
@@ -718,7 +749,9 @@ export type LaunchResponse = {
 export type LaunchCreateRequest = {
   title: string;
   description?: string;
+  /** Календарный год проведения запуска; четыре цифры, должен совпадать с суффиксом YYYY в semester. Не учебный год. */
   year: number;
+  /** Канонический формат spring-YYYY или autumn-YYYY в нижнем регистре; YYYY — четырёхзначный календарный год, совпадающий с year. */
   semester: string;
   status?: "draft" | "active" | "completed";
   starts_on?: string | null;
@@ -734,7 +767,9 @@ export type LaunchMap = {
 export type LaunchUpdateRequest = {
   title?: string;
   description?: string;
+  /** Календарный год проведения запуска; четыре цифры, должен совпадать с суффиксом YYYY в semester. Не учебный год. */
   year?: number;
+  /** Канонический формат spring-YYYY или autumn-YYYY в нижнем регистре; YYYY — четырёхзначный календарный год, совпадающий с year. */
   semester?: string;
   status?: "draft" | "active" | "completed";
   starts_on?: string | null;
@@ -743,6 +778,23 @@ export type LaunchUpdateRequest = {
   participant_count?: number | null;
   changes_summary?: string | null;
   changes_reason?: string | null;
+};
+export type LaunchCopyRequest = {
+  title: string;
+  description?: string;
+  /** Календарный год проведения запуска; четыре цифры, должен совпадать с суффиксом YYYY в semester. Не учебный год. */
+  year: number;
+  /** Канонический формат spring-YYYY или autumn-YYYY в нижнем регистре; YYYY — четырёхзначный календарный год, совпадающий с year. */
+  semester: string;
+  status?: "draft" | "active" | "completed";
+  starts_on?: string | null;
+  ends_on?: string | null;
+  /** Строго целое число; boolean, строка и дробное значение не принимаются. */
+  participant_count?: number | null;
+  changes_summary?: string | null;
+  changes_reason?: string | null;
+  /** Необязательный выбор материалов исходного запуска для копирования. Не передан — копируются все материалы исходного запуска, кроме kind=feedback. Передан — копируются ровно указанные материалы; пустой массив означает ни одного. Каждый id должен принадлежать исходному запуску и не иметь kind=feedback; выбор feedback отклоняется с MATERIAL_NOT_COPYABLE. */
+  material_ids?: number[];
 };
 export type DesignPassport = {
   category?: string;
@@ -796,7 +848,6 @@ export type NoteResponse = {
   title: string;
   content: string;
   problem_or_practice: string | null;
-  cause: string | null;
   proposed_solution: string | null;
   priority: "low" | "medium" | "high";
   status: "open" | "in_progress" | "done";
@@ -840,11 +891,18 @@ export type SectionUpdateRequest = {
   description?: string | null;
   position?: number;
 };
+export type StoredFileSummary = {
+  id: number;
+  original_filename: string;
+  mime_type: string;
+  size_bytes: number;
+};
 export type MaterialResponse = {
   id: number;
   launch_id: number;
   section_id: number | null;
   stored_file_id: number;
+  file: StoredFileSummary;
   title: string;
   description: string | null;
   kind:
@@ -854,12 +912,14 @@ export type MaterialResponse = {
   created_at: string;
   updated_at: string;
 };
-export type MaterialCreateForm = {
+export type MaterialCreateRequest = {
+  /** Существующий физический файл из библиотеки пользователя, на который ссылается материал; файл не загружается повторно; файл с deletion_pending отклоняется 409 FILE_DELETION_PENDING. */
+  stored_file_id: number;
   title: string;
   description?: string | null;
-  /** Файл; обязателен. */
-  file: Blob;
+  /** Раздел этого запуска; если задан, должен принадлежать запуску создания материала. */
   section_id?: number | null;
+  /** Вид материала — plan (тематический план), presentation (презентация), assignment (задание), reading (материал для чтения), feedback (обратная связь) или other (прочее). */
   kind?:
     "plan" | "presentation" | "assignment" | "reading" | "feedback" | "other";
   position?: number;
@@ -874,14 +934,13 @@ export type MaterialUpdateRequest = {
   kind?:
     "plan" | "presentation" | "assignment" | "reading" | "feedback" | "other";
   position?: number;
+  /** Новый физический файл из библиотеки пользователя; передача поля переключает материал на этот файл, null запрещён; файл с deletion_pending отклоняется 409 FILE_DELETION_PENDING. */
+  stored_file_id?: number;
 };
 export type MaterialCopyRequest = {
   launch_id: number;
   section_id?: number | null;
   position?: number;
-};
-export type MaterialReplaceFileForm = {
-  file: Blob;
 };
 export type DownloadResponse = {
   /** Presigned URL S3. */
@@ -893,7 +952,6 @@ export type NoteCreateRequest = {
   title: string;
   content: string;
   problem_or_practice?: string | null;
-  cause?: string | null;
   proposed_solution?: string | null;
   priority?: "low" | "medium" | "high";
   status?: "open" | "in_progress" | "done";
@@ -907,7 +965,6 @@ export type NoteUpdateRequest = {
   title?: string;
   content?: string;
   problem_or_practice?: string | null;
-  cause?: string | null;
   proposed_solution?: string | null;
   priority?: "low" | "medium" | "high";
   status?: "open" | "in_progress" | "done";
@@ -919,6 +976,8 @@ export type StoredFileResponse = {
   original_filename: string;
   mime_type: string;
   size_bytes: number;
+  /** Число различных запусков, материалы которых ссылаются на этот файл; счётчик «используется» в библиотеке. */
+  usage_count: number;
   uploaded_by_id: number;
   deletion_pending: boolean;
   /** pending может остаться навсегда, если AI_ENABLED=false или у файла нет material reference; ready/failed выставляет worker. */
@@ -928,8 +987,25 @@ export type StoredFileResponse = {
   indexed_at: string | null;
   created_at: string;
 };
+export type StoredFileUploadForm = {
+  /** Физический файл; обязателен, максимальный размер 25 МБ. */
+  file: Blob;
+};
 export type StoredFileMap = {
   [key: string]: StoredFileResponse;
+};
+export type StoredFileReference = {
+  module_id: number;
+  module_title: string;
+  launch_id: number;
+  launch_title: string;
+  material_id: number;
+  material_title: string;
+};
+export type StoredFileReferenceList = StoredFileReference[];
+export type StoredFileDeletionRequest = {
+  /** Обязательное подтверждение каскадного удаления; допустимо только значение true. */
+  include_referencing_materials: true;
 };
 export type LaunchDesignTemplateResponse = {
   template_version: 1;
@@ -1019,7 +1095,6 @@ export const {
   useUpdateMaterialMutation,
   useDeleteMaterialMutation,
   useCopyMaterialMutation,
-  useReplaceMaterialFileMutation,
   useDownloadMaterialQuery,
   useCreateNoteMutation,
   useListNotesQuery,
@@ -1027,9 +1102,12 @@ export const {
   useUpdateNoteMutation,
   useDeleteNoteMutation,
   useReindexFileMutation,
+  useCreateStoredFileMutation,
   useListStoredFilesQuery,
   useGetStoredFileQuery,
   useDeleteStoredFileMutation,
+  useListStoredFileReferencesQuery,
+  useCreateStoredFileDeletionMutation,
   useDownloadStoredFileQuery,
   useGetDesignTemplateQuery,
   useGetLaunchDesignQuery,

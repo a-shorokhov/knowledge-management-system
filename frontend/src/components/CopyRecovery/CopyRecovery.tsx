@@ -7,7 +7,6 @@ interface CopyRecoveryProps {
   pending: boolean;
   onCheckAgain: () => void;
   onConfirmCandidate: (launchId: number) => void;
-  onRetryFileCleanup: () => void;
   onRetryCreation: () => void;
 }
 
@@ -29,17 +28,16 @@ function formatCreatedAt(value: string): string {
 }
 
 /**
- * Screen 08 recovery: an uncertain creation outcome, a stopped verification or an
- * unfinished single-file cleanup. Destructive work is never offered here; only a
- * fresh check, an explicitly confirmed candidate, the documented file retry and a
- * duplicate-warned new attempt are actionable.
+ * Screen 08 recovery: an uncertain creation outcome or a read-only verification
+ * that needs another check. Destructive work is never offered here; only a
+ * fresh check, an explicitly confirmed candidate and a duplicate-warned new
+ * attempt are actionable.
  */
 export function CopyRecovery({
   view,
   pending,
   onCheckAgain,
   onConfirmCandidate,
-  onRetryFileCleanup,
   onRetryCreation,
 }: CopyRecoveryProps) {
   return (
@@ -69,12 +67,6 @@ export function CopyRecovery({
         </ul>
       ) : null}
 
-      {view.protectedFile ? (
-        <p className={styles.warning}>
-          Файл используется другой записью и не будет удалён автоматически.
-        </p>
-      ) : null}
-
       {view.canRetryCreation ? (
         <p className={styles.warning}>
           Повторное создание может привести к дубликату: копия могла быть создана. Проверьте
@@ -91,11 +83,6 @@ export function CopyRecovery({
         {view.confirmCandidateId !== null ? (
           <Button onClick={() => onConfirmCandidate(view.confirmCandidateId as number)} disabled={pending}>
             Подтвердить копию
-          </Button>
-        ) : null}
-        {view.pendingFileId !== null ? (
-          <Button variant="secondary" onClick={onRetryFileCleanup} disabled={pending}>
-            Повторить очистку файла
           </Button>
         ) : null}
         {view.canRetryCreation ? (

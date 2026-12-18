@@ -1,6 +1,6 @@
 """A2-4 evidence: opt-in observation of real JSON wire traffic.
 
-The canonical input is ``docs/openapi.yaml`` (strict OpenAPI 3.1.0, 48
+The canonical input is ``docs/openapi.yaml`` (strict OpenAPI 3.1.0, 50
 operations); the observed HTTP surface is the production FastAPI app built from
 the real ``core.config.Settings``. Against the installed ``openapi-core`` this
 module proves:
@@ -11,7 +11,7 @@ module proves:
   finding, while invalid JSON input/output produces a diagnostic that names the
   canonical operation and never changes the downstream outcome;
 * capture boundaries and exclusions (body limit, incomplete capture, streamed
-  chunk forwarding, multipart upload/replace, presigned downloads, login form
+  chunk forwarding, stored-file upload, presigned downloads, login form
   request, non-JSON bodies, undocumented routes and preflights) hold in both
   directions;
 * status, headers and body bytes are identical with validation off and on;
@@ -91,7 +91,7 @@ CONFORMING_LAUNCH = {
     'title': 'Запуск',
     'description': '',
     'year': 2026,
-    'semester': 'Осень',
+    'semester': 'autumn-2026',
     'status': 'draft',
     'copied_from_launch_id': None,
     'starts_on': None,
@@ -120,13 +120,54 @@ CONFORMING_NOTE = {
     'title': 'Заметка',
     'content': 'Текст',
     'problem_or_practice': None,
-    'cause': None,
     'proposed_solution': None,
     'priority': 'medium',
     'status': 'open',
     'created_at': '2026-01-02T03:04:05Z',
     'updated_at': '2026-01-02T03:04:05Z',
 }
+CONFORMING_STORED_FILE_SUMMARY = {
+    'id': 11,
+    'original_filename': 'lecture.txt',
+    'mime_type': 'text/plain',
+    'size_bytes': 12,
+}
+CONFORMING_STORED_FILE = {
+    'id': 11,
+    'original_filename': 'lecture.txt',
+    'mime_type': 'text/plain',
+    'size_bytes': 12,
+    'usage_count': 0,
+    'uploaded_by_id': 3,
+    'deletion_pending': False,
+    'indexing_status': 'pending',
+    'indexing_error_code': None,
+    'indexed_at': None,
+    'created_at': '2026-01-02T03:04:05Z',
+}
+CONFORMING_MATERIAL = {
+    'id': 5,
+    'launch_id': 7,
+    'section_id': None,
+    'stored_file_id': 11,
+    'file': CONFORMING_STORED_FILE_SUMMARY,
+    'title': 'Лекция',
+    'description': None,
+    'kind': 'plan',
+    'position': 0,
+    'copied_from_material_id': None,
+    'created_at': '2026-01-02T03:04:05Z',
+    'updated_at': '2026-01-02T03:04:05Z',
+}
+CONFORMING_STORED_FILE_REFERENCE = {
+    'module_id': 3,
+    'module_title': 'Модуль',
+    'launch_id': 7,
+    'launch_title': 'Запуск',
+    'material_id': 5,
+    'material_title': 'Лекция',
+}
+CONFORMING_DELETE_MESSAGE = {'success': True, 'message': 'Удалено'}
 ERROR_ENVELOPE = {'error': {
     'ErrorCode': 'MODULE_NOT_FOUND',
     'ErrorMessage': 'Модуль не найден',
@@ -341,7 +382,9 @@ class ContractLoadingTests(unittest.TestCase):
             if isinstance(operation, dict) and 'operationId' in operation
         }
         self.assertEqual(document['openapi'], '3.1.0')
-        self.assertEqual(len(operation_ids), 48)
+        self.assertEqual(document['info']['version'], '0.1.0')
+        self.assertEqual(len(operation_ids), 50)
+        self.assertEqual(len(document['paths']), 29)
         self.assertEqual(str(contract.version), 'OpenAPIV3.1')
         # The dialect is selected from the document version, so assert the real
         # participant classes instead of only the version label.
@@ -357,7 +400,16 @@ class ContractLoadingTests(unittest.TestCase):
             for operation in path_item.values()
             if isinstance(operation, dict) and 'operationId' in operation
         }
+        self.assertEqual(EXCLUDED_OPERATION_IDS, frozenset({
+            'create_stored_file', 'download_material', 'download_stored_file',
+        }))
         self.assertEqual(EXCLUDED_OPERATION_IDS - operation_ids, set())
+        self.assertNotIn('create_material', EXCLUDED_OPERATION_IDS)
+        self.assertNotIn('replace_material_file', operation_ids)
+        self.assertTrue({
+            'create_stored_file', 'list_stored_file_references',
+            'create_stored_file_deletion',
+        } <= operation_ids)
 
 
 class CanonicalSchemaInstanceTests(unittest.TestCase):
@@ -378,6 +430,12 @@ class CanonicalSchemaInstanceTests(unittest.TestCase):
         self.assertTrue(schema_errors(
             launch, dict(CONFORMING_LAUNCH, participant_count=-1)))
         self.assertTrue(schema_errors(launch, dict(CONFORMING_LAUNCH, starts_on=5)))
+        self.assertTrue(schema_errors(
+            launch, dict(CONFORMING_LAUNCH, semester='Осень')))
+        self.assertTrue(schema_errors(
+            launch, dict(CONFORMING_LAUNCH, year=999, semester='spring-0999')))
+        self.assertEqual(schema_errors(
+            launch, dict(CONFORMING_LAUNCH, year=1000, semester='spring-1000')), [])
         for broken_date in ('2026-09-31', '01.09.2026', '2026-09-01T00:00:00Z'):
             with self.subTest(date=broken_date):
                 self.assertTrue(schema_errors(
@@ -415,6 +473,10 @@ class CanonicalSchemaInstanceTests(unittest.TestCase):
             'source_launch': 5, 'design': None, 'notes': {}, 'reflection': None}))
         self.assertTrue(schema_errors(context, {
             'source_launch': None, 'design': None, 'notes': None,
+            'reflection': None}))
+        self.assertTrue(schema_errors(context, {
+            'source_launch': None, 'design': None,
+            'notes': {'5': dict(CONFORMING_NOTE, cause='legacy')},
             'reflection': None}))
 
         # The retrospective body is optional: omission, {} and explicit null are
@@ -469,6 +531,109 @@ class CanonicalSchemaInstanceTests(unittest.TestCase):
         for rejected in (transport, {'error': {'ErrorCode': 'LAUNCH_NOT_FOUND'}}):
             with self.subTest(status=422, rejected=rejected):
                 self.assertTrue(schema_errors(unprocessable, rejected))
+
+
+class ObserverTests(unittest.TestCase):
+    """Current material, copy and library JSON responses through the observer."""
+
+    def run_pair(self, method, path, *, request_body=None, response_body,
+                 status=200, headers=()):
+        body = b'' if request_body is None else json_payload(request_body)
+        request_headers = list(headers)
+        if request_body is not None and not request_headers:
+            request_headers = list(JSON_HEADERS)
+        received = []
+
+        async def app(scope, receive, send):
+            message = await receive()
+            received.append(message.get('body', b''))
+            await json_app(response_body, status=status)(scope, receive, send)
+
+        with diagnostics() as messages:
+            observed = call(
+                observing(app), method, path, body=body, headers=request_headers,
+            )
+        plain_received = []
+
+        async def plain_app(scope, receive, send):
+            message = await receive()
+            plain_received.append(message.get('body', b''))
+            await json_app(response_body, status=status)(scope, receive, send)
+
+        plain = call(
+            plain_app, method, path, body=body, headers=request_headers,
+        )
+        self.assertEqual(
+            (observed.status, observed.raw_headers, observed.body),
+            (plain.status, plain.raw_headers, plain.body),
+        )
+        self.assertEqual(received, plain_received)
+        self.assertEqual(received, [body])
+        return messages
+
+    def test_json_material_copy_and_library_responses_are_observed(self):
+        cases = [
+            ('valid material', 'GET', '/materials/5', None,
+             CONFORMING_MATERIAL, 200, None),
+            ('missing material file', 'GET', '/materials/5', None,
+             without(CONFORMING_MATERIAL, 'file'), 200,
+             ('response', 'get_material', 'InvalidData', '200')),
+            ('null material file', 'GET', '/materials/5', None,
+             dict(CONFORMING_MATERIAL, file=None), 200,
+             ('response', 'get_material', 'InvalidData', '200')),
+            ('valid JSON material create', 'POST', '/launches/5/materials',
+             {'stored_file_id': 11, 'title': 'Лекция'},
+             CONFORMING_MATERIAL, 201, None),
+            ('invalid JSON material create', 'POST', '/launches/5/materials',
+             {'title': 'Лекция'}, CONFORMING_MATERIAL, 201,
+             ('request', 'create_material', 'InvalidRequestBody', None)),
+            ('valid stored file', 'GET', '/stored-files/11', None,
+             CONFORMING_STORED_FILE, 200, None),
+            ('missing usage count', 'GET', '/stored-files/11', None,
+             without(CONFORMING_STORED_FILE, 'usage_count'), 200,
+             ('response', 'get_stored_file', 'InvalidData', '200')),
+            ('valid references array', 'GET', '/stored-files/11/references', None,
+             [CONFORMING_STORED_FILE_REFERENCE], 200, None),
+            ('empty references array', 'GET', '/stored-files/11/references', None,
+             [], 200, None),
+            ('references object instead of array', 'GET',
+             '/stored-files/11/references', None,
+             {'5': CONFORMING_STORED_FILE_REFERENCE}, 200,
+             ('response', 'list_stored_file_references', 'InvalidData', '200')),
+            ('valid launch copy', 'POST', '/launches/5/copy',
+             {'title': 'Копия', 'year': 2027, 'semester': 'spring-2027',
+              'material_ids': [5]},
+             CONFORMING_LAUNCH, 201, None),
+            ('invalid launch copy selection', 'POST', '/launches/5/copy',
+             {'title': 'Копия', 'year': 2027, 'semester': 'spring-2027',
+              'material_ids': [0]},
+             CONFORMING_LAUNCH, 201,
+             ('request', 'copy_launch', 'InvalidRequestBody', None)),
+            ('valid confirmation deletion', 'POST', '/stored-files/11/deletions',
+             {'include_referencing_materials': True},
+             CONFORMING_DELETE_MESSAGE, 200, None),
+            ('false confirmation deletion', 'POST', '/stored-files/11/deletions',
+             {'include_referencing_materials': False},
+             CONFORMING_DELETE_MESSAGE, 200,
+             ('request', 'create_stored_file_deletion', 'InvalidRequestBody', None)),
+            ('absent confirmation deletion', 'POST', '/stored-files/11/deletions',
+             {}, CONFORMING_DELETE_MESSAGE, 200,
+             ('request', 'create_stored_file_deletion', 'InvalidRequestBody', None)),
+            ('valid note', 'GET', '/notes/5', None, CONFORMING_NOTE, 200, None),
+            ('note with closed cause field', 'GET', '/notes/5', None,
+             dict(CONFORMING_NOTE, cause='legacy'), 200,
+             ('response', 'get_note', 'InvalidData', '200')),
+        ]
+        for label, method, path, request_body, response_body, status, expected in cases:
+            with self.subTest(case=label):
+                messages = self.run_pair(
+                    method, path, request_body=request_body,
+                    response_body=response_body, status=status,
+                )
+                if expected is None:
+                    self.assertEqual(messages, [])
+                else:
+                    self.assertEqual(parse_diagnostics(messages), [expected])
 
 
 class RequiredNullableTrafficTests(unittest.TestCase):
@@ -743,8 +908,7 @@ class CaptureBoundaryTests(unittest.TestCase):
 
     def test_multipart_upload_and_download_operations_are_excluded(self):
         cases = [
-            ('POST', '/launches/5/materials', MULTIPART_HEADERS),
-            ('PUT', '/materials/5/file', MULTIPART_HEADERS),
+            ('POST', '/stored-files', MULTIPART_HEADERS),
             ('GET', '/materials/5/download', []),
             ('GET', '/stored-files/5/download', []),
         ]
@@ -754,6 +918,19 @@ class CaptureBoundaryTests(unittest.TestCase):
                                 headers=headers)
                 self.assertEqual(exchange.status, 200)
                 self.assertEqual(messages, [])
+        async def consuming_app(scope, receive, send):
+            await receive()
+            await json_app(CONFORMING_MATERIAL, status=201)(scope, receive, send)
+
+        with diagnostics() as messages:
+            exchange = call(
+                observing(consuming_app), 'POST', '/launches/5/materials',
+                body=json_payload({'title': ''}), headers=JSON_HEADERS,
+            )
+        self.assertEqual(exchange.status, 201)
+        self.assertEqual(findings(messages), {
+            ('request', 'create_material', 'InvalidRequestBody'),
+        })
 
     def test_login_form_request_is_not_inspected_but_json_response_is(self):
         form_body = b'username=owner&password='
@@ -843,7 +1020,7 @@ class FailOpenTests(unittest.TestCase):
             self.assertNotIn('secret payload', message)
 
 
-DRIVER_SOURCE = '''
+DRIVER_SOURCE = r'''
 """Isolated-process probe: the real production app, real settings, scripted traffic.
 
 Started as a subprocess by tests/test_openapi_contract_validation.py with
@@ -860,7 +1037,9 @@ import base64
 import json
 import logging
 import os
+import shutil
 import sys
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -873,9 +1052,15 @@ from sqlalchemy.orm import Session
 
 import main
 import models  # noqa: F401  (registers every table on core.database.Base.metadata)
+from adapters.file_cleanup_journal import FileCleanupJournal
+from adapters.file_storage.base import StoredFileNotFound
 from core.config import settings
 from core.database import Base, get_db
-from core.depends import get_rag_service
+from core.depends import (
+    get_file_cleanup_journal,
+    get_file_storage,
+    get_rag_service,
+)
 
 LOGGER_NAME = 'core.openapi_contract_validation'
 JSON_HEADERS = [(b'content-type', b'application/json')]
@@ -908,7 +1093,31 @@ class FakeRagService:
         return {'status': 'no_sources', 'answer': '', 'sources': []}
 
 
+class FakeStorage:
+    def __init__(self):
+        self.objects = {}
+
+    def upload_file(self, key, data, content_type='application/octet-stream'):
+        self.objects[key] = (data, content_type)
+        return key
+
+    def delete_file(self, key):
+        self.objects.pop(key, None)
+
+    def get_download_url(self, key, expires_in=3600):
+        if key not in self.objects:
+            raise StoredFileNotFound('missing fake object')
+        return f'https://fake.invalid/{key}?expires={expires_in}'
+
+    def read_file(self, key):
+        if key not in self.objects:
+            raise StoredFileNotFound('missing fake object')
+        return self.objects[key][0]
+
+
 fake_rag = FakeRagService()
+fake_storage = FakeStorage()
+journal_directory = tempfile.mkdtemp(prefix='kms-observer-journal-')
 
 #: The app opens its own connections from this engine, so the schema must be
 #: selected at connection time instead of once on a single connection.
@@ -924,6 +1133,8 @@ Base.metadata.create_all(engine)
 session = Session(engine)
 main.app.dependency_overrides[get_db] = lambda: session
 main.app.dependency_overrides[get_rag_service] = lambda: fake_rag
+main.app.dependency_overrides[get_file_storage] = lambda: fake_storage
+main.app.dependency_overrides[get_file_cleanup_journal] = lambda: FileCleanupJournal(journal_directory)
 
 
 async def _invoke(scope, messages, sent):
@@ -973,6 +1184,21 @@ def bearer(token):
     return [(b'authorization', f'Bearer {token}'.encode())]
 
 
+def multipart_file(filename, content, mime, boundary='kms-observer-boundary'):
+    return (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+        f'Content-Type: {mime}\r\n\r\n'
+    ).encode() + content + f'\r\n--{boundary}--\r\n'.encode()
+
+
+def multipart_headers(boundary='kms-observer-boundary'):
+    return [(b'content-type', f'multipart/form-data; boundary={boundary}'.encode())]
+
+
+def response_json(name):
+    return json.loads(base64.b64decode(report[name]['body']))
+
+
 report = {}
 
 
@@ -990,7 +1216,7 @@ def probe():
                            'password': 'Owner-password-123'}))
     record('login_form', method='POST', path='/auth/login', headers=FORM_HEADERS,
            body=b'username=owner&password=Owner-password-123')
-    token = json.loads(base64.b64decode(report['login_form']['body']))['access_token']
+    token = response_json('login_form')['access_token']
     record('login_wrong', method='POST', path='/auth/login', headers=FORM_HEADERS,
            body=b'username=owner&password=Wrong-password-123')
 
@@ -1000,11 +1226,11 @@ def probe():
     record('malformed_json', method='POST', path='/modules', body=b'{',
            headers=JSON_HEADERS + auth)
     record('non_utf8_json', method='POST', path='/modules',
-           body=b'{"title": "\\xff", "description": ""}', headers=JSON_HEADERS + auth)
+           body=b'{"title": "\xff", "description": ""}', headers=JSON_HEADERS + auth)
     record('create_module', method='POST', path='/modules',
            body=json_body({'title': 'Module', 'description': ''}),
            headers=JSON_HEADERS + auth)
-    module_id = json.loads(base64.b64decode(report['create_module']['body']))['id']
+    module_id = response_json('create_module')['id']
     record('list_modules', method='GET', path='/modules', headers=auth)
     record('get_module', method='GET', path=f'/modules/{module_id}', headers=auth)
     record('module_not_found', method='GET', path='/modules/999999', headers=auth)
@@ -1012,25 +1238,59 @@ def probe():
     launches = f'/modules/{module_id}/launches'
     record('create_launch', method='POST', path=launches, headers=JSON_HEADERS + auth,
            body=json_body({'title': 'Launch', 'description': '', 'year': 2026,
-                           'semester': 'Осень'}))
-    launch_id = json.loads(base64.b64decode(report['create_launch']['body']))['id']
+                           'semester': 'autumn-2026'}))
+    launch_id = response_json('create_launch')['id']
     record('create_dated_launch', method='POST', path=launches,
            headers=JSON_HEADERS + auth,
            body=json_body({'title': 'Dated', 'description': '', 'year': 2026,
-                           'semester': 'Осень', 'starts_on': '2026-09-01',
+                           'semester': 'autumn-2026', 'starts_on': '2026-09-01',
                            'ends_on': '2026-09-30'}))
-    dated_id = json.loads(
-        base64.b64decode(report['create_dated_launch']['body']))['id']
+    dated_id = response_json('create_dated_launch')['id']
     record('launch_invalid_dates', method='PATCH', path=f'/launches/{dated_id}',
            headers=JSON_HEADERS + auth,
            body=json_body({'starts_on': '2026-10-01'}))
+    record('launch_semester_mismatch', method='PATCH', path=f'/launches/{dated_id}',
+           headers=JSON_HEADERS + auth, body=json_body({'year': 2025}))
+    record('launch_semester_validation', method='POST', path=launches,
+           headers=JSON_HEADERS + auth,
+           body=json_body({'title': 'Bad', 'description': '', 'year': 2026,
+                           'semester': 'autumn-26'}))
     record('launch_validation_error', method='POST', path=launches,
            headers=JSON_HEADERS + auth,
            body=json_body({'title': 'Bad', 'description': '', 'year': 2026,
-                           'semester': 'Осень', 'starts_on': '2026-09-10',
+                           'semester': 'autumn-2026', 'starts_on': '2026-09-10',
                            'ends_on': '2026-09-01'}))
     record('design_empty', method='GET', path=f'/launches/{launch_id}/design',
            headers=auth)
+
+    record('upload_file', method='POST', path='/stored-files',
+           body=multipart_file('observed.txt', b'Observed material text.\n', 'text/plain'),
+           headers=multipart_headers() + auth)
+    file_id = response_json('upload_file')['id']
+    record('create_material', method='POST', path=f'/launches/{launch_id}/materials',
+           headers=JSON_HEADERS + auth,
+           body=json_body({'stored_file_id': file_id, 'title': 'Observed material'}))
+    material_id = response_json('create_material')['id']
+    record('update_material', method='PATCH', path=f'/materials/{material_id}',
+           headers=JSON_HEADERS + auth,
+           body=json_body({'title': 'Observed material updated'}))
+    record('invalid_material_body', method='POST',
+           path=f'/launches/{launch_id}/materials', headers=JSON_HEADERS + auth,
+           body=json_body({'title': 'Missing file'}))
+    record('copy_launch', method='POST', path=f'/launches/{launch_id}/copy',
+           headers=JSON_HEADERS + auth,
+           body=json_body({'title': 'Copy', 'description': '', 'year': 2027,
+                           'semester': 'spring-2027', 'material_ids': [material_id]}))
+    record('upload_unused_file', method='POST', path='/stored-files',
+           body=multipart_file('unused.txt', b'Unused text.\n', 'text/plain'),
+           headers=multipart_headers() + auth)
+    unused_file_id = response_json('upload_unused_file')['id']
+    record('delete_unused_file', method='DELETE',
+           path=f'/stored-files/{unused_file_id}', headers=auth)
+    record('cascade_file_deletion', method='POST',
+           path=f'/stored-files/{file_id}/deletions', headers=JSON_HEADERS + auth,
+           body=json_body({'include_referencing_materials': True}))
+
     record('retrospectives_page', method='GET',
            path=f'/launches/{launch_id}/ai-retrospectives',
            query=b'limit=5&offset=0', headers=auth)
@@ -1040,8 +1300,8 @@ def probe():
            headers=[(b'authorization', b'Bearer not-a-token')])
     record('ask_untrimmed', method='POST', path='/ai/ask', headers=JSON_HEADERS + auth,
            body=json_body({'module_id': module_id, 'question': '  что такое?  '}))
-    record('multipart_without_boundary', method='POST',
-           path=f'/launches/{launch_id}/materials', body=b'broken',
+    record('multipart_without_boundary', method='POST', path='/stored-files',
+           body=b'broken',
            headers=[(b'content-type', b'multipart/form-data')] + auth)
     record('undocumented_route', method='GET', path='/no-such-route')
     record('openapi_projection', method='GET', path='/openapi.json')
@@ -1064,15 +1324,17 @@ def probe():
             CONTRACT_PATH, MAX_OBSERVED_BODY_BYTES,
         )
         contract = observers[0].kwargs['contract']
+        spec = contract.spec.read_value()
         operation_ids = {
             operation['operationId']
-            for path_item in contract.spec.read_value()['paths'].values()
+            for path_item in spec['paths'].values()
             for operation in path_item.values()
             if isinstance(operation, dict) and 'operationId' in operation
         }
         meta.update({
             'server_url': observers[0].kwargs['server_url'],
             'contract_version': str(contract.version),
+            'contract_info_version': spec.get('info', {}).get('version'),
             'contract_path': str(CONTRACT_PATH),
             'operation_count': len(operation_ids),
             'max_body_bytes': MAX_OBSERVED_BODY_BYTES,
@@ -1089,6 +1351,7 @@ finally:
     with engine.begin() as cleanup:
         cleanup.execute(sa.schema.DropSchema(schema, cascade=True))
     engine.dispose()
+    shutil.rmtree(journal_directory, ignore_errors=True)
 
 REPORT_PATH.write_text(
     json.dumps({'meta': meta, 'exchanges': report}, ensure_ascii=False),
@@ -1155,9 +1418,10 @@ class IsolatedApplicationTests(unittest.TestCase):
         self.assertIs(meta['module_imported'], True)
         self.assertEqual(meta['server_url'], 'http://127.0.0.1:8000')
         self.assertEqual(meta['contract_version'], 'OpenAPIV3.1')
+        self.assertEqual(meta['contract_info_version'], '0.1.0')
         self.assertEqual(meta['request_validator'], 'V31RequestValidator')
         self.assertEqual(meta['response_validator'], 'V31ResponseValidator')
-        self.assertEqual(meta['operation_count'], 48)
+        self.assertEqual(meta['operation_count'], 50)
         self.assertEqual(Path(meta['contract_path']), OPENAPI)
         self.assertEqual(meta['max_body_bytes'], MAX_OBSERVED_BODY_BYTES)
 
@@ -1193,6 +1457,8 @@ class IsolatedApplicationTests(unittest.TestCase):
             'invalid_module_body': {('request', 'create_module', 'InvalidRequestBody')},
             'malformed_json': {('request', 'create_module', 'RequestBodyValidationError')},
             'non_utf8_json': {('request', 'create_module', 'RequestBodyValidationError')},
+            'invalid_material_body': {('request', 'create_material', 'InvalidRequestBody')},
+            'launch_semester_validation': {('request', 'create_launch', 'InvalidRequestBody')},
             'ask_untrimmed': {('request', 'ask_ai', 'InvalidRequestBody')},
         }
         for name, response in on.items():
@@ -1202,7 +1468,10 @@ class IsolatedApplicationTests(unittest.TestCase):
         for name in ('register', 'login_form', 'login_wrong', 'create_module',
                      'list_modules', 'get_module', 'module_not_found',
                      'create_launch', 'create_dated_launch', 'launch_invalid_dates',
-                     'launch_validation_error', 'design_empty',
+                     'launch_semester_mismatch', 'launch_validation_error',
+                     'design_empty', 'upload_file', 'create_material',
+                     'update_material', 'copy_launch', 'upload_unused_file',
+                     'delete_unused_file', 'cascade_file_deletion',
                      'retrospectives_page', 'unauthorized', 'invalid_token',
                      'multipart_without_boundary', 'undocumented_route',
                      'openapi_projection', 'cors_preflight'):
@@ -1230,6 +1499,77 @@ class IsolatedApplicationTests(unittest.TestCase):
                 self.assertEqual(business['error']['ErrorCode'], 'INVALID_LAUNCH_DATES')
                 self.assertEqual(business['error']['ErrorField'], 'ends_on')
 
+                self.assertEqual(responses['launch_semester_mismatch']['status'], 422)
+                mismatch = json.loads(base64.b64decode(
+                    responses['launch_semester_mismatch']['body']))
+                self.assertEqual(set(mismatch), {'error'})
+                self.assertEqual(
+                    mismatch['error']['ErrorCode'], 'INVALID_LAUNCH_SEMESTER')
+                self.assertEqual(set(mismatch['error']), {
+                    'ErrorCode', 'ErrorMessage', 'ErrorField', 'ErrorContext',
+                })
+
+                self.assertEqual(responses['launch_semester_validation']['status'], 422)
+                invalid_semester = json.loads(base64.b64decode(
+                    responses['launch_semester_validation']['body']))
+                self.assertEqual(set(invalid_semester), {'detail'})
+                self.assertTrue(any(
+                    item['loc'][:2] == ['body', 'semester']
+                    for item in invalid_semester['detail']
+                ))
+
+                self.assertEqual(responses['upload_file']['status'], 201)
+                uploaded = json.loads(base64.b64decode(
+                    responses['upload_file']['body']))
+                self.assertEqual(set(uploaded), {
+                    'id', 'original_filename', 'mime_type', 'size_bytes',
+                    'usage_count', 'uploaded_by_id', 'deletion_pending',
+                    'indexing_status', 'indexing_error_code', 'indexed_at',
+                    'created_at',
+                })
+                self.assertEqual(uploaded['usage_count'], 0)
+                self.assertIs(uploaded['deletion_pending'], False)
+
+                self.assertEqual(responses['create_material']['status'], 201)
+                material = json.loads(base64.b64decode(
+                    responses['create_material']['body']))
+                self.assertEqual(material['stored_file_id'], uploaded['id'])
+                self.assertEqual(set(material['file']), {
+                    'id', 'original_filename', 'mime_type', 'size_bytes',
+                })
+                self.assertEqual(material['file']['original_filename'], 'observed.txt')
+                self.assertNotIn('storage_key', material)
+                self.assertNotIn('bucket', material)
+
+                self.assertEqual(responses['update_material']['status'], 200)
+                updated = json.loads(base64.b64decode(
+                    responses['update_material']['body']))
+                self.assertEqual(updated['id'], material['id'])
+                self.assertEqual(updated['title'], 'Observed material updated')
+                self.assertEqual(updated['file'], material['file'])
+
+                self.assertEqual(responses['copy_launch']['status'], 201)
+                launch_id = json.loads(base64.b64decode(
+                    responses['create_launch']['body']))['id']
+                copied = json.loads(base64.b64decode(
+                    responses['copy_launch']['body']))
+                self.assertEqual(copied['copied_from_launch_id'], launch_id)
+                self.assertEqual(copied['title'], 'Copy')
+                self.assertEqual(copied['year'], 2027)
+                self.assertEqual(copied['semester'], 'spring-2027')
+
+                self.assertEqual(responses['delete_unused_file']['status'], 200)
+                deleted = json.loads(base64.b64decode(
+                    responses['delete_unused_file']['body']))
+                self.assertIs(deleted['success'], True)
+                self.assertIsInstance(deleted['message'], str)
+
+                self.assertEqual(responses['cascade_file_deletion']['status'], 200)
+                cascaded = json.loads(base64.b64decode(
+                    responses['cascade_file_deletion']['body']))
+                self.assertIs(cascaded['success'], True)
+                self.assertIsInstance(cascaded['message'], str)
+
                 self.assertEqual(responses['login_wrong']['status'], 401)
                 self.assertIn(['www-authenticate', 'Bearer'],
                               responses['login_wrong']['headers'])
@@ -1253,13 +1593,28 @@ class IsolatedApplicationTests(unittest.TestCase):
                 )
                 self.assertEqual(responses['cors_preflight']['status'], 200)
 
+    def test_live_openapi_projection_reports_current_info_and_paths(self):
+        for mode in ('false', 'true'):
+            response = self.report(mode)['exchanges']['openapi_projection']
+            with self.subTest(mode=mode):
+                self.assertEqual(response['status'], 200)
+                projection = json.loads(base64.b64decode(response['body']))
+                self.assertEqual(projection['openapi'], '3.1.0')
+                self.assertEqual(projection['info']['version'], '0.1.0')
+                self.assertIn('/stored-files/{file_id}/deletions', projection['paths'])
+                self.assertIn('/stored-files/{file_id}/references', projection['paths'])
+                self.assertNotIn('/materials/{material_id}/file', projection['paths'])
+
     def test_diagnostics_never_contain_request_or_response_values(self):
         for name, response in self.report('true')['exchanges'].items():
             for message in response['diagnostics']:
                 with self.subTest(exchange=name):
                     for secret in ('owner@example.com', 'Owner-password-123',
                                    'Wrong-password-123', 'not-a-token',
-                                   'что такое?', '999999', 'не найден'):
+                                   'что такое?', '999999', 'не найден',
+                                   'observed.txt', 'unused.txt',
+                                   'Observed material', 'Observed material updated',
+                                   'Missing file', 'spring-2027', 'autumn-26'):
                         self.assertNotIn(secret, message)
 
 

@@ -4,9 +4,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from core.database import get_db
-from models.materials import Material
 from repositories.launches import lock_launches
-from repositories.stored_files import StoredFileRepository
 from models.modules import Module
 from models.launches import Launch
 
@@ -90,15 +88,11 @@ class ModuleRepository:
             self.db.refresh(module, with_for_update=True)
             launch_ids = list(self.db.scalars(select(Launch.id).where(Launch.module_id == module_id).order_by(Launch.id)).all())
             lock_launches(self.db, launch_ids)
-            file_ids = list(self.db.scalars(select(Material.stored_file_id).join(Launch, Material.launch_id == Launch.id).where(Launch.module_id == module_id).distinct().order_by(Material.stored_file_id)).all())
-            files = StoredFileRepository(self.db)
-            files.lock_files(file_ids)
             self.db.delete(module)
             self.db.flush()
-            files.mark_unused_files(file_ids)
             self.db.commit()
         except SQLAlchemyError:
             self.db.rollback()
             raise
 
-        return file_ids
+        return True

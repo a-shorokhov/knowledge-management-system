@@ -8,6 +8,7 @@ import {
   API,
   createRequestLog,
   makeModule,
+  monitorStoredFileRequests,
   openModuleDialog,
   renderModules,
   toModuleMap,
@@ -15,94 +16,119 @@ import {
 
 const ux = makeModule(1, { title: 'UX/UI', description: 'Проектирование интерфейсов' });
 
-function deletedPaths(log: ReturnType<typeof createRequestLog>): string[] {
-  return log.requests.filter((entry) => entry.method === 'DELETE').map((entry) => entry.path);
-}
-
-function businessError(status: number, ErrorCode: string, ErrorMessage: string, context: unknown) {
+function businessError(status: number, code: string, message: string) {
   return HttpResponse.json(
-    { error: { ErrorCode, ErrorMessage, ErrorField: null, ErrorContext: context } },
+    {
+      error: {
+        ErrorCode: code,
+        ErrorMessage: message,
+        ErrorField: null,
+        ErrorContext: null,
+      },
+    },
     { status },
   );
 }
 
+async function settleRequests(): Promise<void> {
+  for (let turn = 0; turn < 6; turn += 1) {
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+  }
+}
+
+function storedFileRequests(log: ReturnType<typeof createRequestLog>): string[] {
+  return log.requests
+    .filter((entry) => entry.path.startsWith('/stored-files'))
+    .map((entry) => `${entry.method} ${entry.path}`);
+}
+
 /**
- * R08 on the module (parent) surface: only the authoritative FILE_IN_USE response
- * protects a shared file. A `409 FILE_DELETION_CONFLICT` is a retryable cleanup
- * conflict, so the warning and the retry for the exact same file must survive it,
- * and the retry must never repeat the committed module DELETE.
+ * A failed parent DELETE keeps the module and is never followed by synthetic
+ * stored-file cleanup. Only an explicit parent retry can finish the deletion.
  */
-describe('module delete — file cleanup conflict', () => {
-  it('keeps the same file retryable after a FILE_DELETION_CONFLICT and finishes the cleanup', async () => {
-    const user = userEvent.setup();
-    const log = createRequestLog();
-    let listCalls = 0;
-    let fileDeleteAttempts = 0;
+describe('module delete — parent failure recovery', () => {
+  for (const { status, code, message } of [
+    {
+      status: 503,
+      code: 'CONTENT_DELETION_FAILED',
+      message: 'Не удалось удалить ресурс',
+    },
+    {
+      status: 409,
+      code: 'RELATED_DATA_CHANGED',
+      message: 'Данные изменились, обновите страницу и повторите',
+    },
+  ]) {
+    it(`keeps the module and retries only the parent explicitly after ${code}`, async () => {
+      const user = userEvent.setup();
+      const log = createRequestLog();
+      let listCalls = 0;
+      let deleteAttempts = 0;
+      let committed = false;
 
-    server.use(
-      http.get(`${API}/modules`, async ({ request }) => {
-        await log.record(request);
-        listCalls += 1;
+      monitorStoredFileRequests(log);
+      server.use(
+        http.get(`${API}/modules`, async ({ request }) => {
+          await log.record(request);
+          listCalls += 1;
 
-        return HttpResponse.json(listCalls > 1 ? {} : toModuleMap([ux]));
-      }),
-      http.get(`${API}/modules/:moduleId/launches`, async ({ request }) => {
-        await log.record(request);
+          return HttpResponse.json(committed ? {} : toModuleMap([ux]));
+        }),
+        http.get(`${API}/modules/:moduleId/launches`, async ({ request }) => {
+          await log.record(request);
 
-        return HttpResponse.json({});
-      }),
-      http.delete(`${API}/modules/:moduleId`, async ({ request }) => {
-        await log.record(request);
+          return HttpResponse.json({});
+        }),
+        http.delete(`${API}/modules/:moduleId`, async ({ request }) => {
+          await log.record(request);
+          deleteAttempts += 1;
 
-        return businessError(
-          503,
-          'FILE_CLEANUP_FAILED',
-          'Ресурс удалён, но очистка файлов не завершена',
-          { file_ids: [501] },
-        );
-      }),
-      http.delete(`${API}/stored-files/:fileId`, async ({ request }) => {
-        await log.record(request);
-        fileDeleteAttempts += 1;
+          if (deleteAttempts === 1) {
+            return businessError(status, code, message);
+          }
 
-        if (fileDeleteAttempts === 1) {
-          return businessError(409, 'FILE_DELETION_CONFLICT', 'Конфликт удаления файла', {
-            file_id: 501,
-          });
-        }
+          committed = true;
 
-        return HttpResponse.json({ success: true, message: 'Файл удалён' });
-      }),
-    );
+          return HttpResponse.json({ success: true, message: 'Модуль удалён' });
+        }),
+      );
 
-    renderModules();
-    await screen.findByTestId('module-card-1');
+      renderModules();
+      await screen.findByTestId('module-card-1');
 
-    const dialog = await openModuleDialog(user, 1, 'delete');
+      const dialog = await openModuleDialog(user, 1, 'delete');
+      await user.click(within(dialog).getByRole('button', { name: /^Удалить/ }));
 
-    await user.click(within(dialog).getByRole('button', { name: /^Удалить/ }));
+      await waitFor(() => expect(deleteAttempts).toBe(1));
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(screen.getByTestId('module-card-1')).toBeInTheDocument();
+      expect(log.paths('DELETE')).toEqual(['/modules/1']);
+      expect(storedFileRequests(log)).toEqual([]);
 
-    const warningTitle = await screen.findByText('Ресурс удалён, но очистка файлов не завершена');
+      await settleRequests();
+      expect(deleteAttempts).toBe(1);
+      expect(screen.getByTestId('module-card-1')).toBeInTheDocument();
 
-    expect(warningTitle).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByTestId('module-card-1')).toBeNull());
+      const listCallsBeforeRetry = listCalls;
+      const stillOpen = screen.queryByRole('dialog');
 
-    // The first post-commit file cleanup hits a conflict instead of deleting.
-    await user.click(screen.getByRole('button', { name: 'Повторить' }));
+      if (stillOpen) {
+        await user.click(within(stillOpen).getByRole('button', { name: /^Удалить/ }));
+      } else {
+        const reopened = await openModuleDialog(user, 1, 'delete');
+        await user.click(within(reopened).getByRole('button', { name: /^Удалить/ }));
+      }
 
-    await waitFor(() => expect(deletedPaths(log)).toEqual(['/modules/1', '/stored-files/501']));
+      await waitFor(() => expect(screen.queryByTestId('module-card-1')).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    expect(screen.queryByText(/используется/i)).toBeNull();
-    expect(screen.getByText('Ресурс удалён, но очистка файлов не завершена')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Повторить' })).toBeInTheDocument();
-
-    // The resolved conflict finishes that same file and clears the warning.
-    await user.click(screen.getByRole('button', { name: 'Повторить' }));
-
-    await waitFor(() =>
-      expect(screen.queryByText('Ресурс удалён, но очистка файлов не завершена')).toBeNull(),
-    );
-
-    expect(deletedPaths(log)).toEqual(['/modules/1', '/stored-files/501', '/stored-files/501']);
-  });
+      expect(deleteAttempts).toBe(2);
+      expect(log.paths('DELETE')).toEqual(['/modules/1', '/modules/1']);
+      expect(listCalls).toBeGreaterThan(listCallsBeforeRetry);
+      expect(storedFileRequests(log)).toEqual([]);
+      expect(screen.queryByText(/очистк.*файл|очистка файлов/i)).toBeNull();
+    });
+  }
 });

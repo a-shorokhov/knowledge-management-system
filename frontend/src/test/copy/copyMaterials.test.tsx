@@ -18,7 +18,7 @@ import {
 } from './copyFixtures';
 
 describe('copy launch — materials step (08)', () => {
-  it('lists selectable materials by position then id with filename labels', async () => {
+  it('lists selectable materials by position then id with nested file filenames', async () => {
     const controller = serveCopyWizard();
 
     renderCopy(materialsRoute, controller);
@@ -32,11 +32,14 @@ describe('copy launch — materials step (08)', () => {
       'copy-material-1004',
     ]);
     expect(materialRow(1001)).toHaveTextContent('Программа (programma.pdf)');
+    expect(materialRow(1002)).toHaveTextContent('Презентация (prezentaciya.pdf)');
     expect(materialRow(1003)).toHaveTextContent('Задание (zadanie.pdf)');
-    expect(materialRow(1002)).toHaveTextContent(/^Презентация$/);
+    expect(materialRow(1004)).toHaveTextContent('Обратная связь (otzyv.pdf)');
+    expect(controller.log.requests.some((entry) => entry.path.startsWith('/stored-files'))).toBe(false);
   });
 
   it('keeps feedback visible, unchecked, disabled and outside the selectable count', async () => {
+    const user = userEvent.setup();
     const controller = serveCopyWizard();
 
     renderCopy(materialsRoute, controller);
@@ -49,16 +52,31 @@ describe('copy launch — materials step (08)', () => {
     expect(feedback).not.toBeChecked();
     expect(materialRow(1004)).toHaveTextContent('Не копируется');
     expect(selectionCount()).toHaveTextContent(/^Выбрано \d+ из 3$/);
+
+    await user.click(screen.getByRole('button', { name: /Выбрать все/i }));
+    expect(selectionCount()).toHaveTextContent('Выбрано 3 из 3');
+
+    await user.click(feedback);
+    expect(feedback).not.toBeChecked();
+    expect(selectionCount()).toHaveTextContent('Выбрано 3 из 3');
+
+    feedback.focus();
+    await user.keyboard(' ');
+    expect(feedback).not.toBeChecked();
+    expect(selectionCount()).toHaveTextContent('Выбрано 3 из 3');
   });
 
-  it('keeps every material selectable when the stored-file read fails', async () => {
+  it('renders nested MaterialResponse.file metadata without any stored-files enrichment read', async () => {
     const user = userEvent.setup();
     const controller = serveCopyWizard();
+    let storedFileReads = 0;
 
     server.use(
-      http.get(`${API}/stored-files`, () =>
-        HttpResponse.json({ detail: 'upstream unavailable' }, { status: 503 }),
-      ),
+      http.get(`${API}/stored-files`, () => {
+        storedFileReads += 1;
+
+        return HttpResponse.json({ detail: 'stored-files enrichment is unavailable' }, { status: 503 });
+      }),
     );
 
     renderCopy(materialsRoute, controller);
@@ -66,12 +84,16 @@ describe('copy launch — materials step (08)', () => {
     await screen.findByRole('heading', { name: 'Перенос материалов' });
 
     expect(materialRows()).toHaveLength(4);
-    expect(materialRow(1001)).toHaveTextContent(/^Программа$/);
+    expect(materialRow(1001)).toHaveTextContent('Программа (programma.pdf)');
+    expect(materialRow(1002)).toHaveTextContent('Презентация (prezentaciya.pdf)');
+    expect(materialRow(1003)).toHaveTextContent('Задание (zadanie.pdf)');
     expect(materialCheckbox(1001)).toBeEnabled();
 
     await user.click(materialCheckbox(1001));
 
     expect(materialCheckbox(1001)).toBeChecked();
+    expect(storedFileReads).toBe(0);
+    expect(controller.log.requests.some((entry) => entry.path.startsWith('/stored-files'))).toBe(false);
   });
 
   it('supports select all and select none over the eligible rows only', async () => {
@@ -99,6 +121,7 @@ describe('copy launch — materials step (08)', () => {
     expect(selectionCount()).toHaveTextContent('Выбрано 0 из 3');
     expect(materialCheckbox(1001)).not.toBeChecked();
     expect(materialCheckbox(1003)).not.toBeChecked();
+    expect(materialCheckbox(1004)).not.toBeChecked();
     expect(materialCheckbox(1004)).toBeDisabled();
   });
 
@@ -146,5 +169,6 @@ describe('copy launch — materials step (08)', () => {
     expect(await screen.findByRole('button', { name: /Повторить/i })).toBeInTheDocument();
     expect(screen.queryAllByTestId(/^copy-material-/)).toHaveLength(0);
     expect(screen.queryByText(/Выбрано 0 из 0/)).toBeNull();
+    expect(controller.log.requests.some((entry) => entry.path.startsWith('/stored-files'))).toBe(false);
   });
 });

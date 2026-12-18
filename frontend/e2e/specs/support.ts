@@ -66,17 +66,34 @@ export interface SemesterChoice {
 }
 
 /**
- * Picks the first offered semester (spring/autumn with a year) and derives the
- * year the client must submit from its visible label, not from a hard-coded year.
+ * Picks a canonical semester option and derives the matching calendar year from
+ * the settled control value (falling back to the visible label for season-year
+ * select shapes), never hard-coding a year or creating a mismatched pair.
  */
 export async function chooseSemester(page: Page): Promise<SemesterChoice> {
   const select = page.getByLabel('Семестр');
 
   await expect(select).toBeVisible();
-  await select.selectOption({ index: 1 });
 
-  const value = await select.inputValue();
-  const label = await select.evaluate((element) => {
+  const options = await select.locator('option').evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const option = node as unknown as { value: string; textContent: string | null; disabled: boolean };
+
+      return { value: option.value, label: option.textContent?.trim() ?? '', disabled: option.disabled };
+    }),
+  );
+  const choice =
+    options.find((option) => !option.disabled && /^(spring|autumn)-\d{4}$/.test(option.value)) ??
+    options.find((option) => !option.disabled && option.value !== '');
+
+  if (choice === undefined) {
+    throw new Error('В форме запуска нет доступного варианта семестра');
+  }
+
+  await select.selectOption(choice.value);
+
+  const rawValue = await select.inputValue();
+  const rawLabel = await select.evaluate((element) => {
     const selectElement = element as unknown as {
       selectedOptions: ArrayLike<{ textContent: string | null }>;
     };
@@ -84,29 +101,36 @@ export async function chooseSemester(page: Page): Promise<SemesterChoice> {
 
     return option?.textContent?.trim() ?? '';
   });
-  const match = /(\d{4})/.exec(label);
-  const rawYear = match?.[1];
+  const canonical = /^(spring|autumn)-(\d{4})$/.exec(rawValue);
+  const labelYear = /(\d{4})/.exec(rawLabel)?.[1];
+  const labelSeason = /весн/i.test(rawLabel) ? 'spring' : /осен/i.test(rawLabel) ? 'autumn' : null;
 
-  if (rawYear === undefined) {
-    throw new Error(`Не удалось определить год из варианта семестра «${label}»`);
+  if (canonical !== null) {
+    return { value: canonical[0], year: Number(canonical[2]) };
   }
 
-  return { value, year: Number(rawYear) };
+  if (labelYear !== undefined && labelSeason !== null) {
+    return { value: `${labelSeason}-${labelYear}`, year: Number(labelYear) };
+  }
+
+  throw new Error(`Не удалось определить канонический семестр и год из варианта «${rawLabel}»`);
 }
 
-/** Mirrors the contract rule: a year must be reviewable before commit. */
+/** Mirrors the contract rule: canonical year/semester must be consistent before commit. */
 export async function fillYearIfEditable(page: Page, year: number): Promise<void> {
-  const field = page.getByLabel('Год', { exact: true });
+  const field = page.getByLabel(/^Год( запуска)?$/);
 
   if ((await field.count()) === 0) {
     return;
   }
 
-  if (await field.isEditable()) {
-    await field.fill(String(year));
+  const first = field.first();
+
+  if (await first.isEditable()) {
+    await first.fill(String(year));
   }
 
-  await expect(field).toHaveValue(String(year));
+  await expect(first).toHaveValue(String(year));
 }
 
 export async function openActionsMenu(page: Page, triggerTestId: string): Promise<Locator> {
@@ -177,4 +201,145 @@ export async function waitForLaunchByTitle(
   }
 
   throw new Error(`Запуск «${title}» не появился в API за ${String(timeoutMs)} мс`);
+}
+
+/** Top-level workspace tab/step control: links on routed tabs, buttons on local tabs. */
+export function workspaceTabControl(page: Page, name: RegExp | string): Locator {
+  return page.getByRole('link', { name }).or(page.getByRole('tab', { name })).or(page.getByRole('button', { name })).first();
+}
+
+export async function clickWorkspaceTab(page: Page, name: RegExp | string): Promise<void> {
+  const control = workspaceTabControl(page, name);
+
+  await expect(control).toBeVisible();
+  await control.click();
+}
+
+/** Deepest row-like container holding the unique text and its named action control. */
+export function itemRow(page: Page, text: string, actionName: RegExp): Locator {
+  const action = page.getByRole('button', { name: actionName }).or(page.getByRole('link', { name: actionName }));
+
+  return page
+    .locator('article, li, tr, [role="listitem"], div, section')
+    .filter({ hasText: text })
+    .filter({ has: action })
+    .last();
+}
+
+export function rowAction(page: Page, text: string, actionName: RegExp): Locator {
+  return itemRow(page, text, actionName)
+    .getByRole('button', { name: actionName })
+    .or(itemRow(page, text, actionName).getByRole('link', { name: actionName }))
+    .first();
+}
+
+export async function openItemMenu(
+  page: Page,
+  text: string,
+  actionName: RegExp,
+): Promise<{ trigger: Locator; menu: Locator }> {
+  const trigger = rowAction(page, text, actionName);
+
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  const menu = page.getByRole('menu').last();
+
+  await expect(menu).toBeVisible();
+
+  return { trigger, menu };
+}
+
+/** Selects by exact/contains label first, then by value (for id-backed options). */
+export async function selectOptionByLabelOrValue(select: Locator, label: string, value: string): Promise<void> {
+  const options = await select.locator('option').evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const option = node as unknown as { value: string; textContent: string | null };
+
+      return { value: option.value, label: option.textContent?.trim() ?? '' };
+    }),
+  );
+  const byLabel = options.find((option) => option.label === label);
+  const byContains = options.find((option) => option.label.includes(label));
+  const byValue = options.find((option) => option.value === value);
+
+  if (byLabel) {
+    await select.selectOption(byLabel.value);
+
+    return;
+  }
+
+  if (byContains) {
+    await select.selectOption(byContains.value);
+
+    return;
+  }
+
+  if (byValue) {
+    await select.selectOption(byValue.value);
+
+    return;
+  }
+
+  throw new Error(`В списке нет варианта «${label}» (${value})`);
+}
+
+export interface UiNoteInput {
+  title: string;
+  content: string;
+  problem?: string;
+  solution?: string;
+  priority?: 'low' | 'medium' | 'high';
+  status?: 'open' | 'in_progress' | 'done';
+  material?: { id: number; title: string };
+}
+
+/** Fills and submits the real «Новая заметка» dialog, waiting for the mutation response. */
+export async function createNoteViaUi(page: Page, input: UiNoteInput): Promise<void> {
+  const createButtons = page
+    .getByRole('button', { name: 'Новая заметка' })
+    .or(page.getByRole('link', { name: 'Новая заметка' }));
+
+  await expect(createButtons.first()).toBeVisible();
+  await createButtons.first().click();
+  const dialog = page.getByRole('dialog');
+
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel(/^Заголовок$/).fill(input.title);
+  await dialog.getByLabel(/^(Что произошло|Содержание|Текст заметки)$/).fill(input.content);
+
+  if (input.problem !== undefined) {
+    await dialog.getByLabel(/^Проблема$/).fill(input.problem);
+  }
+
+  if (input.solution !== undefined) {
+    await dialog.getByLabel(/^Предлагаемое решение$/).fill(input.solution);
+  }
+
+  if (input.priority !== undefined) {
+    await dialog.getByLabel(/^Приоритет$/).selectOption(input.priority);
+  }
+
+  if (input.status !== undefined) {
+    await dialog.getByLabel(/^Статус$/).selectOption(input.status);
+  }
+
+  if (input.material !== undefined) {
+    await selectOptionByLabelOrValue(
+      dialog.getByLabel(/^Материал$/),
+      input.material.title,
+      String(input.material.id),
+    );
+  }
+
+  const response = page.waitForResponse((candidate) => {
+    const url = new URL(candidate.url());
+
+    return candidate.request().method() === 'POST' && /\/launches\/\d+\/notes$/.test(url.pathname);
+  });
+
+  await dialog.getByRole('button', { name: /^(Сохранить|Создать)$/ }).click();
+  const resolved = await response;
+
+  expect(resolved.status()).toBe(201);
+  await expect(dialog).toBeHidden();
 }

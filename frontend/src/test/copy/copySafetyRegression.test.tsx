@@ -11,18 +11,18 @@ import {
   DRAFT_TITLE,
   addCreatedCandidate,
   checkAgain,
-  copiedMaterials,
   expectNoCopySuccess,
   fieldsRoute,
   findRecoveryRegion,
   goToMaterialsStep,
+  makeMaterial,
   materialCheckbox,
+  nonCopyMutations,
   recoveryRegion,
   renderCopy,
   serveCopyWizard,
   submitButton,
 } from './copyFixtures';
-
 
 type Controller = ReturnType<typeof serveCopyWizard>;
 
@@ -49,9 +49,9 @@ function overrideCopy(
 }
 
 /**
- * R02: a launch is only the created copy when the submitted fields match. Neither
- * a same-source look-alike nor a destination row of another launch may ever be
- * adopted, pruned or followed by a success state.
+ * R02: a launch is only the created copy when the submitted fields match. A
+ * post-dispatch look-alike of another semester/date range may never be adopted,
+ * and a foreign destination row is never proof of a successful readback.
  */
 describe('copy launch — wrong-copy and wrong-row safety', () => {
   it('refuses a post-dispatch candidate whose semester and dates differ from the submitted copy', async () => {
@@ -90,43 +90,47 @@ describe('copy launch — wrong-copy and wrong-row safety', () => {
     expect(within(recovery).queryByRole('button', { name: CONFIRM_CANDIDATE })).toBeNull();
     expect(controller.copyPosts()).toBe(1);
     expect(controller.destinationReads()).toBe(0);
-    expect(controller.log.paths('DELETE')).toHaveLength(0);
+    expect(controller.materialDeletes()).toHaveLength(0);
+    expect(nonCopyMutations(controller)).toEqual([]);
     expectNoCopySuccess();
   });
 
-  it('stops before deleting a matching unselected row that belongs to another launch', async () => {
+  it('does not treat a foreign destination row as proof and leaves the state unresolved without mutations', async () => {
     const user = userEvent.setup();
-    const destination = copiedMaterials().map((material) =>
-      material.copied_from_material_id === 1002
-        ? { ...material, launch_id: COPY_LAUNCH_ID + 40 }
-        : material,
-    );
-    const controller = serveCopyWizard({ destinationMaterials: destination });
+    const foreignCopy = makeMaterial(COPY_LAUNCH_ID + 40, 2101, {
+      title: 'Копия: Программа',
+      kind: 'plan',
+      position: 1,
+      stored_file_id: 5001,
+      copied_from_material_id: 1001,
+    });
+    const controller = serveCopyWizard({
+      destinationMaterials: [{ ...foreignCopy, launch_id: COPY_LAUNCH_ID + 40 }],
+    });
 
     renderCopy(fieldsRoute, controller);
     await goToMaterialsStep(user);
 
-    // 1002 stays unselected, so its copy is the row the wizard would prune.
+    // 1001 stays selected; 1002/1003 are not part of the submitted subset.
     await user.click(materialCheckbox(1002));
+    await user.click(materialCheckbox(1003));
     await user.click(submitButton());
 
-    await waitFor(() => {
-      expect(
-        screen.queryByTestId('copy-recovery') !== null ||
-          screen.queryByText(/успешно создан/i) !== null,
-      ).toBe(true);
-    });
-
-    expect(controller.copyPosts()).toBe(1);
-    expect(controller.log.paths('DELETE')).toEqual([]);
-    expectNoCopySuccess();
+    await waitFor(() => expect(controller.copyPosts()).toBe(1));
 
     const recovery = await findRecoveryRegion();
 
-    expect(controller.materialDeletes()).toHaveLength(0);
+    expectNoCopySuccess();
+    expect(controller.copyPosts()).toBe(1);
+    expect(controller.destinationReads()).toBeGreaterThanOrEqual(1);
+    expect(controller.log.paths('DELETE')).toEqual([]);
+    expect(controller.materialDeletes()).toEqual([]);
+    expect(controller.fileDeletes()).toEqual([]);
+    expect(nonCopyMutations(controller)).toEqual([]);
 
     const reports = within(recovery).getAllByRole('status');
 
     expect(reports.some((node) => (node.textContent ?? '').trim().length > 0)).toBe(true);
+    expect(screen.queryByText(/успешно создан/i)).toBeNull();
   });
 });

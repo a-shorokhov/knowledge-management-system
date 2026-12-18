@@ -2,7 +2,6 @@ import { screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
-import { CopyMaterials } from '../../components/CopyMaterials';
 import { LoginPage } from '../../pages/LoginPage';
 import { paths } from '../../routes/routes';
 import { renderWithProviders } from '../renderWithProviders';
@@ -12,7 +11,8 @@ import {
   renderApp,
   serveModuleArea,
   SOURCE_LAUNCH_ID,
-  toMaterialMap,
+  WORKSPACE_LAUNCH_ID,
+  workspacePaths,
 } from './a11yFixtures';
 
 describe('accessible labels', () => {
@@ -93,29 +93,81 @@ describe('accessible labels', () => {
     expect(await screen.findByLabelText('Источник копирования')).toHaveValue('Запуск 10');
   });
 
-  it('names material checkboxes by title and filename and disables feedback rows', () => {
+  it('names material checkboxes by title and filename and disables feedback rows', async () => {
+    const user = userEvent.setup();
     const materials = [
-      makeMaterial(SOURCE_LAUNCH_ID, 1001, { title: 'Программа', position: 0 }),
-      makeMaterial(SOURCE_LAUNCH_ID, 1002, { title: 'Чтение', kind: 'reading', position: 1 }),
-      makeMaterial(SOURCE_LAUNCH_ID, 1003, { title: 'Обратная связь', kind: 'feedback', position: 2 }),
+      makeMaterial(SOURCE_LAUNCH_ID, 1001, {
+        title: 'Программа',
+        position: 0,
+        file: { original_filename: 'plan.txt' },
+      }),
+      makeMaterial(SOURCE_LAUNCH_ID, 1002, {
+        title: 'Чтение',
+        kind: 'reading',
+        position: 1,
+        stored_file_id: 9102,
+      }),
+      makeMaterial(SOURCE_LAUNCH_ID, 1003, {
+        title: 'Обратная связь',
+        kind: 'feedback',
+        position: 2,
+        stored_file_id: 9103,
+      }),
     ];
 
-    renderWithProviders(
-      <CopyMaterials
-        materials={toMaterialMap(materials)}
-        selectedMaterialIds={[1001]}
-        originalFilenames={new Map([[1001, 'plan.txt']])}
-        onToggle={() => undefined}
-      />,
-    );
+    serveModuleArea({ materials: { [SOURCE_LAUNCH_ID]: materials } });
+    renderApp(paths.copyFields(MODULE_ID, SOURCE_LAUNCH_ID));
 
-    expect(screen.getByRole('checkbox', { name: 'Программа (plan.txt)' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Чтение' })).not.toBeChecked();
+    await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
+    await user.click(screen.getByRole('link', { name: 'Материалы' }));
+
+    const program = await screen.findByRole('checkbox', { name: 'Программа (plan.txt)' });
+    await user.click(screen.getByRole('button', { name: 'Снять выбор' }));
+    await user.click(program);
+
+    expect(program).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Чтение (file-9102.txt)' })).not.toBeChecked();
 
     const feedback = screen.getByRole('checkbox', { name: /Обратная связь/ });
     expect(feedback).toBeDisabled();
     expect(feedback).not.toBeChecked();
     expect(screen.getByText('Не копируется')).toBeInTheDocument();
     expect(screen.getByText('Выбрано 1 из 2')).toBeInTheDocument();
+  });
+
+  it('keeps the sidebar entries disabled and labels the workspace tabs on a launch route', async () => {
+    serveModuleArea();
+    renderApp(workspacePaths.overview(MODULE_ID, WORKSPACE_LAUNCH_ID));
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: `Запуск ${WORKSPACE_LAUNCH_ID}` }),
+    ).toBeInTheDocument();
+
+    const navigation = screen.getByRole('navigation', { name: 'Основная навигация' });
+    expect(within(navigation).getByRole('link', { name: 'Модули' })).toBeInTheDocument();
+    expect(within(navigation).getByRole('button', { name: 'Библиотека' })).toBeDisabled();
+    expect(within(navigation).getByRole('button', { name: 'Ассистент' })).toBeDisabled();
+
+    const tabs =
+      screen.queryByRole('navigation', { name: 'Разделы запуска' }) ??
+      screen.queryByRole('tablist', { name: 'Разделы запуска' });
+    expect(tabs).not.toBeNull();
+
+    for (const label of [
+      'Основные сведения',
+      'Форма запуска',
+      'Разделы и материалы',
+      'Заметки',
+      'Рефлексия',
+    ]) {
+      const group = tabs as unknown as HTMLElement;
+      const link = within(group).queryByRole('link', { name: label });
+      const tab = link ?? within(group).getByRole('tab', { name: label });
+      expect(tab).toBeInTheDocument();
+    }
+
+    expect(screen.queryByRole('tab', { name: /Библиотек/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Библиотек/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Ассистент/i })).not.toBeInTheDocument();
   });
 });

@@ -4,20 +4,28 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from core.exceptions import (
     ContentDeletionFailedException,
     InvalidLaunchDatesException,
-    FileCleanupFailedException,
+    InvalidLaunchSemesterException,
     FileUnavailableForCopyException,
     LaunchNotFoundException,
+    MaterialNotCopyableException,
+    MaterialNotFoundInLaunchException,
     ModuleNotFoundException,
     RelatedDataChangedException,
 )
-from repositories.launches import InvalidLaunchDatesError, LaunchRepository
+from repositories.launches import (
+    InvalidLaunchDatesError,
+    InvalidLaunchSemesterError,
+    LaunchMaterialNotCopyableError,
+    LaunchMaterialNotFoundError,
+    LaunchRepository,
+    launch_semester_matches,
+)
 from repositories.modules import ModuleRepository
 from repositories.launch_designs import LaunchDesignRepository
 from repositories.launch_reflections import LaunchReflectionRepository
 from repositories.notes import NoteRepository
 from repositories.stored_files import FileUnavailableError
-from services.stored_files import StoredFileService
-from schemas.launches import CreateLaunchRequest, UpdateLaunchRequest
+from schemas.launches import CreateLaunchRequest, LaunchCopyRequest, UpdateLaunchRequest
 
 
 class LaunchService:
@@ -25,24 +33,26 @@ class LaunchService:
         self,
         repository: LaunchRepository = Depends(),
         modules: ModuleRepository = Depends(),
-        files: StoredFileService = Depends(),
         designs: LaunchDesignRepository = Depends(),
         notes: NoteRepository = Depends(),
         reflections: LaunchReflectionRepository = Depends(),
     ):
         self.repository = repository
-        self.files = files
         self.modules = modules
         self.designs = designs
         self.notes = notes
         self.reflections = reflections
 
     def create_launch(self, module_id: int, user_id: int, data: CreateLaunchRequest):
+        if not launch_semester_matches(data.year, data.semester):
+            raise InvalidLaunchSemesterException()
         if self.modules.get_module_by_id(module_id, user_id) is None:
             raise ModuleNotFoundException()
 
         try:
             launch = self.repository.create_launch(module_id, data.model_dump())
+        except InvalidLaunchSemesterError:
+            raise InvalidLaunchSemesterException()
         except IntegrityError:
             raise RelatedDataChangedException()
 
@@ -86,6 +96,8 @@ class LaunchService:
             launch = self.repository.edit_launch(launch_id, user_id, data.model_dump(exclude_unset=True))
         except InvalidLaunchDatesError:
             raise InvalidLaunchDatesException() from None
+        except InvalidLaunchSemesterError:
+            raise InvalidLaunchSemesterException() from None
         except IntegrityError:
             raise RelatedDataChangedException()
 
@@ -96,26 +108,21 @@ class LaunchService:
 
     def delete_launch(self, launch_id: int, user_id: int):
         try:
-            file_ids = self.repository.delete_launch(launch_id, user_id)
+            deleted = self.repository.delete_launch(launch_id, user_id)
         except IntegrityError:
             raise RelatedDataChangedException()
         except SQLAlchemyError:
             raise ContentDeletionFailedException()
 
-        if file_ids is None:
+        if not deleted:
             raise LaunchNotFoundException()
-
-        try:
-            self.files.delete_unused_files(file_ids, user_id)
-        except FileCleanupFailedException as exc:
-            raise FileCleanupFailedException(
-                exc.detail["ErrorContext"]["file_ids"],
-                prefix="Запуск и его содержимое удалены. ",
-            ) from None
 
         return {"success": True, "message": "Запуск и его содержимое удалены"}
 
-    def copy_launch(self, launch_id: int, user_id: int, data: CreateLaunchRequest):
+    def copy_launch(self, launch_id: int, user_id: int, data: LaunchCopyRequest):
+        if not launch_semester_matches(data.year, data.semester):
+            raise InvalidLaunchSemesterException()
+        material_ids = getattr(data, "material_ids", None)
         try:
             with self.repository.transaction():
                 source = self.repository.get_copy_source(launch_id, user_id)
@@ -123,7 +130,7 @@ class LaunchService:
                     raise LaunchNotFoundException()
                 source_design = self.repository.get_copy_design(launch_id)
                 source_sections = self.repository.get_copy_sections(launch_id)
-                source_materials = self.repository.get_copy_materials(launch_id)
+                source_materials = self.repository.get_copy_materials(launch_id, material_ids)
                 sections = {
                     section["id"]: {"title": section["title"], "description": section["description"], "position": section["position"]}
                     for section in source_sections
@@ -138,10 +145,16 @@ class LaunchService:
                     "copied_from_material_id": material["id"],
                 } for material in source_materials]
                 launch = self.repository.save_launch_copy({
-                    **data.model_dump(),
+                    **data.model_dump(exclude={"material_ids"}),
                     "module_id": source["module_id"],
                     "copied_from_launch_id": source["id"],
                 }, sections, materials, source_design)
+        except InvalidLaunchSemesterError:
+            raise InvalidLaunchSemesterException() from None
+        except LaunchMaterialNotFoundError:
+            raise MaterialNotFoundInLaunchException() from None
+        except LaunchMaterialNotCopyableError:
+            raise MaterialNotCopyableException() from None
         except FileUnavailableError:
             raise FileUnavailableForCopyException()
         except IntegrityError:

@@ -14,6 +14,7 @@ import {
   fillCopyFields,
   fixtureSourceMaterials,
   goToMaterialsStep,
+  nonCopyMutations,
   renderCopy,
   selectionCount,
   serveCopyWizard,
@@ -130,18 +131,8 @@ describe('copy launch — durable intent', () => {
   it('fails closed with an inline error when the attempt journal cannot be persisted', async () => {
     const user = userEvent.setup();
     const controller = serveCopyWizard();
-    const originalSetItem = Storage.prototype.setItem;
-
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
-      this: Storage,
-      key: string,
-      value: string,
-    ) {
-      if (key.startsWith('kms.copy-attempt.v1')) {
-        throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
-      }
-
-      originalSetItem.call(this, key, value);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
     });
 
     renderCopy(fieldsRoute, controller);
@@ -151,6 +142,7 @@ describe('copy launch — durable intent', () => {
 
     expect(controller.copyPosts()).toBe(0);
     expect(controller.log.paths('POST')).toHaveLength(0);
+    expect(nonCopyMutations(controller)).toEqual([]);
 
     const notices = [...screen.queryAllByRole('alert'), ...screen.queryAllByRole('status')];
 

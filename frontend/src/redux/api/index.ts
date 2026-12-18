@@ -1,17 +1,30 @@
 import { kmsApi as baseApi } from './baseApi';
-import { launchTags, materialTags, moduleTags, noteTags } from './cacheTags';
+import {
+  launchTags,
+  materialTags,
+  moduleTags,
+  noteTags,
+  reflectionTags,
+  sectionTags,
+  storedFileTags,
+} from './cacheTags';
 import type {
   CopyLaunchApiArg,
   CreateLaunchApiArg,
+  CreateMaterialApiArg,
+  CreateNoteApiArg,
+  CreateSectionApiArg,
   DeleteLaunchApiArg,
   DeleteModuleApiArg,
   GetLaunchApiArg,
+  GetLaunchReflectionApiArg,
   GetModuleApiArg,
   LaunchMap,
   LaunchResponse,
   ListLaunchesApiArg,
   ListMaterialsApiArg,
   ListNotesApiArg,
+  ListSectionsApiArg,
   UpdateLaunchApiArg,
   UpdateModuleApiArg,
 } from './kmsApi.generated';
@@ -27,6 +40,8 @@ export {
   materialTags,
   moduleTags,
   noteTags,
+  reflectionTags,
+  sectionTags,
   storedFileTags,
 } from './cacheTags';
 export type { KmsTag, KmsTagType } from './cacheTags';
@@ -92,23 +107,57 @@ baseApi.enhanceEndpoints({
       // so the deletion stays committed in the cache after the page is left.
       invalidatesTags: (_result: unknown, _error: unknown, arg: DeleteLaunchApiArg) => [
         launchTags.detail(arg.launchId),
+        sectionTags.list(arg.launchId),
         materialTags.list(arg.launchId),
         noteTags.list(arg.launchId),
+        reflectionTags.detail(arg.launchId),
       ],
     },
     copyLaunch: {
       invalidatesTags: (result: LaunchResponse | undefined, _error: unknown, _arg: CopyLaunchApiArg) =>
         result ? [launchTags.list(result.module_id), launchTags.detail(result.id)] : [],
     },
+    listSections: {
+      providesTags: (_result: unknown, _error: unknown, arg: ListSectionsApiArg) => [
+        sectionTags.list(arg.launchId),
+      ],
+    },
+    createSection: {
+      invalidatesTags: (_result: unknown, _error: unknown, arg: CreateSectionApiArg) => [
+        sectionTags.list(arg.launchId),
+      ],
+    },
     listMaterials: {
       providesTags: (_result: unknown, _error: unknown, arg: ListMaterialsApiArg) => [
         materialTags.list(arg.launchId),
+      ],
+    },
+    createMaterial: {
+      invalidatesTags: (_result: unknown, _error: unknown, arg: CreateMaterialApiArg) => [
+        materialTags.list(arg.launchId),
+        storedFileTags.list(),
       ],
     },
     listNotes: {
       providesTags: (_result: unknown, _error: unknown, arg: ListNotesApiArg) => [
         noteTags.list(arg.launchId),
       ],
+    },
+    createNote: {
+      invalidatesTags: (_result: unknown, _error: unknown, arg: CreateNoteApiArg) => [
+        noteTags.list(arg.launchId),
+      ],
+    },
+    getLaunchReflection: {
+      providesTags: (_result: unknown, _error: unknown, arg: GetLaunchReflectionApiArg) => [
+        reflectionTags.detail(arg.launchId),
+      ],
+    },
+    listStoredFiles: {
+      providesTags: [storedFileTags.list()],
+    },
+    createStoredFile: {
+      invalidatesTags: [storedFileTags.list()],
     },
   },
 });

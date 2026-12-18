@@ -12,10 +12,12 @@ import {
   SOURCE_LABEL,
   YEAR_LABEL,
   field,
+  fieldValue,
   fillCopyFields,
   fieldsRoute,
   goToMaterialsStep,
   materialsRoute,
+  nonCopyMutations,
   renderCopy,
   seasonChoice,
   serveCopyWizard,
@@ -58,7 +60,8 @@ describe('copy launch — fields step (07)', () => {
     }
   });
 
-  it('requires title, semester and year and keeps the draft status default', async () => {
+  it('requires title and semester, keeps the draft default and mirrors the canonical year', async () => {
+    const user = userEvent.setup();
     const controller = serveCopyWizard();
 
     renderCopy(fieldsRoute, controller);
@@ -67,12 +70,16 @@ describe('copy launch — fields step (07)', () => {
 
     expect(field(TITLE_LABEL)).toBeRequired();
     expect(field(SEMESTER_LABEL)).toBeRequired();
-    expect(field(YEAR_LABEL)).toBeRequired();
     expect(field('Статус')).toHaveValue('draft');
     expect(screen.getByRole('link', { name: 'Отмена' })).toHaveAttribute(
       'href',
       expect.stringMatching(/^\/modules\/1\?view=(cards|table)$/),
     );
+
+    const choice = seasonChoice();
+
+    await user.selectOptions(field(SEMESTER_LABEL), choice.value);
+    expect(fieldValue(YEAR_LABEL)).toBe(choice.year);
   });
 
   it('explains beside the submit action that the next step reviews materials', async () => {
@@ -99,6 +106,7 @@ describe('copy launch — fields step (07)', () => {
     expect(field(TITLE_LABEL)).toHaveAttribute('aria-invalid', 'true');
     expect(currentLocation()).toBe(fieldsRoute);
     expect(controller.log.paths('POST')).toHaveLength(0);
+    expect(nonCopyMutations(controller)).toEqual([]);
   });
 
   it('moves to the materials step without sending the copy POST', async () => {
@@ -112,7 +120,8 @@ describe('copy launch — fields step (07)', () => {
     expect(currentLocation()).toBe(materialsRoute);
     expect(controller.copyPosts()).toBe(0);
     expect(controller.log.paths('POST')).toHaveLength(0);
-    expect(controller.log.paths('DELETE')).toHaveLength(0);
+    expect(nonCopyMutations(controller)).toEqual([]);
+    expect(controller.log.requests.some((entry) => entry.path.startsWith('/stored-files'))).toBe(false);
   });
 
   it('cancel returns to the launch list of the module without writing to the API', async () => {
@@ -126,8 +135,8 @@ describe('copy launch — fields step (07)', () => {
 
     await waitFor(() => expect(currentLocation()).toMatch(/^\/modules\/1(\?view=(cards|table))?$/));
     expect(controller.log.paths('POST')).toHaveLength(0);
-    expect(controller.log.paths('DELETE')).toHaveLength(0);
-    expect(controller.log.paths('PATCH')).toHaveLength(0);
+    expect(nonCopyMutations(controller)).toEqual([]);
+    expect(controller.log.requests.some((entry) => entry.path.startsWith('/stored-files'))).toBe(false);
   });
 
   it('keeps the typed title in the draft for the next step', async () => {
@@ -142,5 +151,6 @@ describe('copy launch — fields step (07)', () => {
 
     await screen.findByRole('heading', { name: 'Перенос материалов' });
     expect(currentLocation()).toBe(materialsRoute);
+    expect(controller.copyPosts()).toBe(0);
   });
 });
