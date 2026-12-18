@@ -34,7 +34,7 @@ export const OTHER_MODULE_ID = 2;
 export const LAUNCH_ID = 10;
 export const OTHER_LAUNCH_ID = 20;
 
-/** Agreed workspace route literals for PR 1. */
+/** Workspace route literals. */
 export const WORKSPACE_ROUTES = {
   overview: (moduleId: number | string = MODULE_ID, launchId: number | string = LAUNCH_ID) =>
     `/modules/${String(moduleId)}/launches/${String(launchId)}`,

@@ -24,7 +24,7 @@ import { renderWithProviders } from '../renderWithProviders';
 import { server } from '../server';
 
 /**
- * D6 cross-cutting fixtures, updated for the v3 workspace contract. They are
+ * D6 cross-cutting fixtures for the workspace contract. They are
  * owned by this zone so accessibility, formatting and viewport tests never
  * depend on another zone's fixtures.
  */
@@ -73,7 +73,7 @@ export function makeLaunch(
   };
 }
 
-/** v3 `StoredFileSummary` embedded into every material response. */
+/** `StoredFileSummary` embedded into every material response. */
 export type FixtureStoredFileSummary = Pick<
   StoredFileResponse,
   'id' | 'original_filename' | 'mime_type' | 'size_bytes'
@@ -92,7 +92,7 @@ export function makeStoredFileSummary(
   };
 }
 
-/** v3 material response always carries nested file metadata. */
+/** Material response always carries nested file metadata. */
 export type FixtureMaterialResponse = MaterialResponse & { file: FixtureStoredFileSummary };
 
 export type MaterialOverrides = Partial<Omit<FixtureMaterialResponse, 'file'>> & {
@@ -127,7 +127,7 @@ export function makeMaterial(
   };
 }
 
-/** v3 note responses no longer expose the retired `cause` field. */
+/** Note responses do not expose the retired `cause` field. */
 export type FixtureNoteResponse = Omit<NoteResponse, 'cause'>;
 
 export function makeNote(
@@ -199,7 +199,7 @@ export function makeReflection(
   };
 }
 
-/** v3 stored file carries `usage_count`; retries/use read it from wire responses. */
+/** Stored file carries `usage_count`; retries/use read it from wire responses. */
 export type FixtureStoredFileResponse = StoredFileResponse & { usage_count: number };
 
 export function makeStoredFile(
@@ -332,7 +332,7 @@ function defaultStoredFiles(
 }
 
 /**
- * Default v3 read handlers for every screen this zone touches: module list,
+ * Default read handlers for every screen this zone touches: module list,
  * module detail, per-module launches, launch detail, sections, materials/notes,
  * design/reflection reads, stored files and the profile read. Tests override
  * individual routes with `server.use`.

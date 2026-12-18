@@ -261,7 +261,7 @@ describe('representative oneOf and nullable components', () => {
   });
 });
 
-describe('v3 material and stored-file response contracts', () => {
+describe('material and stored-file response contracts', () => {
   const summary: StoredFileSummary = {
     id: 42,
     original_filename: 'plan.pdf',
@@ -338,7 +338,7 @@ describe('v3 material and stored-file response contracts', () => {
   });
 });
 
-describe('v3 JSON material create and PATCH contracts', () => {
+describe('JSON material create and PATCH contracts', () => {
   it('requires stored_file_id on create and allows omission but not null on PATCH', () => {
     const minimalCreate: MaterialCreateRequest = { stored_file_id: 42, title: 'План' };
     const fullCreate: MaterialCreateRequest = {
@@ -379,7 +379,7 @@ describe('v3 JSON material create and PATCH contracts', () => {
   });
 });
 
-describe('v3 launch copy selection contract', () => {
+describe('launch copy selection contract', () => {
   const copyCard = { title: 'Копия', year: 2026, semester: 'autumn-2026' };
 
   it('types material_ids as an optional array including empty and never explicit null', () => {
@@ -403,7 +403,7 @@ describe('v3 launch copy selection contract', () => {
   });
 });
 
-describe('v3 stored-file references array contract', () => {
+describe('stored-file references array contract', () => {
   const reference: StoredFileReference = {
     module_id: 1,
     module_title: 'Модуль 1',
@@ -431,7 +431,7 @@ describe('v3 stored-file references array contract', () => {
   });
 });
 
-describe('v3 cascade deletion confirmation contract', () => {
+describe('cascade deletion confirmation contract', () => {
   it('requires the literal true and rejects false, missing and string confirmations', () => {
     const confirmation: StoredFileDeletionRequest = { include_referencing_materials: true };
     // @ts-expect-error: false does not confirm cascade deletion.
@@ -449,7 +449,7 @@ describe('v3 cascade deletion confirmation contract', () => {
   });
 });
 
-describe('v3 note field contract', () => {
+describe('note field contract', () => {
   const note: NoteResponse = {
     id: 8,
     launch_id: 3,
@@ -574,7 +574,7 @@ function toCamelCaseOperationId(operationId: string): string {
 }
 
 describe('generated endpoint inventory', () => {
-  it('exposes the 50 canonical v3 operations and the new stored-file hooks', () => {
+  it('exposes the 50 canonical operations and the new stored-file hooks', () => {
     const canonicalEndpoints = CANONICAL_OPERATION_IDS.map(toCamelCaseOperationId).sort();
     const runtimeEndpoints = Object.keys(kmsApi.endpoints).sort();
 

@@ -36,7 +36,7 @@ def migration_config(connection=None):
 
 
 def copy_launch_request(**fields):
-    """Build the v3 copy DTO exposed by the live launch schemas."""
+    """Build the copy DTO exposed by the live launch schemas."""
     from schemas import launches
 
     for name in ('CopyLaunchRequest', 'LaunchCopyRequest'):
@@ -553,7 +553,7 @@ engine.dispose()
         self.assertEqual(self.connection.scalar(sa.text('SELECT count(*) FROM stored_files')), 3)
         self.connection.commit()
 
-    def test_v3_upgrade_rejects_legacy_semesters_without_partial_writes(self):
+    def test_upgrade_rejects_legacy_semesters_without_partial_writes(self):
         self.legacy_data()
         self.upgrade_to('0005_embedding_dimension')
         self.connection.execute(sa.text("UPDATE notes SET cause='Keep old cause' WHERE id=1"))

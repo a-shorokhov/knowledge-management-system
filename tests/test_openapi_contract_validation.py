@@ -382,7 +382,7 @@ class ContractLoadingTests(unittest.TestCase):
             if isinstance(operation, dict) and 'operationId' in operation
         }
         self.assertEqual(document['openapi'], '3.1.0')
-        self.assertEqual(document['info']['version'], '3.0.0')
+        self.assertEqual(document['info']['version'], '0.1.0')
         self.assertEqual(len(operation_ids), 50)
         self.assertEqual(len(document['paths']), 29)
         self.assertEqual(str(contract.version), 'OpenAPIV3.1')
@@ -534,7 +534,7 @@ class CanonicalSchemaInstanceTests(unittest.TestCase):
 
 
 class ObserverTests(unittest.TestCase):
-    """v3 JSON material, copy and library responses through the observer."""
+    """Current material, copy and library JSON responses through the observer."""
 
     def run_pair(self, method, path, *, request_body=None, response_body,
                  status=200, headers=()):
@@ -571,7 +571,7 @@ class ObserverTests(unittest.TestCase):
         self.assertEqual(received, [body])
         return messages
 
-    def test_v3_json_material_copy_and_library_responses_are_observed(self):
+    def test_json_material_copy_and_library_responses_are_observed(self):
         cases = [
             ('valid material', 'GET', '/materials/5', None,
              CONFORMING_MATERIAL, 200, None),
@@ -1418,7 +1418,7 @@ class IsolatedApplicationTests(unittest.TestCase):
         self.assertIs(meta['module_imported'], True)
         self.assertEqual(meta['server_url'], 'http://127.0.0.1:8000')
         self.assertEqual(meta['contract_version'], 'OpenAPIV3.1')
-        self.assertEqual(meta['contract_info_version'], '3.0.0')
+        self.assertEqual(meta['contract_info_version'], '0.1.0')
         self.assertEqual(meta['request_validator'], 'V31RequestValidator')
         self.assertEqual(meta['response_validator'], 'V31ResponseValidator')
         self.assertEqual(meta['operation_count'], 50)
@@ -1593,14 +1593,14 @@ class IsolatedApplicationTests(unittest.TestCase):
                 )
                 self.assertEqual(responses['cors_preflight']['status'], 200)
 
-    def test_live_openapi_projection_reports_v3_info_and_paths(self):
+    def test_live_openapi_projection_reports_current_info_and_paths(self):
         for mode in ('false', 'true'):
             response = self.report(mode)['exchanges']['openapi_projection']
             with self.subTest(mode=mode):
                 self.assertEqual(response['status'], 200)
                 projection = json.loads(base64.b64decode(response['body']))
                 self.assertEqual(projection['openapi'], '3.1.0')
-                self.assertEqual(projection['info']['version'], '3.0.0')
+                self.assertEqual(projection['info']['version'], '0.1.0')
                 self.assertIn('/stored-files/{file_id}/deletions', projection['paths'])
                 self.assertIn('/stored-files/{file_id}/references', projection['paths'])
                 self.assertNotIn('/materials/{material_id}/file', projection['paths'])

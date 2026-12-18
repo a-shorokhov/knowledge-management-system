@@ -47,7 +47,7 @@ async function expectTyped404(
 }
 
 /**
- * G03: real stored-file lifecycle against PostgreSQL and Garage. No PR2 library
+ * G03: real stored-file lifecycle against PostgreSQL and Garage. No library
  * UI is used; the strict/cascade endpoints and parent deletes are exercised via
  * the real REST API, with real object bytes checked through presigned URLs.
  */

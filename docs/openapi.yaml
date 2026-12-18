@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: KMS API
-  version: 3.0.0
+  version: 0.1.0
   description: 'Контракт API системы управления знаниями преподавателя. Источник истины для полей, ограничений, кодов ошибок и поведения эндпоинтов. Реализация: FastAPI + PostgreSQL + S3 + OpenAI-совместимый ИИ-провайдер (OpenAI-compatible AI provider).'
 servers:
   - url: http://127.0.0.1:8000

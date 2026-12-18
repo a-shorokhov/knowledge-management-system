@@ -251,7 +251,7 @@ class ERDTests(unittest.TestCase):
         model = (getattr(launch_schemas, 'CopyLaunchRequest', None)
                  or getattr(launch_schemas, 'LaunchCopyRequest', None))
         if model is None:
-            self.fail('v3 launch copy request schema is missing')
+            self.fail('launch copy request schema is missing')
         return model(**{**self.run_data(title), **overrides})
 
     def multipart_file(self, filename='test.txt', mime='text/plain', data=b'a', fields=()):

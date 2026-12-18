@@ -518,7 +518,7 @@ class RetainedBoundarySchemaTests(unittest.TestCase):
         self.assertEqual(ModuleResponse.model_config.get('extra'), None)
 
 
-class CanonicalV3SchemaFixtureTests(unittest.TestCase):
+class CanonicalSchemaFixtureTests(unittest.TestCase):
     """Direct OAS 3.1 fixtures for constraints Pydantic generation may lose."""
 
     def assert_valid(self, pointer, instance):
@@ -717,13 +717,13 @@ class CanonicalV3SchemaFixtureTests(unittest.TestCase):
             self.assert_invalid(unprocessable, {'detail': 'Missing boundary in multipart.'})
 
 
-class GeneratedV3ModelTests(unittest.TestCase):
-    """The regenerated v3 Pydantic contract models, checked from YAML."""
+class GeneratedContractModelTests(unittest.TestCase):
+    """The regenerated Pydantic contract models, checked from YAML."""
 
     def model(self, name):
         import contract_models.models as generated
         model = getattr(generated, name, None)
-        self.assertIsNotNone(model, f'generated v3 model {name} is missing')
+        self.assertIsNotNone(model, f'generated model {name} is missing')
         return model
 
     def test_requiredness_and_properties_match_canonical_components(self):

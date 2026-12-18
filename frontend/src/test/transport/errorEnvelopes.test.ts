@@ -210,7 +210,7 @@ describe('error envelope normalisation at the HTTP boundary', () => {
     expect(JSON.stringify(error)).not.toContain('unexpected');
   });
 
-  it('normalizes_v3_typed_and_validation_errors', async () => {
+  it('normalizes_typed_and_validation_errors', async () => {
     const patternMessage = 'String should match semester pattern';
 
     server.use(

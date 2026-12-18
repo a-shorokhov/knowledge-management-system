@@ -2,7 +2,7 @@
 
 Covers the documented section CRUD, library upload validation, JSON material
 attachment/replacement, material copy, material and stored-file downloads,
-stored-file listing/references/reindex/explicit deletion, and the v3
+stored-file listing/references/reindex/explicit deletion, and the current
 preservation rules for notes and files on material/section deletion.
 
 The suite runs the real ASGI app through the shared client in

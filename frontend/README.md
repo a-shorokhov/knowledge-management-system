@@ -2,11 +2,11 @@
 
 React + TypeScript (strict) + Vite application for KMS.
 `SPEC.md` is the product/behavior specification; `../docs/openapi.yaml` is the canonical
-OpenAPI 3.1.0 contract (API version 3.0.0, 50 operations). The app implements the nine
-part-1 design screens plus the PR 1 core launch workspace (launch create/overview/edit,
-form design, sections and materials, notes, reflection), the generated RTK Query client,
-server-selected copy with recovery journal, and the real-backend Vitest/Playwright suite.
-The Library and Assistant entries remain disabled until PR 2/PR 3.
+OpenAPI 3.1.0 contract (50 operations). The app implements the nine reference screens plus
+the core launch workspace (launch create/overview/edit, form design, sections and materials,
+notes, reflection), the generated RTK Query client, server-selected copy with recovery
+journal, and the real-backend Vitest/Playwright suite. The Library and Assistant entries
+remain disabled.
 
 ## Prerequisites
 
@@ -133,7 +133,7 @@ maps requirements and post-review cases to files. `npm run test -- --run` runs 4
 62 files and `npx playwright test --list` lists 18 browser cases in 12 files.
 `src/test/transport/contractFixtures.test.ts` also pins the generated surface itself: 50
 endpoints, no `listUsers`/`getUser`/`replaceMaterialFile`, and the retained `getMe`,
-login/register, update/delete and v3 stored-file/material operations.
+login/register, update/delete and stored-file/material operations.
 
 ## Real-backend E2E stack
 

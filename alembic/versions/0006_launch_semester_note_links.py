@@ -1,10 +1,10 @@
-"""Канонические год/семестр запусков и сохранение заметок при удалении ссылок v3."""
+"""Канонические год/семестр запусков и сохранение заметок при удалении ссылок."""
 import re
 
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0006_v3_data_semantics"
+revision = "0006_launch_semester_note_links"
 down_revision = "0005_embedding_dimension"
 branch_labels = None
 depends_on = None
@@ -30,7 +30,7 @@ def _validate_launches(connection):
             invalid_ids.append(launch_id)
     if invalid_ids:
         raise RuntimeError(
-            "Миграция v3 остановлена: неканонические year/semester у запусков "
+            "Миграция остановлена: неканонические year/semester у запусков "
             f"(launch id): {', '.join(str(identifier) for identifier in invalid_ids)}. "
             "Ожидаются year 1000-9999 и semester 'spring-YYYY' или 'autumn-YYYY' "
             "с тем же YYYY. Исправьте данные вручную и повторите миграцию; "

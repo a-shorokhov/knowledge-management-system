@@ -525,7 +525,7 @@ export interface WorkspaceController {
 }
 
 /**
- * Default v3 workspace server: module/launch reads, launch card mutations,
+ * Default workspace server: module/launch reads, launch card mutations,
  * design/reflection reads and writes, section/material/note maps and stored files.
  * Each route is registered separately so tests can override one endpoint with
  * `server.use` and assert the exact request that crossed the boundary.

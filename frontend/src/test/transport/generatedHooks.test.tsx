@@ -426,7 +426,7 @@ describe('generated hooks over the real store and HTTP boundary', () => {
     expect(modules?.['2']).toMatchObject({ id: 2, title: 'Модуль 2' });
   });
 
-  it('serializes_upload_attach_replace_copy_and_cascade_using_v3_hooks', async () => {
+  it('serializes_upload_attach_replace_copy_and_cascade_using_generated_hooks', async () => {
     const user = userEvent.setup();
     writeSessionToken('jwt-token');
 

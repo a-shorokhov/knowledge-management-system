@@ -320,7 +320,7 @@ function blockedView(
 }
 
 /**
- * Journaled `copy_launch` attempt for the server-selected v3 contract.
+ * Journaled `copy_launch` attempt for the server-selected contract.
  *
  * The guard is synchronous, the preflight launch list is forced fresh, and the
  * intent (including the explicit `material_ids` selection) is persisted before

@@ -26,7 +26,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     lifespan=lifespan,
     title="KMS API",
-    version="3.0.0",
+    version="0.1.0",
     description=(
         "Контракт API системы управления знаниями преподавателя. Источник истины "
         "для полей, ограничений, кодов ошибок и поведения эндпоинтов. Реализация: "

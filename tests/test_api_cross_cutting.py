@@ -369,7 +369,7 @@ class ErrorEnvelopeTests(ZoneTestCase):
         self.assertEqual(item['type'], 'json_invalid')
         self.assertEqual(item['loc'][0], 'body')
 
-    def test_v3_business_and_validation_error_arms_are_distinct(self):
+    def test_business_and_validation_error_arms_are_distinct(self):
         stored = self.upload_stored_file()
         feedback = self.attach_material(stored['id'], title='Feedback', kind='feedback')
         source_id = self.fixture.run['id']
@@ -662,13 +662,13 @@ class OpenAPIContractTests(unittest.TestCase):
             if method in HTTP_METHODS
         }
 
-    def test_v3_inventory_and_removed_surface(self):
+    def test_inventory_and_removed_surface(self):
         self.assertEqual(self.document['openapi'], '3.1.0')
-        self.assertEqual(self.document['info']['version'], '3.0.0')
+        self.assertEqual(self.document['info']['version'], '0.1.0')
         self.assertIn('OpenAI-compatible', self.document['info']['description'])
         self.assertIn('OpenAI-совместимый', self.document['info']['description'])
         self.assertEqual(self.schema['openapi'], '3.1.0')
-        self.assertEqual(self.schema['info']['version'], '3.0.0')
+        self.assertEqual(self.schema['info']['version'], '0.1.0')
         self.assertIn('OpenAI-compatible', self.schema['info'].get('description', ''))
         self.assertEqual(len(self.document['paths']), DOCUMENTED_PATHS)
         self.assertEqual(len(self.schema['paths']), DOCUMENTED_PATHS)
@@ -708,7 +708,7 @@ class OpenAPIContractTests(unittest.TestCase):
         # is never a byte-identical copy of the canonical document.
         self.assertNotEqual(self.document['components'], self.schema['components'])
 
-    def test_v3_changed_endpoints_media_types_and_statuses(self):
+    def test_changed_endpoints_media_types_and_statuses(self):
         expected_statuses = {
             ('post', '/stored-files'): {'201', '400', '401', '413', '422', '503'},
             ('get', '/stored-files/{file_id}/references'): {'200', '401', '404', '422'},

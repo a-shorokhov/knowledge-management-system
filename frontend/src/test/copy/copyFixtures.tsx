@@ -550,7 +550,7 @@ export function serveCopyWizard(options: CopyWizardOptions = {}): CopyWizardCont
     }),
   );
 
-  // Negative monitors: v3 copy is server-selected and read-only after creation.
+  // Negative monitors: copy is server-selected and read-only after creation.
   // Any accidental cleanup/enrichment request is recorded (and fails visibly).
   server.use(
     http.get(`${API}/stored-files`, async ({ request }) => {

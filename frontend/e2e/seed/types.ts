@@ -1,4 +1,4 @@
-/** Wire shapes used by the seed helper (subset of docs/openapi.yaml v3). */
+/** Wire shapes used by the seed helper (subset of docs/openapi.yaml). */
 export interface SeedUser {
   id: number;
   username: string;
