@@ -5,6 +5,8 @@
 !alembic/**
 !app/
 !app/**
+!docs/
+!docs/openapi.yaml
 **/__pycache__/
 **/*.py[cod]
 **/.env

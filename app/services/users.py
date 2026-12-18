@@ -62,22 +62,6 @@ class UserService:
             "token_type": "bearer",
         }
 
-    def get_all_users(self):
-        return self.repository.get_all_users()
-
-    def get_user_by_id(self, user_id: int):
-        user = self.repository.get_user_by_id(user_id)
-
-        if user is None:
-            raise UserNotFoundException()
-
-        return {
-            "success": True,
-            "id": user["id"],
-            "username": user["username"],
-            "email": user["email"],
-        }
-
     def edit_user(self, user_id: int, upd_data: UpdateUserRequest):
         user = self.repository.get_user_by_id(user_id)
 

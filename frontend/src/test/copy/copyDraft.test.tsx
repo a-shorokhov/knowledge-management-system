@@ -1,0 +1,91 @@
+import { screen, waitFor } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import { paths } from '../../routes/routes';
+import {
+  DRAFT_TITLE,
+  ENDS_LABEL,
+  SEMESTER_LABEL,
+  STARTS_LABEL,
+  TITLE_LABEL,
+  field,
+  fieldValue,
+  fieldsRoute,
+  makeLaunch,
+  makeModule,
+  otherTeacher,
+  renderCopy,
+  seasonChoice,
+  serveCopyWizard,
+  setFieldValue,
+} from './copyFixtures';
+
+describe('copy launch — draft persistence', () => {
+  it('keeps the entered values when switching between the wizard steps', async () => {
+    const user = userEvent.setup();
+    const controller = serveCopyWizard();
+
+    renderCopy(fieldsRoute, controller);
+    await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
+
+    const choice = seasonChoice();
+
+    await user.type(field(TITLE_LABEL), DRAFT_TITLE);
+    await user.selectOptions(field(SEMESTER_LABEL), choice.value);
+    await user.click(screen.getByRole('link', { name: 'Материалы' }));
+    await screen.findByRole('heading', { name: 'Перенос материалов' });
+    await user.click(screen.getByRole('link', { name: 'Основные сведения' }));
+    await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
+
+    await waitFor(() => expect(fieldValue(TITLE_LABEL)).toBe(DRAFT_TITLE));
+    expect(fieldValue(SEMESTER_LABEL)).toBe(choice.value);
+  });
+
+  it('restores the draft after a reload of the tab', async () => {
+    const user = userEvent.setup();
+    const controller = serveCopyWizard();
+
+    const firstRender = renderCopy(fieldsRoute, controller);
+    await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
+
+    const choice = seasonChoice();
+
+    await user.type(field(TITLE_LABEL), DRAFT_TITLE);
+    await user.selectOptions(field(SEMESTER_LABEL), choice.value);
+    setFieldValue(STARTS_LABEL, '2026-02-01');
+    setFieldValue(ENDS_LABEL, '2026-03-15');
+
+    firstRender.unmount();
+
+    renderCopy(fieldsRoute, controller);
+    await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
+
+    await waitFor(() => expect(fieldValue(TITLE_LABEL)).toBe(DRAFT_TITLE));
+    expect(fieldValue(SEMESTER_LABEL)).toBe(choice.value);
+    expect(fieldValue(STARTS_LABEL)).toBe('2026-02-01');
+    expect(fieldValue(ENDS_LABEL)).toBe('2026-03-15');
+  });
+
+  it('never restores a draft for another account, module or source', async () => {
+    const user = userEvent.setup();
+    const controller = serveCopyWizard();
+
+    const firstRender = renderCopy(fieldsRoute, controller);
+    await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
+    await user.type(field(TITLE_LABEL), DRAFT_TITLE);
+    await user.selectOptions(field(SEMESTER_LABEL), seasonChoice().value);
+
+    firstRender.unmount();
+
+    controller.state.modules.push(makeModule(2, { owner_id: otherTeacher.id, title: 'Другой модуль' }));
+    controller.state.launches.push(makeLaunch(2, 11, { title: 'Запуск 11' }));
+
+    renderCopy(paths.copyFields(2, 11), controller, otherTeacher);
+
+    await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
+
+    expect(fieldValue(TITLE_LABEL)).toBe('');
+    expect(fieldValue(SEMESTER_LABEL)).toBe('');
+  });
+});

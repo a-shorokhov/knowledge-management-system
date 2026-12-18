@@ -1,0 +1,3778 @@
+openapi: 3.1.0
+info:
+  title: KMS API
+  version: 2.0.0
+  description: 'Контракт API системы управления знаниями преподавателя. Источник истины для полей, ограничений, кодов ошибок и поведения эндпоинтов. Реализация: FastAPI + PostgreSQL + S3 + Yandex AI Studio.'
+servers:
+  - url: http://127.0.0.1:8000
+    description: Локальный Docker Compose (API_PORT по умолчанию 8000)
+tags:
+  - name: users
+    description: Регистрация, вход, профили и аккаунты.
+  - name: modules
+    description: Образовательные модули владельца.
+  - name: launches
+    description: Запуски модулей, копирование и контекст источника.
+  - name: sections
+    description: Разделы запуска.
+  - name: materials
+    description: Материалы, файлы и скачивание.
+  - name: notes
+    description: Заметки преподавателя.
+  - name: stored-files
+    description: Физические файлы S3 и индексация.
+  - name: launch-designs
+    description: Форма запуска версии 1.
+  - name: launch-reflections
+    description: Ручная рефлексия запуска.
+  - name: ai
+    description: RAG-поиск по материалам.
+  - name: ai-retrospectives
+    description: ИИ-ретроспективы и сравнение запусков.
+paths:
+  /auth/register:
+    post:
+      tags:
+        - users
+      summary: Зарегистрировать пользователя
+      description: Создаёт пользователя. Уникальны username и email. Пароль хешируется Argon2. После регистрации токен не выдаётся; выполните вход.
+      operationId: register_user
+      responses:
+        "201":
+          description: Пользователь создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        "400":
+          description: 'USER_ALREADY_EXISTS, EMAIL_ALREADY_EXISTS; или framework 400 {"detail": "<строка>"} при ошибке парсинга тела.'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - $ref: '#/components/schemas/TransportErrorDetail'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreateRequest'
+  /auth/login:
+    post:
+      tags:
+        - users
+      summary: Войти и получить JWT
+      description: Принимает application/x-www-form-urlencoded (OAuth2 password flow). Обязательны username и password; grant_type необязателен и при наличии должен быть ровно password; scope по умолчанию пустая строка; client_id/client_secret nullable. Ищет пользователя только по username; email как логин не поддерживается. Возвращает JWT с claims exp, username, user_id.
+      operationId: login_user
+      responses:
+        "200":
+          description: Токен выдан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Token'
+        "401":
+          description: INCORRECT_CREDENTIALS
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "400":
+          description: 'Framework 400 при ошибке парсинга тела: {"detail": "<строка>"}.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransportErrorDetail'
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required:
+                - username
+                - password
+              properties:
+                username:
+                  type: string
+                  description: Только username, не email; обязателен.
+                password:
+                  type: string
+                  format: password
+                  description: Обязателен.
+                grant_type:
+                  type: [string, 'null']
+                  pattern: ^password$
+                  description: Необязателен; если передан, должен быть ровно password.
+                scope:
+                  type: string
+                  default: ""
+                  description: Необязателен; по умолчанию пустая строка.
+                client_id:
+                  type: [string, 'null']
+                  description: Необязателен; по умолчанию null.
+                client_secret:
+                  type: [string, 'null']
+                  format: password
+                  description: Необязателен; по умолчанию null.
+  /auth/me:
+    get:
+      tags:
+        - users
+      summary: Текущий пользователь
+      description: Возвращает профиль владельца токена. Токен должен содержать exp, username и user_id; пользователь должен существовать, а user_id совпадать.
+      operationId: get_me
+      responses:
+        "200":
+          description: Профиль.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+      security:
+        - oauth2Password: []
+  /users/{user_id}:
+    patch:
+      tags:
+        - users
+      summary: Изменить свой профиль
+      description: Только владелец аккаунта. Переданные email/password заменяются; null игнорируется, пустые email/password не проходят валидацию. 404 USER_NOT_FOUND возможен, если строка исчезла между проверкой токена и чтением сервисом; 403 — чужой id, 401 — пользователь уже отсутствует при auth.
+      operationId: update_user
+      responses:
+        "200":
+          description: Профиль обновлён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        "400":
+          description: 'EMAIL_ALREADY_EXISTS; или framework 400 {"detail": "<строка>"} при ошибке парсинга тела.'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - $ref: '#/components/schemas/TransportErrorDetail'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "403":
+          description: ACCOUNT_ACCESS_DENIED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "404":
+          description: USER_NOT_FOUND (гонка после auth)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          description: id пользователя
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdateRequest'
+    delete:
+      tags:
+        - users
+      summary: Удалить свой аккаунт
+      description: Только владелец аккаунта. Если у пользователя есть модули или файлы, удаление отклоняется. 404 USER_NOT_FOUND возможен, если строка исчезла между проверкой токена и чтением сервисом; 403 — чужой id, 401 — пользователь уже отсутствует при auth.
+      operationId: delete_user
+      responses:
+        "200":
+          description: Пользователь удалён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteMessageResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "403":
+          description: ACCOUNT_ACCESS_DENIED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "404":
+          description: USER_NOT_FOUND (гонка после auth)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: USER_HAS_CONTENT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          description: id пользователя
+          schema:
+            type: integer
+  /modules:
+    post:
+      tags:
+        - modules
+      summary: Создать модуль
+      description: Модуль принадлежит текущему пользователю. description обязателен и может быть пустой строкой.
+      operationId: create_module
+      responses:
+        "201":
+          description: Модуль создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "409":
+          description: RELATED_DATA_CHANGED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "400":
+          description: 'Framework 400 при ошибке парсинга тела: {"detail": "<строка>"}.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransportErrorDetail'
+      security:
+        - oauth2Password: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModuleCreateRequest'
+    get:
+      tags:
+        - modules
+      summary: Модули пользователя
+      description: Модули текущего пользователя по возрастанию id.
+      operationId: list_modules
+      responses:
+        "200":
+          description: Модули.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleMap'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+      security:
+        - oauth2Password: []
+  /modules/{module_id}:
+    get:
+      tags:
+        - modules
+      summary: Модуль по id
+      description: Только владелец. Чужой модуль неотличим от отсутствующего.
+      operationId: get_module
+      responses:
+        "200":
+          description: Модуль.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: MODULE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: module_id
+          in: path
+          required: true
+          description: id модуля
+          schema:
+            type: integer
+    patch:
+      tags:
+        - modules
+      summary: Изменить модуль
+      description: 'PATCH: переданные поля заменяются, отсутствующие не меняются. title и description не могут быть null.'
+      operationId: update_module
+      responses:
+        "200":
+          description: Модуль обновлён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: MODULE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: RELATED_DATA_CHANGED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "400":
+          description: 'Framework 400 при ошибке парсинга тела: {"detail": "<строка>"}.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransportErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: module_id
+          in: path
+          required: true
+          description: id модуля
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModuleUpdateRequest'
+    delete:
+      tags:
+        - modules
+      summary: Удалить модуль
+      description: Удаляет модуль, запуски, разделы, материалы и заметки. Файлы, ставшие неиспользуемыми, удаляются из S3 и БД; при сбое очистки ресурс уже удалён, а ответ 503 содержит file_ids.
+      operationId: delete_module
+      responses:
+        "200":
+          description: Модуль и его содержимое удалены.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteMessageResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: MODULE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: RELATED_DATA_CHANGED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "503":
+          description: CONTENT_DELETION_FAILED, FILE_CLEANUP_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: module_id
+          in: path
+          required: true
+          description: id модуля
+          schema:
+            type: integer
+  /modules/{module_id}/launches:
+    post:
+      tags:
+        - launches
+      summary: Создать запуск модуля
+      description: Создаёт запуск и пустую форму версии 1. title, year и semester обязательны. Если заданы обе даты, ends_on не может быть раньше starts_on.
+      operationId: create_launch
+      responses:
+        "201":
+          description: Запуск создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LaunchResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: MODULE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: RELATED_DATA_CHANGED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "400":
+          description: 'Framework 400 при ошибке парсинга тела: {"detail": "<строка>"}.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransportErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: module_id
+          in: path
+          required: true
+          description: id модуля
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LaunchCreateRequest'
+    get:
+      tags:
+        - launches
+      summary: Запуски модуля
+      description: Запуски модуля по возрастанию id.
+      operationId: list_launches
+      responses:
+        "200":
+          description: Запуски.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LaunchMap'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: MODULE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: module_id
+          in: path
+          required: true
+          description: id модуля
+          schema:
+            type: integer
+  /launches/{launch_id}:
+    get:
+      tags:
+        - launches
+      summary: Запуск по id
+      description: Только владелец модуля.
+      operationId: get_launch
+      responses:
+        "200":
+          description: Запуск.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LaunchResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: LAUNCH_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: launch_id
+          in: path
+          required: true
+          description: id запуска
+          schema:
+            type: integer
+    patch:
+      tags:
+        - launches
+      summary: Изменить запуск
+      description: 'PATCH: переданные поля заменяются, отсутствующие не меняются. title, description, year, semester и status не могут быть null; даты, participant_count и changes_* можно очистить null. Даты проверяются и моделью, и репозиторием.'
+      operationId: update_launch
+      responses:
+        "200":
+          description: Запуск обновлён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LaunchResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: LAUNCH_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: RELATED_DATA_CHANGED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса; также INVALID_LAUNCH_DATES.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - $ref: '#/components/schemas/ValidationErrorDetail'
+        "400":
+          description: 'Framework 400 при ошибке парсинга тела: {"detail": "<строка>"}.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransportErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: launch_id
+          in: path
+          required: true
+          description: id запуска
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LaunchUpdateRequest'
+    delete:
+      tags:
+        - launches
+      summary: Удалить запуск
+      description: Удаляет запуск и его содержимое. Неиспользуемые файлы удаляются из S3; при сбое очистки ресурс уже удалён, ответ 503 содержит file_ids.
+      operationId: delete_launch
+      responses:
+        "200":
+          description: Запуск и его содержимое удалены.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteMessageResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: LAUNCH_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: RELATED_DATA_CHANGED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "503":
+          description: CONTENT_DELETION_FAILED, FILE_CLEANUP_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: launch_id
+          in: path
+          required: true
+          description: id запуска
+          schema:
+            type: integer
+  /launches/{launch_id}/copy:
+    post:
+      tags:
+        - launches
+      summary: Скопировать запуск
+      description: Создаёт новый запуск по source. Тело — полный CreateLaunchRequest для новой записи. Копируются все разделы, вся форма версии 1 и все материалы source, кроме kind=feedback; stored_file_id переиспользуются без загрузки в S3. Выбрать подмножество материалов этим эндпоинтом нельзя.
+      operationId: copy_launch
+      responses:
+        "201":
+          description: Копия создана.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LaunchResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: LAUNCH_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: FILE_UNAVAILABLE_FOR_COPY, RELATED_DATA_CHANGED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "400":
+          description: 'Framework 400 при ошибке парсинга тела: {"detail": "<строка>"}.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransportErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: launch_id
+          in: path
+          required: true
+          description: id исходного запуска
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LaunchCreateRequest'
+  /launches/{launch_id}/previous-context:
+    get:
+      tags:
+        - launches
+      summary: Контекст исходного запуска
+      description: Возвращает source_launch, design, notes и reflection для copied_from_launch_id текущего запуска. Источник должен быть доступен владельцу и относиться к тому же модулю; иначе все поля null/пустые. GET не изменяет БД и не ищет последний запуск.
+      operationId: get_previous_context
+      responses:
+        "200":
+          description: Контекст источника.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreviousLaunchContextResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: LAUNCH_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: launch_id
+          in: path
+          required: true
+          description: id запуска-копии
+          schema:
+            type: integer
+  /launches/{launch_id}/sections:
+    post:
+      tags:
+        - sections
+      summary: Создать раздел
+      description: Раздел принадлежит запуску. position задаёт порядок; одинаковые position разрешены, вторичная сортировка по id.
+      operationId: create_section
+      responses:
+        "201":
+          description: Раздел создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SectionResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: LAUNCH_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: RELATED_DATA_CHANGED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "400":
+          description: 'Framework 400 при ошибке парсинга тела: {"detail": "<строка>"}.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransportErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: launch_id
+          in: path
+          required: true
+          description: id запуска
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SectionCreateRequest'
+    get:
+      tags:
+        - sections
+      summary: Разделы запуска
+      description: Разделы запуска по возрастанию position, затем id.
+      operationId: list_sections
+      responses:
+        "200":
+          description: Разделы.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SectionMap'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: LAUNCH_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: launch_id
+          in: path
+          required: true
+          description: id запуска
+          schema:
+            type: integer
+  /sections/{section_id}:
+    get:
+      tags:
+        - sections
+      summary: Раздел по id
+      description: Только владелец модуля.
+      operationId: get_section
+      responses:
+        "200":
+          description: Раздел.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SectionResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: SECTION_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: section_id
+          in: path
+          required: true
+          description: id раздела
+          schema:
+            type: integer
+    patch:
+      tags:
+        - sections
+      summary: Изменить раздел
+      description: 'PATCH: переданные поля заменяются, отсутствующие не меняются. title и position не могут быть null; description можно очистить null.'
+      operationId: update_section
+      responses:
+        "200":
+          description: Раздел обновлён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SectionResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: SECTION_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: RELATED_DATA_CHANGED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "400":
+          description: 'Framework 400 при ошибке парсинга тела: {"detail": "<строка>"}.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransportErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: section_id
+          in: path
+          required: true
+          description: id раздела
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SectionUpdateRequest'
+    delete:
+      tags:
+        - sections
+      summary: Удалить раздел
+      description: Удаляет раздел вместе с материалами и заметками, привязанными к разделу. Неиспользуемые файлы удаляются из S3; при сбое очистки ресурс уже удалён, ответ 503 содержит file_ids.
+      operationId: delete_section
+      responses:
+        "200":
+          description: Раздел и его содержимое удалены.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteMessageResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: SECTION_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: RELATED_DATA_CHANGED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "503":
+          description: CONTENT_DELETION_FAILED, FILE_CLEANUP_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: section_id
+          in: path
+          required: true
+          description: id раздела
+          schema:
+            type: integer
+  /launches/{launch_id}/materials:
+    post:
+      tags:
+        - materials
+      summary: Загрузить материал
+      description: 'multipart/form-data. Content-Type части file должен быть одним из разрешённых MIME (см. encoding ниже), а не Content-Type всего multipart. Расширение имени файла должно соответствовать MIME. Размер до 5 МиБ; содержимое проверяется по сигнатуре. Файл кладётся в S3 по ключу materials/{uuid}/{filename}. Индексация асинхронная: worker обрабатывает файл только при AI_ENABLED=true; до этого indexing_status=pending.'
+      operationId: create_material
+      responses:
+        "201":
+          description: Материал создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaterialResponse'
+        "400":
+          description: 'UNSUPPORTED_FILE_TYPE, INVALID_FILENAME, FILE_EXTENSION_MISMATCH, EMPTY_FILE, INVALID_FILE_CONTENT, FILENAME_TOO_LONG; или framework 400 {"detail": "<строка>"} при ошибке парсинга multipart.'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - $ref: '#/components/schemas/TransportErrorDetail'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: LAUNCH_NOT_FOUND, SECTION_NOT_FOUND_IN_LAUNCH
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "413":
+          description: FILE_TOO_LARGE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "503":
+          description: FILE_UPLOAD_FAILED, FILE_JOURNAL_UNAVAILABLE, MATERIAL_SAVE_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: launch_id
+          in: path
+          required: true
+          description: id запуска
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/MaterialCreateForm'
+            encoding:
+              file:
+                contentType: image/png, image/jpeg, text/plain, text/csv, application/pdf, application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.openxmlformats-officedocument.presentationml.presentation
+    get:
+      tags:
+        - materials
+      summary: Материалы запуска
+      description: Материалы запуска по возрастанию position, затем id.
+      operationId: list_materials
+      responses:
+        "200":
+          description: Материалы.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaterialMap'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: LAUNCH_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: launch_id
+          in: path
+          required: true
+          description: id запуска
+          schema:
+            type: integer
+  /materials/{material_id}:
+    get:
+      tags:
+        - materials
+      summary: Материал по id
+      description: Только владелец модуля.
+      operationId: get_material
+      responses:
+        "200":
+          description: Материал.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaterialResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: MATERIAL_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: material_id
+          in: path
+          required: true
+          description: id материала
+          schema:
+            type: integer
+    patch:
+      tags:
+        - materials
+      summary: Изменить материал
+      description: 'PATCH: переданные поля заменяются, отсутствующие не меняются. title, kind и position не могут быть null; description и section_id можно очистить null. Перенос материала в другой раздел запрещён, если у материала есть заметки, привязанные к другому разделу.'
+      operationId: update_material
+      responses:
+        "200":
+          description: Материал обновлён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaterialResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: MATERIAL_NOT_FOUND, SECTION_NOT_FOUND_IN_LAUNCH
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: MATERIAL_SECTION_HAS_NOTES, RELATED_DATA_CHANGED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "400":
+          description: 'Framework 400 при ошибке парсинга тела: {"detail": "<строка>"}.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransportErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: material_id
+          in: path
+          required: true
+          description: id материала
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MaterialUpdateRequest'
+    delete:
+      tags:
+        - materials
+      summary: Удалить материал
+      description: Удаляет материал; файл удаляется из S3 и БД, если на него больше не ссылаются другие материалы. При сбое очистки материал уже удалён, ответ 503 содержит file_id.
+      operationId: delete_material
+      responses:
+        "200":
+          description: Материал удалён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteMessageResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: MATERIAL_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: RELATED_DATA_CHANGED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "503":
+          description: MATERIAL_DELETION_FAILED, DELETED_MATERIAL_CLEANUP_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: material_id
+          in: path
+          required: true
+          description: id материала
+          schema:
+            type: integer
+  /materials/{material_id}/copy:
+    post:
+      tags:
+        - materials
+      summary: Скопировать материал
+      description: Создаёт материал в другом запуске того же модуля, переиспользуя stored_file_id без загрузки в S3. section_id должен принадлежать целевому запуску. Копия получает copied_from_material_id.
+      operationId: copy_material
+      responses:
+        "201":
+          description: Копия создана.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaterialResponse'
+        "400":
+          description: 'CROSS_MODULE_COPY, SAME_LAUNCH_COPY; или framework 400 {"detail": "<строка>"} при ошибке парсинга тела.'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - $ref: '#/components/schemas/TransportErrorDetail'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: MATERIAL_NOT_FOUND, LAUNCH_NOT_FOUND, SECTION_NOT_FOUND_IN_TARGET_LAUNCH
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: FILE_UNAVAILABLE_FOR_COPY, RELATED_DATA_CHANGED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: material_id
+          in: path
+          required: true
+          description: id исходного материала
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MaterialCopyRequest'
+  /materials/{material_id}/file:
+    put:
+      tags:
+        - materials
+      summary: Заменить файл материала
+      description: multipart/form-data с одним полем file. Content-Type части file должен быть одним из разрешённых MIME (см. encoding ниже), а не Content-Type всего multipart. Загружает новый объект в S3, переключает материал и пытается удалить старый файл, если он больше не используется. Индексация выполняется worker-ом только при AI_ENABLED=true. При сбое очистки материал уже обновлён, ответ 503 содержит file_id старого файла.
+      operationId: replace_material_file
+      responses:
+        "200":
+          description: Файл заменён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaterialResponse'
+        "400":
+          description: 'UNSUPPORTED_FILE_TYPE, INVALID_FILENAME, FILE_EXTENSION_MISMATCH, EMPTY_FILE, INVALID_FILE_CONTENT, FILENAME_TOO_LONG; или framework 400 {"detail": "<строка>"} при ошибке парсинга multipart.'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - $ref: '#/components/schemas/TransportErrorDetail'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: MATERIAL_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "413":
+          description: FILE_TOO_LARGE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "503":
+          description: FILE_UPLOAD_FAILED, FILE_JOURNAL_UNAVAILABLE, MATERIAL_FILE_REPLACEMENT_FAILED, REPLACED_FILE_CLEANUP_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: material_id
+          in: path
+          required: true
+          description: id материала
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/MaterialReplaceFileForm'
+            encoding:
+              file:
+                contentType: image/png, image/jpeg, text/plain, text/csv, application/pdf, application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.openxmlformats-officedocument.presentationml.presentation
+  /materials/{material_id}/download:
+    get:
+      tags:
+        - materials
+      summary: Ссылка на скачивание материала
+      description: Проверяет владельца материала, bucket и deletion_pending, затем делает HEAD объекта в S3 и возвращает presigned URL на 3600 секунд.
+      operationId: download_material
+      responses:
+        "200":
+          description: Ссылка на файл.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DownloadResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: MATERIAL_NOT_FOUND, FILE_NOT_FOUND, STORED_OBJECT_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: FILE_DELETION_PENDING
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "503":
+          description: FILE_STORAGE_NOT_CONFIGURED, DOWNLOAD_URL_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: material_id
+          in: path
+          required: true
+          description: id материала
+          schema:
+            type: integer
+  /launches/{launch_id}/notes:
+    post:
+      tags:
+        - notes
+      summary: Создать заметку
+      description: title и content обязательны. material_id и section_id должны принадлежать этому запуску; если заданы оба, материал должен находиться в указанном разделе.
+      operationId: create_note
+      responses:
+        "201":
+          description: Заметка создана.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoteResponse'
+        "400":
+          description: 'MATERIAL_SECTION_MISMATCH; или framework 400 {"detail": "<строка>"} при ошибке парсинга тела.'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - $ref: '#/components/schemas/TransportErrorDetail'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: LAUNCH_NOT_FOUND, SECTION_NOT_FOUND_IN_LAUNCH, MATERIAL_NOT_FOUND_IN_LAUNCH
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: RELATED_DATA_CHANGED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: launch_id
+          in: path
+          required: true
+          description: id запуска
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteCreateRequest'
+    get:
+      tags:
+        - notes
+      summary: Заметки запуска
+      description: Заметки запуска по возрастанию id.
+      operationId: list_notes
+      responses:
+        "200":
+          description: Заметки.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoteMap'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: LAUNCH_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: launch_id
+          in: path
+          required: true
+          description: id запуска
+          schema:
+            type: integer
+  /notes/{note_id}:
+    get:
+      tags:
+        - notes
+      summary: Заметка по id
+      description: Только владелец модуля.
+      operationId: get_note
+      responses:
+        "200":
+          description: Заметка.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoteResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: NOTE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: note_id
+          in: path
+          required: true
+          description: id заметки
+          schema:
+            type: integer
+    patch:
+      tags:
+        - notes
+      summary: Изменить заметку
+      description: 'PATCH: переданные поля заменяются, отсутствующие не меняются. title, content, priority и status не могут быть null; текстовые поля, material_id и section_id можно очистить null. Связи проверяются по итоговому состоянию.'
+      operationId: update_note
+      responses:
+        "200":
+          description: Заметка обновлена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoteResponse'
+        "400":
+          description: 'MATERIAL_SECTION_MISMATCH; или framework 400 {"detail": "<строка>"} при ошибке парсинга тела.'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - $ref: '#/components/schemas/TransportErrorDetail'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: NOTE_NOT_FOUND, SECTION_NOT_FOUND_IN_LAUNCH, MATERIAL_NOT_FOUND_IN_LAUNCH
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: RELATED_DATA_CHANGED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: note_id
+          in: path
+          required: true
+          description: id заметки
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteUpdateRequest'
+    delete:
+      tags:
+        - notes
+      summary: Удалить заметку
+      description: Удаляет заметку. Материал и раздел не затрагиваются.
+      operationId: delete_note
+      responses:
+        "200":
+          description: Заметка удалена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteMessageResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: NOTE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: note_id
+          in: path
+          required: true
+          description: id заметки
+          schema:
+            type: integer
+  /stored-files/{file_id}/reindex:
+    post:
+      tags:
+        - stored-files
+      summary: Поставить файл в очередь индексации
+      description: 'Только владелец файла. Сбрасывает indexing_status в pending и очищает ошибку. 202 не гарантирует индексацию: worker обработает файл только при AI_ENABLED=true и наличии хотя бы одного material reference; иначе файл останется pending. Запрос не вызывает ИИ синхронно.'
+      operationId: reindex_file
+      responses:
+        "202":
+          description: Состояние сброшено в pending; 202 не гарантирует обработку.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoredFileResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: FILE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: FILE_DELETION_PENDING, INDEX_ALREADY_PROCESSING
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: file_id
+          in: path
+          required: true
+          description: id физического файла
+          schema:
+            type: integer
+  /stored-files:
+    get:
+      tags:
+        - stored-files
+      summary: Физические файлы пользователя
+      description: Файлы, загруженные текущим пользователем, по возрастанию id. Включая файлы, на которые ссылаются материалы.
+      operationId: list_stored_files
+      responses:
+        "200":
+          description: Файлы.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoredFileMap'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+      security:
+        - oauth2Password: []
+  /stored-files/{file_id}:
+    get:
+      tags:
+        - stored-files
+      summary: Физический файл по id
+      description: Только загрузивший пользователь.
+      operationId: get_stored_file
+      responses:
+        "200":
+          description: Файл.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoredFileResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: FILE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: file_id
+          in: path
+          required: true
+          description: id физического файла
+          schema:
+            type: integer
+    delete:
+      tags:
+        - stored-files
+      summary: Удалить физический файл
+      description: 'Двухфазное удаление: сначала deletion_pending, затем delete_object в S3 и удаление записи. Файл, используемый материалами, удалить нельзя. При сбое на середине запись остаётся в состоянии deletion_pending; повторный DELETE завершает очистку.'
+      operationId: delete_stored_file
+      responses:
+        "200":
+          description: Файл удалён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteMessageResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: FILE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: FILE_IN_USE, FILE_DELETION_CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "503":
+          description: FILE_DELETION_START_FAILED, STORAGE_DELETION_PENDING, FILE_RECORD_DELETION_PENDING, FILE_STORAGE_NOT_CONFIGURED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: file_id
+          in: path
+          required: true
+          description: id физического файла
+          schema:
+            type: integer
+  /stored-files/{file_id}/download:
+    get:
+      tags:
+        - stored-files
+      summary: Ссылка на скачивание файла
+      description: Проверяет владельца, deletion_pending и bucket, затем возвращает presigned URL на 3600 секунд.
+      operationId: download_stored_file
+      responses:
+        "200":
+          description: Ссылка на файл.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DownloadResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: FILE_NOT_FOUND, STORED_OBJECT_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: FILE_DELETION_PENDING
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "503":
+          description: FILE_STORAGE_NOT_CONFIGURED, DOWNLOAD_URL_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: file_id
+          in: path
+          required: true
+          description: id физического файла
+          schema:
+            type: integer
+  /launch-design/template:
+    get:
+      tags:
+        - launch-designs
+      summary: Структура формы запуска
+      description: 'Возвращает фиксированную структуру версии 1: template_version, description и data_schema (JSON Schema модели LaunchDesignData). Тематический план хранится отдельным материалом kind=plan.'
+      operationId: get_design_template
+      responses:
+        "200":
+          description: Шаблон формы.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LaunchDesignTemplateResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+      security:
+        - oauth2Password: []
+  /launches/{launch_id}/design:
+    get:
+      tags:
+        - launch-designs
+      summary: Форма запуска
+      description: Только владелец запуска. При отсутствии записи возвращает data={} и null в created_at/updated_at, не изменяя БД.
+      operationId: get_launch_design
+      responses:
+        "200":
+          description: Форма запуска.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LaunchDesignResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: LAUNCH_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: launch_id
+          in: path
+          required: true
+          description: id запуска
+          schema:
+            type: integer
+    put:
+      tags:
+        - launch-designs
+      summary: Заменить форму запуска
+      description: Создаёт или полностью заменяет форму версии 1. Непереданные поля удаляются; data={} очищает форму. Частичное заполнение допустимо. template_version поддерживает только 1 и проверяется строго. Неизвестные поля запрещены на всех уровнях.
+      operationId: replace_launch_design
+      responses:
+        "200":
+          description: Форма заменена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LaunchDesignResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: LAUNCH_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: RELATED_DATA_CHANGED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "400":
+          description: 'Framework 400 при ошибке парсинга тела: {"detail": "<строка>"}.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransportErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: launch_id
+          in: path
+          required: true
+          description: id запуска
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LaunchDesignReplaceRequest'
+  /launches/{launch_id}/reflection:
+    get:
+      tags:
+        - launch-reflections
+      summary: Ручная рефлексия
+      description: Только владелец запуска. При отсутствии записи все четыре поля и временные метки равны null; GET не изменяет БД.
+      operationId: get_launch_reflection
+      responses:
+        "200":
+          description: Рефлексия.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LaunchReflectionResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: LAUNCH_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: launch_id
+          in: path
+          required: true
+          description: id запуска
+          schema:
+            type: integer
+    put:
+      tags:
+        - launch-reflections
+      summary: Заменить ручную рефлексию
+      description: Создаёт или полностью заменяет рефлексию. Непереданные поля сохраняются как null; пустой объект очищает всё. Доступ только владельцу, независимо от статуса запуска.
+      operationId: replace_launch_reflection
+      responses:
+        "200":
+          description: Рефлексия заменена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LaunchReflectionResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: LAUNCH_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: RELATED_DATA_CHANGED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "400":
+          description: 'Framework 400 при ошибке парсинга тела: {"detail": "<строка>"}.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransportErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: launch_id
+          in: path
+          required: true
+          description: id запуска
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LaunchReflectionReplaceRequest'
+  /ai/ask:
+    post:
+      tags:
+        - ai
+      summary: RAG-ответ по материалам
+      description: 'Проверяет владение module_id и, если задан launch_id, принадлежность запуска модулю. question — нормализованный ввод клиента: 1–2000 символов без пробелов по краям; wire-значение сервер дополнительно strip-ает. Ищет Top-5 фрагментов по cosine distance среди ready-файлов без deletion_pending, затем просит LLM ответить только по источникам. Ответ должен ссылаться только на S1..S5; источники без цитат не возвращаются. При AI_ENABLED=false или отсутствии ключа/каталога возвращает 503 AI_NOT_CONFIGURED.'
+      operationId: ask_ai
+      responses:
+        "200":
+          description: Ответ или no_sources.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AskResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: MODULE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+        "502":
+          description: AI_INVALID_EMBEDDING, AI_INVALID_RESPONSE, AI_INVALID_CITATIONS, AI_OUTPUT_LIMIT, AI_CONTENT_FILTER, AI_UNFINISHED_RESPONSE, AI_EMPTY_RESPONSE, AI_AUTH_FAILED, AI_UPSTREAM_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "503":
+          description: AI_NOT_CONFIGURED, AI_UNAVAILABLE, AI_RATE_LIMIT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "504":
+          description: AI_TIMEOUT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "400":
+          description: 'Framework 400 при ошибке парсинга тела: {"detail": "<строка>"}.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransportErrorDetail'
+      security:
+        - oauth2Password: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AskRequest'
+  /launches/{launch_id}/ai-retrospectives:
+    post:
+      tags:
+        - ai-retrospectives
+      summary: Сгенерировать ИИ-ретроспективу
+      description: Без тела, с {} или с явным null — анализ одного запуска. Для сравнения укажите compared_to_launch_id того же модуля. Генерация синхронная, каждый успешный вызов сохраняет новый отчёт и не меняет ручную рефлексию. Отчёт обязан содержать четыре заголовка в заданном порядке и корректные ссылки на источники; в конце добавляется блок источников.
+      operationId: generate_ai_retrospective
+      responses:
+        "201":
+          description: Отчёт сохранён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetrospectiveResponse'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: LAUNCH_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: RETROSPECTIVE_CONTEXT_CHANGED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "413":
+          description: RETROSPECTIVE_CONTEXT_LIMIT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса; также RETROSPECTIVE_SAME_LAUNCH, RETROSPECTIVE_DIFFERENT_MODULE.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - $ref: '#/components/schemas/ValidationErrorDetail'
+        "502":
+          description: AI_INVALID_EMBEDDING, AI_INVALID_RESPONSE, AI_OUTPUT_LIMIT, AI_CONTENT_FILTER, AI_UNFINISHED_RESPONSE, AI_EMPTY_RESPONSE, AI_AUTH_FAILED, AI_UPSTREAM_ERROR, RETROSPECTIVE_INVALID_REPORT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "503":
+          description: AI_NOT_CONFIGURED, AI_UNAVAILABLE, AI_RATE_LIMIT, RETROSPECTIVE_SAVE_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "504":
+          description: AI_TIMEOUT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "400":
+          description: 'Framework 400 при ошибке парсинга тела: {"detail": "<строка>"}.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransportErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: launch_id
+          in: path
+          required: true
+          description: id анализируемого запуска
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/RetrospectiveGenerateRequest'
+                - type: 'null'
+    get:
+      tags:
+        - ai-retrospectives
+      summary: История ИИ-ретроспектив
+      description: От новых к старым по created_at, затем id. Чтение не запускает ИИ и не пересчитывает отчёты. Пагинация limit/offset.
+      operationId: list_ai_retrospectives
+      responses:
+        "200":
+          description: История.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetrospectiveResponseList'
+        "401":
+          description: AUTHENTICATION_REQUIRED, INVALID_TOKEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+          headers:
+            WWW-Authenticate:
+              description: Bearer
+              schema:
+                type: string
+        "404":
+          description: LAUNCH_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "422":
+          description: Ошибка валидации запроса.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorDetail'
+      security:
+        - oauth2Password: []
+      parameters:
+        - name: launch_id
+          in: path
+          required: true
+          description: id запуска
+          schema:
+            type: integer
+            minimum: 1
+        - name: limit
+          in: query
+          required: false
+          description: Размер страницы.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          required: false
+          description: Смещение.
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+components:
+  securitySchemes:
+    oauth2Password:
+      type: oauth2
+      description: 'JWT из POST /auth/login. Передаётся как Authorization: Bearer <token>.'
+      flows:
+        password:
+          tokenUrl: /auth/login
+          scopes: {}
+  schemas:
+    ErrorDetail:
+      type: object
+      description: Тело бизнес-ошибки. Все четыре поля присутствуют всегда; ErrorField и ErrorContext равны null, если не заданы.
+      required:
+        - ErrorCode
+        - ErrorMessage
+        - ErrorField
+        - ErrorContext
+      additionalProperties: false
+      properties:
+        ErrorCode:
+          type: string
+          description: Машиночитаемый код ошибки.
+        ErrorMessage:
+          type: string
+          description: Сообщение для пользователя; может содержать префикс о частично выполненном удалении.
+        ErrorField:
+          type: [string, 'null']
+          description: Поле запроса, к которому относится ошибка.
+        ErrorContext:
+          description: Дополнительный контекст, например file_ids или file_id.
+          oneOf:
+            - type: object
+              additionalProperties: true
+            - type: 'null'
+    ErrorEnvelope:
+      type: object
+      description: Единый конверт бизнес-ошибок AppException и AIError.
+      required:
+        - error
+      additionalProperties: false
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorDetail'
+    TransportErrorDetail:
+      type: object
+      description: Framework HTTPException до бизнес-валидации, например ошибка парсинга multipart. detail — строка.
+      required:
+        - detail
+      additionalProperties: false
+      properties:
+        detail:
+          type: string
+    ValidationErrorItem:
+      type: object
+      required:
+        - type
+        - loc
+        - msg
+      additionalProperties: true
+      properties:
+        type:
+          type: string
+          description: Тип ошибки Pydantic, например missing или string_too_short.
+        loc:
+          type: array
+          items:
+            oneOf:
+              - type: string
+              - type: integer
+        msg:
+          type: string
+        input:
+          description: Исходное значение. Удаляется для ошибок пароля и ошибок уровня body.
+        ctx:
+          type: object
+          additionalProperties: true
+        url:
+          type: string
+    ValidationErrorDetail:
+      type: object
+      description: Ответ FastAPI на ошибку валидации запроса.
+      required:
+        - detail
+      additionalProperties: false
+      properties:
+        detail:
+          type: array
+          items:
+            $ref: '#/components/schemas/ValidationErrorItem'
+    Token:
+      type: object
+      required:
+        - access_token
+        - token_type
+      additionalProperties: false
+      properties:
+        access_token:
+          type: string
+          description: 'JWT для заголовка Authorization: Bearer.'
+        token_type:
+          type: string
+          default: bearer
+    UserCreateRequest:
+      type: object
+      description: Неизвестные поля игнорируются.
+      required:
+        - username
+        - email
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 4
+          maxLength: 32
+        email:
+          type: string
+          format: email
+          maxLength: 320
+        password:
+          type: string
+          minLength: 8
+          description: Минимум 8 символов, хотя бы одна цифра, одна буква и одна заглавная буква.
+    UserUpdateRequest:
+      type: object
+      description: 'Неизвестные поля игнорируются. null для email/password игнорируется: очистить поле нельзя; пустые строки не проходят валидацию.'
+      properties:
+        email:
+          type: [string, 'null']
+          format: email
+          maxLength: 320
+        password:
+          type: [string, 'null']
+          minLength: 8
+          description: Те же правила, что при регистрации.
+    UserResponse:
+      type: object
+      required:
+        - id
+        - username
+        - email
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+          minLength: 4
+          maxLength: 32
+        email:
+          type: string
+          format: email
+          maxLength: 320
+    ModuleCreateRequest:
+      type: object
+      required:
+        - title
+        - description
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          description: Может быть пустой строкой.
+    ModuleUpdateRequest:
+      type: object
+      description: 'PATCH: переданные поля заменяются, отсутствующие не меняются. null для title/description запрещён.'
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+    ModuleResponse:
+      type: object
+      required:
+        - id
+        - owner_id
+        - title
+        - description
+        - created_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+        owner_id:
+          type: integer
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    LaunchCreateRequest:
+      type: object
+      required:
+        - title
+        - year
+        - semester
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          default: ""
+        year:
+          type: integer
+          minimum: 1
+          maximum: 9999
+        semester:
+          type: string
+          minLength: 1
+          maxLength: 32
+        status:
+          type: string
+          enum:
+            - draft
+            - active
+            - completed
+          default: draft
+        starts_on:
+          type: [string, 'null']
+          format: date
+        ends_on:
+          type: [string, 'null']
+          format: date
+        participant_count:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 2147483647
+          description: Строго целое число; boolean, строка и дробное значение не принимаются.
+        changes_summary:
+          type: [string, 'null']
+        changes_reason:
+          type: [string, 'null']
+    LaunchUpdateRequest:
+      type: object
+      description: 'PATCH: переданные поля заменяются, отсутствующие не меняются. null запрещён для title, description, year, semester, status; null допустим для дат, participant_count, changes_summary и changes_reason и очищает их.'
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+        year:
+          type: integer
+          minimum: 1
+          maximum: 9999
+        semester:
+          type: string
+          minLength: 1
+          maxLength: 32
+        status:
+          type: string
+          enum:
+            - draft
+            - active
+            - completed
+        starts_on:
+          type: [string, 'null']
+          format: date
+        ends_on:
+          type: [string, 'null']
+          format: date
+        participant_count:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 2147483647
+          description: Строго целое число; boolean, строка и дробное значение не принимаются.
+        changes_summary:
+          type: [string, 'null']
+        changes_reason:
+          type: [string, 'null']
+    LaunchResponse:
+      type: object
+      required:
+        - id
+        - module_id
+        - title
+        - description
+        - year
+        - semester
+        - status
+        - copied_from_launch_id
+        - starts_on
+        - ends_on
+        - participant_count
+        - changes_summary
+        - changes_reason
+        - created_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+        module_id:
+          type: integer
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+        year:
+          type: integer
+          minimum: 1
+          maximum: 9999
+        semester:
+          type: string
+          minLength: 1
+          maxLength: 32
+        status:
+          type: string
+          enum:
+            - draft
+            - active
+            - completed
+        copied_from_launch_id:
+          type: [integer, 'null']
+        starts_on:
+          type: [string, 'null']
+          format: date
+        ends_on:
+          type: [string, 'null']
+          format: date
+        participant_count:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 2147483647
+        changes_summary:
+          type: [string, 'null']
+        changes_reason:
+          type: [string, 'null']
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    PreviousLaunchContextResponse:
+      type: object
+      required:
+        - source_launch
+        - design
+        - notes
+        - reflection
+      additionalProperties: false
+      properties:
+        source_launch:
+          oneOf:
+            - $ref: '#/components/schemas/LaunchResponse'
+            - type: 'null'
+        design:
+          oneOf:
+            - $ref: '#/components/schemas/LaunchDesignResponse'
+            - type: 'null'
+        notes:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/NoteResponse'
+        reflection:
+          oneOf:
+            - $ref: '#/components/schemas/LaunchReflectionResponse'
+            - type: 'null'
+    SectionCreateRequest:
+      type: object
+      required:
+        - title
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: [string, 'null']
+        position:
+          type: integer
+          minimum: 0
+          default: 0
+    SectionUpdateRequest:
+      type: object
+      description: 'PATCH: переданные поля заменяются, отсутствующие не меняются. null запрещён для title и position; null допустим для description.'
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: [string, 'null']
+        position:
+          type: integer
+          minimum: 0
+    SectionResponse:
+      type: object
+      required:
+        - id
+        - launch_id
+        - title
+        - description
+        - position
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+        launch_id:
+          type: integer
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: [string, 'null']
+        position:
+          type: integer
+          minimum: 0
+    MaterialCreateForm:
+      type: object
+      required:
+        - title
+        - file
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: [string, 'null']
+        file:
+          type: string
+          format: binary
+          description: Файл; обязателен.
+        section_id:
+          type: [integer, 'null']
+          minimum: 1
+        kind:
+          type: string
+          enum:
+            - plan
+            - presentation
+            - assignment
+            - reading
+            - feedback
+            - other
+          default: other
+        position:
+          type: integer
+          minimum: 0
+          default: 0
+    MaterialReplaceFileForm:
+      type: object
+      required:
+        - file
+      properties:
+        file:
+          type: string
+          format: binary
+    MaterialUpdateRequest:
+      type: object
+      description: 'PATCH: переданные поля заменяются, отсутствующие не меняются. null запрещён для title, kind, position; null допустим для description и section_id.'
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: [string, 'null']
+        section_id:
+          type: [integer, 'null']
+          minimum: 1
+        kind:
+          type: string
+          enum:
+            - plan
+            - presentation
+            - assignment
+            - reading
+            - feedback
+            - other
+        position:
+          type: integer
+          minimum: 0
+    MaterialCopyRequest:
+      type: object
+      required:
+        - launch_id
+      additionalProperties: false
+      properties:
+        launch_id:
+          type: integer
+          minimum: 1
+        section_id:
+          type: [integer, 'null']
+          minimum: 1
+        position:
+          type: integer
+          minimum: 0
+          default: 0
+    MaterialResponse:
+      type: object
+      required:
+        - id
+        - launch_id
+        - section_id
+        - stored_file_id
+        - title
+        - description
+        - kind
+        - position
+        - copied_from_material_id
+        - created_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+        launch_id:
+          type: integer
+        section_id:
+          type: [integer, 'null']
+        stored_file_id:
+          type: integer
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: [string, 'null']
+        kind:
+          type: string
+          enum:
+            - plan
+            - presentation
+            - assignment
+            - reading
+            - feedback
+            - other
+        position:
+          type: integer
+          minimum: 0
+        copied_from_material_id:
+          type: [integer, 'null']
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    NoteCreateRequest:
+      type: object
+      required:
+        - title
+        - content
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        content:
+          type: string
+          minLength: 1
+        problem_or_practice:
+          type: [string, 'null']
+        cause:
+          type: [string, 'null']
+        proposed_solution:
+          type: [string, 'null']
+        priority:
+          type: string
+          enum:
+            - low
+            - medium
+            - high
+          default: medium
+        status:
+          type: string
+          enum:
+            - open
+            - in_progress
+            - done
+          default: open
+        material_id:
+          type: [integer, 'null']
+          minimum: 1
+        section_id:
+          type: [integer, 'null']
+          minimum: 1
+    NoteUpdateRequest:
+      type: object
+      description: 'PATCH: переданные поля заменяются, отсутствующие не меняются. null запрещён для title, content, priority, status; null допустим для текстовых полей, material_id и section_id.'
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        content:
+          type: string
+          minLength: 1
+        problem_or_practice:
+          type: [string, 'null']
+        cause:
+          type: [string, 'null']
+        proposed_solution:
+          type: [string, 'null']
+        priority:
+          type: string
+          enum:
+            - low
+            - medium
+            - high
+        status:
+          type: string
+          enum:
+            - open
+            - in_progress
+            - done
+        material_id:
+          type: [integer, 'null']
+          minimum: 1
+        section_id:
+          type: [integer, 'null']
+          minimum: 1
+    NoteResponse:
+      type: object
+      required:
+        - id
+        - launch_id
+        - material_id
+        - section_id
+        - author_id
+        - title
+        - content
+        - problem_or_practice
+        - cause
+        - proposed_solution
+        - priority
+        - status
+        - created_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+        launch_id:
+          type: integer
+        material_id:
+          type: [integer, 'null']
+        section_id:
+          type: [integer, 'null']
+        author_id:
+          type: integer
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        content:
+          type: string
+          minLength: 1
+        problem_or_practice:
+          type: [string, 'null']
+        cause:
+          type: [string, 'null']
+        proposed_solution:
+          type: [string, 'null']
+        priority:
+          type: string
+          enum:
+            - low
+            - medium
+            - high
+        status:
+          type: string
+          enum:
+            - open
+            - in_progress
+            - done
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    StoredFileResponse:
+      type: object
+      required:
+        - id
+        - original_filename
+        - mime_type
+        - size_bytes
+        - uploaded_by_id
+        - deletion_pending
+        - indexing_status
+        - indexing_error_code
+        - indexed_at
+        - created_at
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+        original_filename:
+          type: string
+          maxLength: 255
+        mime_type:
+          type: string
+          maxLength: 255
+        size_bytes:
+          type: integer
+          minimum: 0
+        uploaded_by_id:
+          type: integer
+        deletion_pending:
+          type: boolean
+        indexing_status:
+          type: string
+          description: pending может остаться навсегда, если AI_ENABLED=false или у файла нет material reference; ready/failed выставляет worker.
+          enum:
+            - pending
+            - processing
+            - ready
+            - failed
+        indexing_error_code:
+          type: [string, 'null']
+          maxLength: 100
+          description: 'Код ошибки индексации: INDEX_* или AI_*; полный набор — в docs/api-contract.md, раздел 6.3.'
+        indexed_at:
+          type: [string, 'null']
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    DownloadResponse:
+      type: object
+      required:
+        - url
+        - expires_in
+      additionalProperties: false
+      properties:
+        url:
+          type: string
+          description: Presigned URL S3.
+        expires_in:
+          type: integer
+          description: Время жизни ссылки в секундах; всегда 3600.
+          examples: [3600]
+    LaunchDesignTemplateResponse:
+      type: object
+      required:
+        - template_version
+        - description
+        - data_schema
+      additionalProperties: false
+      properties:
+        template_version:
+          type: integer
+          enum:
+            - 1
+        description:
+          type: string
+        data_schema:
+          type: object
+          additionalProperties: true
+          description: JSON Schema модели LaunchDesignData, сгенерированная Pydantic.
+    DesignPassport:
+      type: object
+      description: 'Черновик: все поля необязательны, отсутствующие поля не сохраняются. null для полей этого объекта не принимается; неизвестные поля запрещены.'
+      additionalProperties: false
+      properties:
+        category:
+          type: string
+        module_type:
+          type: string
+          enum:
+            - project
+            - non_project
+            - mixed
+        annotation:
+          type: string
+        target_audience:
+          type: string
+        duration_weeks:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        duration_academic_hours:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        delivery_format:
+          type: string
+          enum:
+            - offline
+            - online
+            - mixed
+        language:
+          type: string
+        planned_capacity:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+    EducationalConcept:
+      type: object
+      description: 'Черновик: все поля необязательны, отсутствующие поля не сохраняются. null для полей этого объекта не принимается; неизвестные поля запрещены.'
+      additionalProperties: false
+      properties:
+        relevance:
+          type: string
+        goal:
+          type: string
+        learning_outcomes:
+          type: array
+          items:
+            type: string
+        prerequisites:
+          type: string
+        success_criteria:
+          type: string
+    ProjectStage:
+      type: object
+      description: Этап проекта. Все поля необязательны; порядок массива stages сохраняется без сортировки.
+      additionalProperties: false
+      properties:
+        position:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        student_activity:
+          type: string
+        intermediate_result:
+          type: string
+    DesignProject:
+      type: object
+      description: 'Черновик: все поля необязательны, отсутствующие поля не сохраняются. null допустим только для partner; неизвестные поля запрещены.'
+      additionalProperties: false
+      properties:
+        task:
+          type: string
+        context:
+          type: string
+        partner:
+          type: [string, 'null']
+        expected_output:
+          type: string
+        work_format:
+          type: string
+          enum:
+            - individual
+            - team
+            - mixed
+        stages:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectStage'
+    LaunchDesignData:
+      type: object
+      description: Полный документ формы запуска. Все три раздела необязательны; null для них не принимается.
+      additionalProperties: false
+      properties:
+        passport:
+          $ref: '#/components/schemas/DesignPassport'
+        educational_concept:
+          $ref: '#/components/schemas/EducationalConcept'
+        project:
+          $ref: '#/components/schemas/DesignProject'
+    LaunchDesignReplaceRequest:
+      type: object
+      description: 'PUT полностью заменяет документ: отсутствующие поля удаляются. data={} очищает форму. Частичное заполнение допустимо.'
+      additionalProperties: false
+      properties:
+        template_version:
+          type: integer
+          enum:
+            - 1
+          default: 1
+          description: Поддерживается только 1; значение проверяется строго.
+        data:
+          allOf:
+            - $ref: '#/components/schemas/LaunchDesignData'
+          default: {}
+    LaunchDesignResponse:
+      type: object
+      required:
+        - launch_id
+        - template_version
+        - data
+        - created_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        launch_id:
+          type: integer
+        template_version:
+          type: integer
+          enum:
+            - 1
+        data:
+          $ref: '#/components/schemas/LaunchDesignData'
+        created_at:
+          type: [string, 'null']
+          format: date-time
+        updated_at:
+          type: [string, 'null']
+          format: date-time
+    LaunchReflectionReplaceRequest:
+      type: object
+      description: 'PUT полностью заменяет рефлексию: отсутствующие поля сохраняются как null. Пустой объект очищает все поля.'
+      additionalProperties: false
+      properties:
+        what_went_well:
+          type: [string, 'null']
+        recurring_problems:
+          type: [string, 'null']
+        materials_to_update:
+          type: [string, 'null']
+        decisions_to_keep:
+          type: [string, 'null']
+    LaunchReflectionResponse:
+      type: object
+      required:
+        - launch_id
+        - what_went_well
+        - recurring_problems
+        - materials_to_update
+        - decisions_to_keep
+        - created_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        launch_id:
+          type: integer
+        what_went_well:
+          type: [string, 'null']
+        recurring_problems:
+          type: [string, 'null']
+        materials_to_update:
+          type: [string, 'null']
+        decisions_to_keep:
+          type: [string, 'null']
+        created_at:
+          type: [string, 'null']
+          format: date-time
+        updated_at:
+          type: [string, 'null']
+          format: date-time
+    AskRequest:
+      type: object
+      description: Неизвестные поля игнорируются.
+      required:
+        - module_id
+        - question
+      properties:
+        module_id:
+          type: integer
+          minimum: 1
+        launch_id:
+          type: [integer, 'null']
+          minimum: 1
+        question:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          pattern: '^\S(?:[\s\S]*\S)?$'
+          description: 'Нормализованный ввод клиента: уже обрезанная строка 1–2000 без пробелов по краям. Wire: сервер дополнительно применяет strip и проверяет 1–2000 после него; untrimmed-значение в пределах лимита сервер может принять, но этот контракт требует нормализованный ввод.'
+          x-wire-normalization: strip_whitespace
+    SourceResponse:
+      type: object
+      required:
+        - source_id
+        - material_id
+        - launch_id
+        - title
+        - page_number
+        - slide_number
+        - sheet_name
+        - cell_range
+        - chunk_index
+        - download_path
+        - excerpt
+      additionalProperties: false
+      properties:
+        source_id:
+          type: string
+          description: S1..S5.
+        material_id:
+          type: integer
+        launch_id:
+          type: integer
+        title:
+          type: string
+        page_number:
+          type: [integer, 'null']
+        slide_number:
+          type: [integer, 'null']
+        sheet_name:
+          type: [string, 'null']
+        cell_range:
+          type: [string, 'null']
+        chunk_index:
+          type: integer
+          minimum: 0
+        download_path:
+          type: string
+          description: Относительный путь /materials/{material_id}/download.
+        excerpt:
+          type: string
+    AskResponse:
+      type: object
+      required:
+        - status
+        - answer
+        - sources
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+            - no_sources
+        answer:
+          type: string
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/SourceResponse'
+    RetrospectiveGenerateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        compared_to_launch_id:
+          type: [integer, 'null']
+          minimum: 1
+          description: Строго целое число; запуск того же модуля.
+    RetrospectiveResponse:
+      type: object
+      required:
+        - id
+        - launch_id
+        - compared_to_launch_id
+        - generated_by_id
+        - content
+        - created_at
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+        launch_id:
+          type: integer
+        compared_to_launch_id:
+          type: [integer, 'null']
+        generated_by_id:
+          type: integer
+        content:
+          type: string
+          description: Markdown с четырьмя заголовками и блоком источников.
+        created_at:
+          type: string
+          format: date-time
+    DeleteMessageResponse:
+      type: object
+      description: Ответ эндпоинтов удаления без response_model.
+      required:
+        - success
+        - message
+      additionalProperties: false
+      properties:
+        success:
+          type: boolean
+          enum:
+            - true
+        message:
+          type: string
+    ModuleMap:
+      type: object
+      description: Объект, ключи — строковые id, значения — ModuleResponse. Порядок ключей соответствует порядку выдачи.
+      additionalProperties:
+        $ref: '#/components/schemas/ModuleResponse'
+    LaunchMap:
+      type: object
+      description: Объект, ключи — строковые id, значения — LaunchResponse. Порядок ключей соответствует порядку выдачи.
+      additionalProperties:
+        $ref: '#/components/schemas/LaunchResponse'
+    SectionMap:
+      type: object
+      description: Объект, ключи — строковые id, значения — SectionResponse. Порядок ключей соответствует порядку выдачи.
+      additionalProperties:
+        $ref: '#/components/schemas/SectionResponse'
+    MaterialMap:
+      type: object
+      description: Объект, ключи — строковые id, значения — MaterialResponse. Порядок ключей соответствует порядку выдачи.
+      additionalProperties:
+        $ref: '#/components/schemas/MaterialResponse'
+    NoteMap:
+      type: object
+      description: Объект, ключи — строковые id, значения — NoteResponse. Порядок ключей соответствует порядку выдачи.
+      additionalProperties:
+        $ref: '#/components/schemas/NoteResponse'
+    StoredFileMap:
+      type: object
+      description: Объект, ключи — строковые id, значения — StoredFileResponse. Порядок ключей соответствует порядку выдачи.
+      additionalProperties:
+        $ref: '#/components/schemas/StoredFileResponse'
+    RetrospectiveResponseList:
+      type: array
+      description: История ИИ-ретроспектив, от новых к старым.
+      items:
+        $ref: '#/components/schemas/RetrospectiveResponse'

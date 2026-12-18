@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends
 
 from core.depends import get_current_user
+from api.v1.openapi import body_responses, error_responses
 from schemas.launch_reflections import LaunchReflectionResponse, ReplaceLaunchReflectionRequest
 from services.launch_reflections import LaunchReflectionService
 
@@ -9,7 +10,9 @@ router = APIRouter(tags=["launch-reflections"])
 
 
 @router.get("/launches/{launch_id}/reflection", response_model=LaunchReflectionResponse,
-            description="Ручная итоговая рефлексия владельца запуска. Если запись отсутствует, все поля заполнения и временные метки равны null. GET не изменяет БД.")
+            summary="Ручная рефлексия",
+            description="Только владелец запуска. При отсутствии записи все поля и timestamps равны null; GET не изменяет БД.",
+            responses=error_responses(401, 404))
 def get_launch_reflection(
     launch_id: int,
     service: LaunchReflectionService = Depends(),
@@ -19,7 +22,9 @@ def get_launch_reflection(
 
 
 @router.put("/launches/{launch_id}/reflection", response_model=LaunchReflectionResponse,
-            description="Создаёт или полностью заменяет ручную рефлексию. Непереданные поля очищаются до null. Пустой объект очищает всё заполнение. Доступ только владельцу, независимо от статуса запуска.")
+            summary="Заменить ручную рефлексию",
+            description="Создаёт или полностью заменяет рефлексию. Непереданные поля сохраняются как null; пустой объект очищает всё. Доступ только владельцу.",
+            responses=body_responses(401, 404, 409))
 def replace_launch_reflection(
     launch_id: int,
     data: ReplaceLaunchReflectionRequest,

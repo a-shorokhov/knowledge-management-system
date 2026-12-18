@@ -26,6 +26,7 @@ services:
       S3_REGION: ${S3_REGION:-ru-central1}
       CORS_ORIGINS: '${CORS_ORIGINS:-[]}'
       FILE_CLEANUP_DIR: /var/lib/kms/file-cleanup
+      OPENAPI_CONTRACT_VALIDATION: ${OPENAPI_CONTRACT_VALIDATION:-false}
     volumes:
       - file_cleanup_data:/var/lib/kms/file-cleanup
     ports:

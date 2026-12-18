@@ -1,0 +1,52 @@
+import type { LaunchMap, LaunchResponse } from '../redux/api/kmsApi.generated';
+import type { LaunchStatus } from '../redux/slices/copyWizardSlice';
+
+export const LAUNCH_STATUS_LABELS: Record<LaunchStatus, string> = {
+  draft: 'Черновик',
+  active: 'В процессе',
+  completed: 'Завершён',
+};
+
+const SEASONAL_SEMESTER_PATTERN = /^(spring|autumn)-(\d{4})$/;
+
+export function launchStatusLabel(status: LaunchStatus): string {
+  return LAUNCH_STATUS_LABELS[status];
+}
+
+/** True for the `spring-YYYY` / `autumn-YYYY` codes the form offers as choices. */
+export function isSeasonalSemester(semester: string): boolean {
+  return SEASONAL_SEMESTER_PATTERN.test(semester);
+}
+
+/** Year encoded by a seasonal semester code; a custom value has no year clue. */
+export function semesterYear(semester: string): number | null {
+  const match = SEASONAL_SEMESTER_PATTERN.exec(semester);
+
+  if (!match) {
+    return null;
+  }
+
+  const year = Number(match[2]);
+
+  return year >= 1 && year <= 9999 ? year : null;
+}
+
+/** Both launch views show newest first; module cards show increasing IDs. */
+export function sortLaunchesDescending(launches: LaunchMap): LaunchResponse[] {
+  return Object.values(launches).sort((left, right) => right.id - left.id);
+}
+
+export function sortModulesAscending<T extends { id: number }>(modules: T[]): T[] {
+  return [...modules].sort((left, right) => left.id - right.id);
+}
+
+/** Origin label resolved against the loaded launch map. */
+export function launchOriginLabel(launch: LaunchResponse, launches: LaunchMap): string {
+  if (launch.copied_from_launch_id === null) {
+    return 'Исходный запуск';
+  }
+
+  const source = launches[String(launch.copied_from_launch_id)];
+
+  return source ? `Из «${source.title}»` : `Из «Запуск #${launch.copied_from_launch_id}»`;
+}

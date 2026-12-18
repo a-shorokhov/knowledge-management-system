@@ -1,0 +1,94 @@
+@use 'tokens' as *;
+
+// Custom properties mirror the reference palette so CSS Modules consume one theme.
+:root {
+  --color-page-bg: #{$color-page-bg};
+  --color-header-bg: #{$color-header-bg};
+  --color-sidebar-bg: #{$color-sidebar-bg};
+  --color-card-bg: #{$color-card-bg};
+  --color-surface-subtle: #{$color-surface-subtle};
+  --color-surface-muted: #{$color-surface-muted};
+  --color-surface-selected: #{$color-surface-selected};
+
+  --color-border: #{$color-border};
+  --color-row-divider: #{$color-row-divider};
+
+  --color-text-primary: #{$color-text-primary};
+  --color-text-secondary: #{$color-text-secondary};
+  --color-text-muted: #{$color-text-muted};
+  --color-text-inverse: #{$color-text-inverse};
+  --color-danger: #{$color-danger};
+
+  --color-btn-primary-bg: #{$color-btn-primary-bg};
+  --color-btn-primary-hover: #{$color-btn-primary-hover};
+  --color-btn-secondary-bg: #{$color-btn-secondary-bg};
+  --color-btn-secondary-hover: #{$color-btn-secondary-hover};
+  --color-avatar-bg: #{$color-avatar-bg};
+
+  --radius-sm: #{$radius-sm};
+  --radius-md: #{$radius-md};
+  --radius-lg: #{$radius-lg};
+  --radius-xl: #{$radius-xl};
+
+  --font-sans: #{$font-sans};
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--color-page-bg);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  min-width: 320px;
+}
+
+#root {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

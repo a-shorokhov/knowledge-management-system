@@ -2,13 +2,13 @@
 
 **KMS** — backend-система управления знаниями для преподавателей: образовательные модули, их повторные запуски, материалы, заметки и рефлексии. Проект помогает сохранять учебные наработки между семестрами и повторно использовать их без дублирования файлов.
 
-API построен на **FastAPI**, данные хранятся в **PostgreSQL**, файлы — в **S3-совместимом объектном хранилище**. В ветке `ai-rag` дополнительно реализованы компоненты индексации документов, поиска по фрагментам и генерации ответов/ретроспектив через **Yandex AI Studio**.
+API построен на **FastAPI**, данные хранятся в **PostgreSQL**, файлы — в **S3-совместимом объектном хранилище**. В `main` также реализованы индексация документов, поиск по фрагментам и генерация ответов/ретроспектив через **Yandex AI Studio**.
 
-> **Статус:** учебный MVP. ИИ-возможности относятся к ветке [`ai-rag`](https://github.com/a-shorokhov/knowledge-management-system/tree/ai-rag) (PR #14) до её слияния в `main`. Наличие исходного кода и тестов не заменяет проверку фактического развёртывания с настроенными PostgreSQL, S3 и Yandex AI Studio.
+> **Статус:** учебный MVP. ИИ-функции уже влиты в `main` (PR #14). Наличие исходного кода и тестов не заменяет проверку фактического развёртывания с настроенными PostgreSQL, S3 и Yandex AI Studio. Контракт API: [`docs/openapi.yaml`](docs/openapi.yaml) и [`docs/api-contract.md`](docs/api-contract.md).
 
 ## Возможности
 
-- **Пользователи:** регистрация, вход, JWT-аутентификация, операции с профилем.
+- **Пользователи:** регистрация, вход, JWT-аутентификация, чтение своего профиля (`GET /auth/me`) и операции с аккаунтом владельца. Каталога пользователей нет.
 - **Модули:** создание, просмотр, изменение и удаление собственных образовательных модулей.
 - **Запуски модулей:** учебный год, семестр, статус, даты, количество участников, описание изменений; копирование предыдущего запуска.
 - **Проектирование запуска:** структурированная форма (JSONB) с возможностью сохранения черновика.
@@ -16,7 +16,7 @@ API построен на **FastAPI**, данные хранятся в **Postgr
 - **S3-хранилище:** отдельно учитываются физические файлы (`stored_files`) и их использование в материалах (`materials`). Копии материалов могут ссылаться на один и тот же файл. Предусмотрена очистка неиспользуемых файлов и журнал отложенной очистки.
 - **Заметки:** свободный текст, структурированные поля, приоритеты и статусы.
 - **Ручная рефлексия:** результаты проведения запуска, проблемы и решения для следующих итераций.
-- **ИИ-функции в `ai-rag`:** фоновая индексация документов, поиск релевантных фрагментов, ответы с указанием источников, генерация и сохранение ИИ-ретроспектив, в том числе сравнение запусков одного модуля.
+- **ИИ-функции:** фоновая индексация документов, поиск релевантных фрагментов, ответы с указанием источников, генерация и сохранение ИИ-ретроспектив, в том числе сравнение запусков одного модуля.
 
 ## Технологии
 
@@ -70,7 +70,6 @@ RAG API -----> поиск с проверкой доступа ---> Yandex AI St
 ```bash
 git clone https://github.com/a-shorokhov/knowledge-management-system.git
 cd knowledge-management-system
-git switch ai-rag
 cp .env.example .env
 ```
 
@@ -170,22 +169,19 @@ docker compose down
 
 `owner_id` вводить не нужно: backend получает владельца из проверенного JWT. Лишние поля отклоняются Pydantic.
 
-### Основные группы API
+### Контракт API
 
-| Группа | Примеры маршрутов |
-|---|---|
-| Авторизация | `POST /auth/register`, `POST /auth/login`, `GET /auth/me` |
-| Модули | `POST /modules`, `GET /modules`, `PATCH /modules/{module_id}` |
-| Запуски | `POST /modules/{module_id}/launches`, `POST /launches/{launch_id}/copy`, `GET /launches/{launch_id}/previous-context` |
-| Разделы | `/launches/{launch_id}/sections`, `/sections/{section_id}` |
-| Материалы | `/launches/{launch_id}/materials`, `/materials/{material_id}`, `/materials/{material_id}/download` |
-| Заметки | `/launches/{launch_id}/notes`, `/notes/{note_id}` |
-| Формы запусков | `GET /launch-design/template`, `GET/PUT /launches/{launch_id}/design` |
-| Ручные рефлексии | `GET/PUT /launches/{launch_id}/reflection` |
-| Файлы | `/stored-files`, `/stored-files/{file_id}`, `POST /stored-files/{file_id}/reindex` |
-| ИИ (ветка `ai-rag`) | `POST /ai/ask`, `POST/GET /launches/{launch_id}/ai-retrospectives` |
+Канонический контракт — [`docs/openapi.yaml`](docs/openapi.yaml), **OpenAPI 3.1.0** с диалектом JSON Schema 2020-12 и версией контракта **2.0.0**; в 2.0.0 удалены каталоговые чтения пользователей. Человекочитаемое описание, правила доступа, коды ошибок и обязанности клиента — [`docs/api-contract.md`](docs/api-contract.md). Группы эндпоинтов: `users`, `modules`, `launches`, `sections`, `materials`, `notes`, `stored-files`, `launch-designs`, `launch-reflections`, `ai`, `ai-retrospectives`; всего 48 операций.
 
-Полные тела запросов, параметры и коды ответов смотрите в автоматически формируемом Swagger UI.
+`/docs`, `/redoc` и `/openapi.json` — живая проекция FastAPI. Она тоже 3.1.0, но не является входом кодогенерации или строгой валидации: для генерации и проверки используйте YAML, для ручного просмотра — `/docs`. Набор `(method, path)` у проекции и канонического документа совпадает; схемы компонентов FastAPI строит из Pydantic, поэтому байтового равенства между YAML и `/openapi.json` нет.
+
+Свой профиль читается только через `GET /auth/me`; каталога пользователей (`GET /users`, `GET /users/{id}`) нет, алиасов тоже.
+
+### Наблюдательная проверка контракта (опционально)
+
+По умолчанию API работает без проверки трафика по контракту. Для диагностики задайте `OPENAPI_CONTRACT_VALIDATION=true` (в `.env` или окружении Compose): при старте один раз загружается и проверяется `docs/openapi.yaml` из образа (путь не зависит от рабочего каталога), затем документированные параметры, JSON-тела запросов и финальные JSON-ответы сравниваются с контрактом. Находки только логируются (`core.openapi_contract_validation`: направление, `operationId`, категория ошибки, статус) и никогда не меняют статус, заголовки, тело, побочные эффекты или решения аутентификации. Недоступная спецификация при включённом режиме останавливает запуск — это не считается успешной проверкой.
+
+Проверка не выполняется для: multipart-загрузки и замены файла (`create_material`, `replace_material_file`), скачиваний (`download_material`, `download_stored_file`), формы входа (её JSON-ответ проверяется), не-JSON и потоковых тел, тел больше 1 МиБ и незавершённых, недокументированных маршрутов (`/docs`, `/redoc`, `/openapi.json`, CORS preflight) и ответов с недокументированным статусом. Известное намеренное расхождение: `/ai/ask` нормализует входную строку (`strip`), поэтому необрезанный запрос может дать диагностику без изменения поведения.
 
 ## Как работают ИИ-возможности
 
@@ -203,6 +199,7 @@ docker compose down
 ## Безопасность и обработка ошибок
 
 - Пароли хешируются с помощью **Argon2**; API использует подписанные **JWT**.
+- На клиенте JWT хранится в памяти вкладки и в `sessionStorage` этой вкладки (не в `localStorage` и не в cookie); перезагрузка страницы восстанавливает сессию только после успешного `GET /auth/me`. Эндпоинта обновления токена нет, срок жизни — `TOKEN_LIFETIME_MINUTES` (по умолчанию 30 минут); на истечении защищённые запросы получают `401`, клиент очищает сессию. Выход локальный: сервер JWT не отзывает. Подробнее — `docs/api-contract.md`, § 3.5.
 - Роутеры определяют пользователя через `get_current_user()`.
 - Репозитории проверяют принадлежность модуля владельцу при доступе к его содержимому.
 - Pydantic проверяет типы, обязательные и запрещённые поля.
@@ -215,13 +212,61 @@ docker compose down
 
 Автоматизированные проверки находятся в `tests/` и запускаются в GitHub Actions с PostgreSQL 18 и pgvector. Workflow: [`.github/workflows/tests.yml`](.github/workflows/tests.yml).
 
-Для локального запуска тестов нужны установленные зависимости и отдельно настроенная тестовая PostgreSQL с pgvector. После подготовки тестового окружения:
+Для локального запуска тестов используйте рецепт pinned окружения — он сам поднимает и удаляет одноразовый контейнер `kms-test-db`:
+
+```bash
+nix develop .#backend --no-update-lock-file --command just be-install be-test
+```
+
+Вне Nix нужны Python 3.13 и отдельно настроенная тестовая PostgreSQL с pgvector:
 
 ```bash
 PYTHONPATH=app python -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
 Настройки тестовой БД берутся из переменной `KMS_TEST_DATABASE_URL`. **Не направляйте тесты на рабочую БД:** сценарии миграций и тестирования могут менять или удалять тестовые данные.
+
+## Воспроизводимые окружения (Nix)
+
+`flake.nix` фиксирует nixpkgs (`flake.lock`) и даёт три devshell-а. Nix ставит только интерпретаторы и инструменты; зависимости проекта создаются рецептами `just`. Python в shell-ах — 3.13 (как `FROM python:3.13-slim-bookworm`), Node — 24, npm — 11. Версии зависимостей по-прежнему принадлежат pip и npm: `requirements.txt`, `requirements-codegen.txt` и `package-lock.json`; production-образ Docker собирается обычным `pip install -r requirements.txt` и Nix для этого не нужен.
+
+```bash
+nix develop .#frontend   # Node 24/npm 11, just, git — фронтенд и кодогенерация клиента
+nix develop .#backend    # Python 3.13, pip/venv, psql, docker и docker compose
+nix develop              # обе цепочки инструментов
+```
+
+Рецепты запускаются через нужный shell:
+
+```bash
+nix develop .#frontend --command just --list   # frontend: fe-*
+nix develop .#backend  --command just --list   # backend: be-*
+nix develop            --command just gen       # перегенерировать клиент и модели
+nix develop            --command just gen-check # проверить, что генерация совпадает с контрактом
+```
+
+Основные рецепты:
+
+| Рецепт | Действие |
+|---|---|
+| `just fe-install`, `fe-dev`, `fe-typecheck`, `fe-build`, `fe-lint` | `npm ci`, Vite на `127.0.0.1:15173`, `tsc`, сборка, `eslint` |
+| `just fe-test`, `fe-test-coverage` | Vitest в однократном режиме, покрытие |
+| `just e2e-up`, `fe-e2e-seed`, `fe-e2e`, `e2e-down` | одноразовый Compose-стенд (PostgreSQL + Garage), фикстуры, Playwright в FHS-песочнице, удаление стенда |
+| `just be-venv`, `be-install` | `.venv` на Python 3.13 и `requirements.txt` |
+| `just be-test` | весь `tests/` на одноразовом PostgreSQL 18 + pgvector |
+| `just be-test-contract` | контрактные и модельные тесты без БД |
+| `just gen-setup` | `.venv-codegen` из `requirements-codegen.txt` |
+| `just gen`, `gen-api`, `gen-models` | генерация из `docs/openapi.yaml` |
+| `just gen-check` | проверка генерации без изменения рабочего дерева |
+| `just check` | typecheck, lint, unit-тесты и контрактные тесты без БД |
+
+Замечания:
+
+- `just be-test` сам создаёт и удаляет контейнер `kms-test-db` (`pgvector/pgvector:0.8.7-pg18-bookworm`, `127.0.0.1:55432`) с теми же переменными, что в GitHub Actions; хостовый PostgreSQL не нужен и в рабочую БД тесты не попадают.
+- `just gen-check` перегенерирует оба файла и восстанавливает их даже при ошибке генерации; нужны `node_modules` (`just fe-install`) и `.venv-codegen` (`just gen-setup`).
+- `just fe-e2e` запускает Chromium в FHS-песочнице из `flake.nix` (`nix build .#playwright-fhs`, путь доступен как `$KMS_PLAYWRIGHT_FHS`): Nix даёт загрузчик, библиотеки Chromium и Node 24/npm, а сам браузер Playwright скачивается отдельно (`npx playwright install chromium`). Вне shell-ов рецепт откатывается на обычный `npm run e2e`; подробности — `frontend/README.md`, раздел «Browser execution on NixOS».
+- Все команды выше используют зафиксированный `flake.lock`; для проверок добавляйте `--no-update-lock-file`, чтобы Nix не трогал lock.
+- `python3` в shell-ах — 3.13, тот же минор, что в образе API; отдельных переменных для второго интерпретатора нет. Если старый `.venv`/`.venv-codegen` создан другим интерпретатором, рецепт падает с подсказкой удалить только этот игнорируемый Git-ом каталог и повторить `just be-install`/`gen-setup`.
 
 ## Служебная очистка S3
 
@@ -248,13 +293,18 @@ app/
   start.py       # Миграции и запуск API
   worker.py      # Фоновая индексация
 alembic/         # Миграции БД
+docs/           # OpenAPI-контракт и руководство по API
+frontend/       # React/TypeScript UI, RTK Query client, Vitest/Playwright
 tests/          # Автоматизированные проверки
 compose.yaml     # Docker Compose
 Dockerfile       # Контейнер backend
+flake.nix        # Devshell-ы Nix: frontend, backend, default
+flake.lock       # Зафиксированная ревизия nixpkgs
+justfile         # Рецепты just для кодогенерации, фронтенда и тестов
 .env.example     # Шаблон локальной конфигурации
 README.md        # Эта документация
 ```
 
 ## Статус проекта
 
-KMS разрабатывается как учебный MVP. Возможности и ограничения конкретной версии определяются текущей веткой и состоянием развёртывания. При подготовке демонстрации рекомендуется проверять не только успешные HTTP-ответы, но и сохранение данных, разграничение доступа и поведение при ошибках.
+KMS разрабатывается как учебный MVP. Возможности и ограничения определяются текущим состоянием развёртывания. При подготовке демонстрации рекомендуется проверять не только успешные HTTP-ответы, но и сохранение данных, разграничение доступа и поведение при ошибках. Контракт API и клиентские обязанности зафиксированы в `docs/api-contract.md`.

@@ -15,6 +15,10 @@ COPY --chown=appuser:appuser app ./app
 COPY --chown=appuser:appuser alembic.ini ./
 COPY --chown=appuser:appuser alembic ./alembic
 
+# Canonical OpenAPI 3.1.0 contract for opt-in runtime validation; resolved
+# relative to app/core, not the working directory.
+COPY --chown=appuser:appuser docs/openapi.yaml ./docs/openapi.yaml
+
 USER appuser
 EXPOSE 8000
 

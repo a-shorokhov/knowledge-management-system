@@ -1,0 +1,37 @@
+@use '../../styles/mixins' as *;
+
+.badge {
+  @include badge-base;
+}
+
+.neutral {
+  background: var(--color-surface-subtle);
+  color: var(--color-text-primary);
+}
+
+.meta {
+  background: var(--color-page-bg);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-primary);
+}
+
+.draft {
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+}
+
+.active {
+  background: var(--color-text-secondary);
+  color: var(--color-text-inverse);
+}
+
+.completed {
+  background: var(--color-surface-selected);
+  color: var(--color-text-primary);
+}
+
+.danger {
+  background: transparent;
+  border: 1px solid var(--color-danger);
+  color: var(--color-danger);
+}

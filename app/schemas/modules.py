@@ -2,12 +2,16 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from contract_models.models import ModuleCreateRequest as GeneratedModuleCreateRequest
 
-class CreateModuleRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
 
-    title: str = Field(min_length=1, max_length=255)
-    description: str
+# Boundary DTO for POST /modules: inherits title/description constraints and
+# extra="forbid" verbatim from the canonical OpenAPI schema, without redeclaring
+# fields or adding a second validation pass. The class keeps the existing name
+# so the FastAPI component stays CreateModuleRequest and the service signature
+# is unchanged.
+class CreateModuleRequest(GeneratedModuleCreateRequest):
+    pass
 
 
 class UpdateModuleRequest(BaseModel):

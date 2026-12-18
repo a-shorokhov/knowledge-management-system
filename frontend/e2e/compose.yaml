@@ -1,0 +1,67 @@
+# E2E overlay on the repository compose.yaml.
+#
+#   docker compose --env-file frontend/e2e/e2e.env -p kms-frontend-e2e \
+#     -f compose.yaml -f frontend/e2e/compose.yaml up -d --build api garage garage-init
+#
+# Isolated project name + disposable env file + named volumes => `down -v` removes
+# every trace. No real S3/DB/AI is contacted; the API is built from the root
+# Dockerfile, runs Alembic migrations on start (app/start.py) and binds 127.0.0.1.
+services:
+  api:
+    depends_on:
+      db:
+        condition: service_healthy
+      garage:
+        condition: service_healthy
+      garage-init:
+        condition: service_completed_successfully
+
+  # Single-node S3-compatible store for the disposable stack. The pinned image is
+  # built `FROM scratch` (only `/garage`: no shell, no curl), so nothing here may
+  # assume a shell.
+  garage:
+    image: dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013
+    environment:
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?Set GARAGE_ADMIN_TOKEN in the E2E env file}
+    volumes:
+      # Bind-mount paths are resolved against the Compose project directory, which is
+      # the repository root for the documented `-f compose.yaml -f frontend/e2e/compose.yaml`
+      # invocation.
+      - ./frontend/e2e/garage.toml:/etc/garage.toml:ro
+      - garage_meta:/var/lib/garage/meta
+      - garage_data:/var/lib/garage/data
+    healthcheck:
+      # Liveness of the node, not cluster readiness: Garage's own CLI connects over
+      # RPC to `rpc_public_addr` (garage:3901) and exits 0 as soon as the node
+      # answers. Making the layout a precondition here would deadlock, because
+      # garage-init is the service that applies it.
+      test: ["CMD", "/garage", "status"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+
+  # One-shot, idempotent bootstrap: cluster layout, bucket, fixed access key and
+  # its read/write/owner permission. Uses the API image only for its interpreter
+  # (the script is stdlib-only); bounded readiness lives in the script.
+  garage-init:
+    build:
+      context: .
+    entrypoint: ["python", "/e2e/garage_init.py"]
+    depends_on:
+      garage:
+        condition: service_healthy
+    environment:
+      GARAGE_ADMIN_URL: http://garage:3903
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?Set GARAGE_ADMIN_TOKEN in the E2E env file}
+      GARAGE_INIT_TIMEOUT_SECONDS: ${GARAGE_INIT_TIMEOUT_SECONDS:-180}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?Set S3_ACCESS_KEY in the E2E env file}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?Set S3_SECRET_KEY in the E2E env file}
+      S3_BUCKET: ${S3_BUCKET:?Set S3_BUCKET in the E2E env file}
+    volumes:
+      - ./frontend/e2e/garage_init.py:/e2e/garage_init.py:ro
+    restart: "no"
+
+volumes:
+  garage_meta:
+  garage_data:
