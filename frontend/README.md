@@ -4,9 +4,9 @@ React + TypeScript (strict) + Vite application for KMS.
 `SPEC.md` is the product/behavior specification; `../docs/openapi.yaml` is the canonical
 OpenAPI 3.1.0 contract (50 operations). The app implements the nine reference screens plus
 the core launch workspace (launch create/overview/edit, form design, sections and materials,
-notes, reflection), the generated RTK Query client, server-selected copy with recovery
-journal, and the real-backend Vitest/Playwright suite. The Library and Assistant entries
-remain disabled.
+notes, reflection), the stored-file Library page with attach-from-library material upload,
+the generated RTK Query client, server-selected copy with recovery journal, and the
+real-backend Vitest/Playwright suite. The Assistant entry remains disabled.
 
 ## Prerequisites
 
@@ -68,7 +68,7 @@ src/
   assets/     source SVGs copied from the design archive (modul-html-css.zip)
   styles/     design tokens + global SCSS; components use CSS Modules
   pages/      HomePage, LoginPage, ModulesPage, LaunchesPage, CopyLaunchPage,
-              ProfilePage, NotFoundPage
+              LibraryPage, ProfilePage, NotFoundPage
   components/ AppShell (header/sidebar/toasts), AuthForm, ModuleCard, LaunchList,
               LaunchForm, CopyFields, CopyMaterials, ResourceActions, ConfirmDialog,
               StatusNotice, ui/ primitives
@@ -128,9 +128,10 @@ Vitest + jsdom + React Testing Library + MSW with the real Redux store and gener
 endpoints. `src/test/setup.ts` fails any unhandled request, resets MSW handlers, session
 storage and timers after each test; `renderWithProviders` creates a per-test store and a
 memory router. The suite covers transport/auth/session, modules, launches, the copy
-draft/readiness/recovery paths, accessibility and responsive behavior; `TEST_MATRIX.md`
-maps requirements and post-review cases to files. `npm run test -- --run` runs 408 tests in
-62 files and `npx playwright test --list` lists 18 browser cases in 12 files.
+draft/readiness/recovery paths, Library and attach-from-library flows, accessibility and
+responsive behavior; `TEST_MATRIX.md`
+maps requirements and post-review cases to files. `npm run test -- --run` runs 421 tests in
+64 files and `npx playwright test --list` lists 68 browser cases in 21 files.
 `src/test/transport/contractFixtures.test.ts` also pins the generated surface itself: 50
 endpoints, no `listUsers`/`getUser`/`replaceMaterialFile`, and the retained `getMe`,
 login/register, update/delete and stored-file/material operations.
@@ -194,7 +195,7 @@ Notes:
 - Readiness requires a successful authenticated read; `/docs` returning 200 is not enough.
 - Compose logs on failure: `$COMPOSE logs --no-color api garage garage-init`.
 - Playwright traces/reports, test output and storage state stay out of git.
-- `npx playwright test --list` works without a browser download; it only lists the 14
+- `npx playwright test --list` works without a browser download; it only lists the 68
   tests and is not an E2E run. See "Browser execution on NixOS" below for a runnable
   Chromium.
 - The seed helper authenticates as `e2e-teacher` with the credentials in

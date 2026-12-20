@@ -11,6 +11,7 @@ export { LaunchOverviewPage } from './LaunchOverviewPage';
 export { LaunchWorkspaceLayout } from './LaunchWorkspaceLayout';
 export { HomePage } from './HomePage';
 export { LaunchesPage } from './LaunchesPage';
+export { LibraryPage } from './LibraryPage';
 export { LoginPage } from './LoginPage';
 export { ModulesPage } from './ModulesPage';
 export { NotFoundPage } from './NotFoundPage';

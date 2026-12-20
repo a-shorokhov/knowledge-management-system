@@ -29,8 +29,10 @@ baseline and the checks that cannot run in jsdom.
 | Sections and materials | `/modules/:moduleId/launches/:launchId/materials` | `src/test/workspace/materialsWorkspace.test.tsx`, `src/test/cross-cutting/narrowViewport.test.tsx`, `src/test/cross-cutting/workspaceAccessibility.test.tsx` | `e2e/specs/materialsNotesWorkspace.spec.ts`, `e2e/specs/workspaceViewport.spec.ts` | F2, F3 | workspace states and actions |
 | Notes | `/modules/:moduleId/launches/:launchId/notes` | `src/test/workspace/notesWorkspace.test.tsx`, `src/test/cross-cutting/workspaceAccessibility.test.tsx` | `e2e/specs/materialsNotesWorkspace.spec.ts` | F2, F3 | workspace states and actions |
 | Reflection | `/modules/:moduleId/launches/:launchId/reflection` | `src/test/workspace/reflectionWorkspace.test.tsx` | `e2e/specs/launchWorkspace.spec.ts` | F2 | workspace states and actions |
+| Library | `/library` | `src/test/library/libraryPage.test.tsx`, `src/test/cross-cutting/screenLabels.test.tsx` | `e2e/specs/library.spec.ts`, `e2e/design/library.design.spec.ts` | Library (`src/test/library/libraryFixtures.tsx`), D6 | loading skeleton, list, filters/search, empty/no-results, delete confirmation |
+| Attach from library | materials upload dialog, tab «Из библиотеки» | `src/test/library/uploadFromLibrary.test.tsx`, `src/test/workspace/materialsWorkspace.test.tsx`, `src/test/cross-cutting/workspaceAccessibility.test.tsx` | `e2e/specs/library.spec.ts`, `e2e/design/library.design.spec.ts` | Library, F2, D6 | source tabs, selectable library rows, prefill, JSON attach, error states |
 | Workspace narrow viewport | workspace routes at 360 px | `src/test/cross-cutting/narrowViewport.test.tsx` | `e2e/specs/workspaceViewport.spec.ts` | F3, G | semantic focusability only in jsdom; layout in G04 |
-| shell (`AppShell`, sidebar, account control) | all protected routes | `src/test/router/guard.test.tsx`, `src/test/cross-cutting/screenLabels.test.tsx` | `e2e/specs/session.spec.ts` | D1, D6 | none (shell exists in scaffold); disabled sidebar entries pass |
+| shell (`AppShell`, sidebar, account control) | all protected routes | `src/test/router/guard.test.tsx`, `src/test/cross-cutting/screenLabels.test.tsx` | `e2e/specs/session.spec.ts` | D1, D6 | none (shell exists in scaffold); Library link routed and Assistant stays disabled |
 | `/profile` | `ProfilePage` | `src/test/profile/profile.test.tsx`, `src/test/auth/sessionEnd.test.ts` | `e2e/specs/session.spec.ts` | D1 | logout clearing protected cache/return route |
 | `/` redirect, `/login` redirect, unknown route | router states | `src/test/router/guard.test.tsx`, `src/test/router/routes.test.ts`, `src/test/cross-cutting/focusRoutes.test.tsx` | `e2e/specs/session.spec.ts` | D1, D6 | route-change focus on the main heading |
 
@@ -44,7 +46,7 @@ generated hooks, real store/middleware and MSW at the HTTP boundary.
 
 | Requirement | Tests | Owner | State |
 |---|---|---|---|
-| Nine screens, one shell, only «Модули» active in the module area | `src/test/cross-cutting/screenLabels.test.tsx`, `src/test/router/guard.test.tsx` | D6, D1 | G |
+| Nine screens, one shell, current sidebar section active in the module area and on `/library`; Library link enabled, Assistant disabled | `src/test/cross-cutting/screenLabels.test.tsx`, `src/test/router/guard.test.tsx`, `src/test/library/libraryPage.test.tsx` | D6, D1, Library | Covered |
 | Invalid route IDs (not positive safe integers) must not issue API calls | `src/test/router/routes.test.ts`, `src/test/launches/launchesNotFound.test.tsx`, `src/test/copy/copySourceGuard.test.tsx` | D1, D3, D4 | G (ID parsing), PP (screen behavior) |
 | Missing/foreign IDs show neutral «Не найдено» with a return link | `src/test/launches/launchesNotFound.test.tsx`, `src/test/copy/copySourceGuard.test.tsx` | D3, D4 | PP |
 | `/` redirects to `/modules`; guard redirects signed-out access to `/login`; validated internal return location | `src/test/router/guard.test.tsx`, `src/test/router/routes.test.ts` | D1 | PP (return-location restore) |
@@ -70,12 +72,16 @@ generated hooks, real store/middleware and MSW at the HTTP boundary.
 | Dialogs: labeled modal, focus trap, focus restore to invoker or surviving list control | `src/test/cross-cutting/focusDialogs.test.tsx` | D6 | G (labels), PP (trap/restore) |
 | Destructive confirmation names the resource and cascade scope; «Отмена» makes no request | `src/test/cross-cutting/focusDialogs.test.tsx`, `src/test/modules/moduleDelete.test.tsx`, `src/test/launches/launchesDelete.test.tsx` | D6, D2, D3 | G (copy semantics), PP (cascade content) |
 | View switches use accessible links with current-state semantics; wizard tabs are step links | `src/test/cross-cutting/focusRoutes.test.tsx`, `src/test/cross-cutting/screenLabels.test.tsx` | D6 | G |
-| Workspace routes open the launch overview, form, materials, notes, reflection, create wizard and edit screens; Library and Assistant remain disabled and direct URLs expose neither | `src/test/workspace/launchWorkspace.test.tsx`, `src/test/cross-cutting/workspaceAccessibility.test.tsx`, `src/test/router/guard.test.tsx` | Workspace, accessibility, routing | Covered |
+| Workspace routes open the launch overview, form, materials, notes, reflection, create wizard and edit screens; `/library` opens the stored-file library; Assistant remains disabled and direct `/assistant` exposes no AI UI | `src/test/workspace/launchWorkspace.test.tsx`, `src/test/cross-cutting/workspaceAccessibility.test.tsx`, `src/test/router/guard.test.tsx`, `src/test/library/libraryPage.test.tsx` | Workspace, accessibility, routing, Library | Covered |
 | Workspace headings receive focus after route changes and deferred reads; active tabs expose `aria-current` or selected tab state; workspace menus/dialogs trap and restore focus; pending writes stay open; alerts and toasts do not steal focus | `src/test/cross-cutting/workspaceAccessibility.test.tsx`, `src/test/cross-cutting/focusMenus.test.tsx`, `src/test/cross-cutting/focusDialogs.test.tsx`, `src/test/cross-cutting/announcements.test.tsx` | Accessibility, cross-cutting | Covered |
 | Launch create/edit/year/semester uses canonical `spring-YYYY`/`autumn-YYYY` and matching four-digit calendar year; dates do not rewrite the suffix; server mismatch feedback is inline | `src/test/workspace/launchWorkspace.test.tsx`, `src/test/copy/copyYear.test.tsx`, `src/test/launches/launchesEditForm.test.tsx` | Workspace, copy, launches | Covered |
-| Sections, materials and notes workspace states follow section/material read branches, local upload then JSON attach, material replace via upload + PATCH `stored_file_id`, and preserved notes when links disappear | `src/test/workspace/materialsWorkspace.test.tsx`, `src/test/workspace/notesWorkspace.test.tsx`, `src/test/cross-cutting/workspaceAccessibility.test.tsx` | Content workspace, accessibility | Covered |
+| Sections, materials and notes workspace states follow section/material read branches, local upload then JSON attach, attach-from-library via JSON `stored_file_id` without upload, material replace via upload + PATCH `stored_file_id`, and preserved notes when links disappear | `src/test/workspace/materialsWorkspace.test.tsx`, `src/test/library/uploadFromLibrary.test.tsx`, `src/test/workspace/notesWorkspace.test.tsx`, `src/test/cross-cutting/workspaceAccessibility.test.tsx` | Content workspace, Library, accessibility | Covered |
 | Reflection view/edit uses full replacement with nullable fields; delete from header follows launch cascade; no extra POST/PATCH | `src/test/workspace/reflectionWorkspace.test.tsx` | Content workspace | Covered |
 | Stable test IDs (`module-card-{id}`, `launch-row-{id}`, `copy-material-{id}`, `copy-recovery`, …) and contextual action names | `src/test/cross-cutting/narrowViewport.test.tsx`, all zone tests | D6 + all | PP (where rows are missing), G (existing IDs) |
+
+| Library page lists stored files by ascending ID with extension/size metadata, usage plurals, `DD.MM.YYYY` dates, filters, filename search, loading skeleton, empty/no-results and download/error states | `src/test/library/libraryPage.test.tsx`, `e2e/design/library.design.spec.ts`, `e2e/specs/library.spec.ts` | Library, browser | Covered |
+| Library delete confirmation shows unique affected launches from `references`, uses strict `DELETE /stored-files/{id}` for unused files and explicit cascade `POST /stored-files/{id}/deletions` with `{include_referencing_materials:true}` for referenced files, handles pending/errors, restores focus and refreshes caches | `src/test/library/libraryPage.test.tsx`, `e2e/design/library.design.spec.ts`, `e2e/specs/library.spec.ts` | Library, browser | Covered |
+| Materials upload modal keeps local upload and adds «Из библиотеки» tab with loading/empty/error states, selectable file rows, required prefilled title and section/no-section, JSON attach without upload, preserved drafts on errors and unchanged edit/replace flows | `src/test/library/uploadFromLibrary.test.tsx`, `src/test/workspace/materialsWorkspace.test.tsx`, `e2e/design/library.design.spec.ts`, `e2e/specs/library.spec.ts` | Library, content workspace, browser | Covered |
 
 ### Frontend layers and API integration (SPEC.md "UI operations and data")
 
@@ -108,7 +114,7 @@ generated hooks, real store/middleware and MSW at the HTTP boundary.
 | Module title 1–255, description key on create, PATCH only changed values | `src/test/modules/moduleForms.test.tsx` | D2 | PP |
 | Launch title with canonical `spring-YYYY`/`autumn-YYYY` semester and matching four-digit year; no custom season/arbitrary year option | `src/test/copy/copyYear.test.tsx`, `src/test/launches/launchesCreateForm.test.tsx`, `src/test/workspace/launchWorkspace.test.tsx` | D4, D3, F1 | workspace |
 | Semester suffix derives the year; dates do not override it; mismatch blocks submit or shows typed field error | `src/test/copy/copyYear.test.tsx`, `src/test/workspace/launchWorkspace.test.tsx`, `src/test/cross-cutting/workspaceAccessibility.test.tsx` | D4, F1, F3 | workspace |
-| Material upload requires local file chooser, title, `Вид` kind selector and optional section; note editor has no `cause` field | `src/test/workspace/materialsWorkspace.test.tsx`, `src/test/workspace/notesWorkspace.test.tsx`, `src/test/cross-cutting/workspaceAccessibility.test.tsx` | Content workspace, accessibility | Covered |
+| Material upload keeps local file chooser, title, `Вид` kind selector and optional section, and adds «Из библиотеки» tab with selectable stored files, required prefilled title and section/no-section; note editor has no `cause` field | `src/test/workspace/materialsWorkspace.test.tsx`, `src/test/library/uploadFromLibrary.test.tsx`, `src/test/workspace/notesWorkspace.test.tsx`, `src/test/cross-cutting/workspaceAccessibility.test.tsx` | Content workspace, Library, accessibility | Covered |
 | Date fields: `ДД.ММ.ГГГГ` display, `YYYY-MM-DD` submission, no timezone conversion, merged PATCH validation | `src/test/cross-cutting/formatting.test.tsx`, `src/test/launches/launchesEditForm.test.tsx` | D6, D3 | G (formatting), PP (form validation) |
 | Status/participants: enum labels, integer 0–2147483647, number not string | `src/test/launches/launchesCreateForm.test.tsx`, `src/test/cross-cutting/formatting.test.tsx` | D3, D6 | G (labels), PP (validation) |
 | No server-owned fields in request bodies | `src/test/launches/launchesCreateForm.test.tsx`, `src/test/copy/copySubmit.test.tsx` | D3, D4 | PP |
@@ -126,7 +132,7 @@ generated hooks, real store/middleware and MSW at the HTTP boundary.
 | Known `new_id` reconciliation: fresh read-only destination/readback verification with no pruning DELETE and resumable retry | `src/test/copy/copyReconciliation.test.tsx`, `src/test/copy/copyUncertain.test.tsx` | Copy | Covered |
 | Copy selection errors `404 MATERIAL_NOT_COPYABLE`/`MATERIAL_NOT_FOUND_IN_LAUNCH` are prompt-and-reselect, not transport uncertainty; genuine unknown commits keep no-auto-replay protection | `src/test/copy/copyUncertain.test.tsx`, `src/test/copy/copySubmit.test.tsx` | Copy | Covered |
 | Parent module/launch/section/material deletion never calls stored-file cleanup or DELETE; storage stays until explicit library deletion and failed parents retry only the parent | `src/test/modules/moduleCleanupConflictRegression.test.tsx`, `src/test/modules/moduleDelete.test.tsx`, `src/test/launches/launchesDelete.test.tsx`, `src/test/cross-cutting/workspaceAccessibility.test.tsx` | Modules, launches, accessibility | Covered |
-| Strict `DELETE /stored-files/{id}` returns `409 FILE_IN_USE` for referenced files; explicit cascade uses `{include_referencing_materials:true}` and preserves notes with dead material links cleared; attach/PATCH to pending file is `409 FILE_DELETION_PENDING` | `src/test/transport/errorEnvelopes.test.ts`, `src/test/transport/generatedHooks.test.tsx`, `src/test/cross-cutting/workspaceAccessibility.test.tsx`, `e2e/specs/faults.spec.ts` | Transport, accessibility, browser | Covered |
+| Strict `DELETE /stored-files/{id}` returns `409 FILE_IN_USE` for referenced files; explicit cascade uses `{include_referencing_materials:true}` and preserves notes with dead material links cleared; attach/PATCH to pending file is `409 FILE_DELETION_PENDING` | `src/test/transport/errorEnvelopes.test.ts`, `src/test/transport/generatedHooks.test.tsx`, `src/test/library/libraryPage.test.tsx`, `src/test/cross-cutting/workspaceAccessibility.test.tsx`, `e2e/specs/faults.spec.ts`, `e2e/specs/library.spec.ts` | Transport, Library, accessibility, browser | Covered |
 | Verified success shown once with one toast, list refresh, no replay on refresh/navigation | `src/test/copy/copySuccess.test.tsx`, `src/test/cross-cutting/announcements.test.tsx` | D4, D6 | PP |
 
 ### Environments and Playwright harness (SPEC.md "Environments and Playwright harness")
@@ -203,6 +209,9 @@ ownership is exclusive: a zone writes its own fixture module; only D1 may extend
 | D6 | `src/test/cross-cutting/screenLabels.test.tsx` | 6 | 1 | D6 |
 | D6 | `src/test/cross-cutting/testMatrixDoc.test.ts` | 5 | 0 | D6 |
 | D6 | `src/test/cross-cutting/testSuiteHygiene.test.ts` | 7 | 0 | D6 |
+| Library | `src/test/library/libraryFixtures.tsx` | fixture module, 0 tests | — | Library |
+| Library | `src/test/library/libraryPage.test.tsx` | 9 | 0 | Library |
+| Library | `src/test/library/uploadFromLibrary.test.tsx` | 4 | 0 | Library |
 | C | `src/test/smoke.test.tsx` | 2 | 0 | C (shared harness) |
 | D5 | `e2e/harness.spec.ts` | 1 browser test | n/a (needs Docker) | D5 |
 | D5 | `e2e/specs/auth.spec.ts` | 2 browser tests | n/a (needs Docker) | D5 |
@@ -212,14 +221,17 @@ ownership is exclusive: a zone writes its own fixture module; only D1 may extend
 | D5 | `e2e/specs/modules.spec.ts` | 2 browser tests | n/a (needs Docker) | D5 |
 | D5 | `e2e/specs/session.spec.ts` | 2 browser tests | n/a (needs Docker) | D5 |
 | D5 | `e2e/specs/support.ts` | helper, 0 tests | — | D5 |
+| Library | `e2e/specs/library.spec.ts` | 3 browser tests | n/a (needs Docker) | Library |
+| Library | `e2e/design/library.design.spec.ts` | 6 design tests | n/a (needs Docker) | Library |
 
 ## Workspace and contract coverage
 
 The workspace and contract coverage below extends the frozen matrix without changing
 existing guards. Every row names the test file that owns the case; the workspace tests use
 `/modules/:moduleId/launches/:launchId` and its `/new`, `/edit`, `/form`, `/materials`,
-`/notes`, `/reflection` children, while copy paths stay intact. Library and Assistant stay
-disabled; no test expects a Library route, attach modal or AI UI.
+`/notes`, `/reflection` children, while copy paths stay intact. The Library route and
+attach-from-library modal are implemented and covered by the Library suite; Assistant stays
+disabled and no test expects an AI UI.
 
 ### Workspace and contract test files
 
@@ -239,6 +251,8 @@ disabled; no test expects a Library route, attach modal or AI UI.
 | Copy | `src/test/copy/copySubmit.test.tsx`, `src/test/copy/copyReconciliation.test.tsx`, `src/test/copy/copyUncertain.test.tsx`, `src/test/copy/copyYear.test.tsx` | E03–E05 server-selected copy, read-only recovery and canonical semester transitions |
 | E2 | `src/test/copy/copyFixtures.tsx`, `src/test/copy/copyMaterials.test.tsx`, `src/test/copy/copySelection.test.tsx`, `src/test/copy/copyFields.test.tsx`, `src/test/copy/copyDraft.test.tsx`, `src/test/copy/copySourceGuard.test.tsx`, `src/test/copy/copyReadinessRegression.test.tsx`, `src/test/copy/copySuccess.test.tsx`, `src/test/copy/copyNavigationRegression.test.tsx`, `src/test/copy/copySafetyRegression.test.tsx` | retained copy uncertainty/draft protections and nested file/no-cause fixtures |
 | E2 | `src/test/launches/launchFixtures.tsx`, `src/test/launches/launchesEditForm.test.tsx`, `src/test/launches/launchesCreateForm.test.tsx`, `src/test/modules/moduleDelete.test.tsx`, `src/test/launches/launchesDelete.test.tsx`, `src/test/modules/moduleCleanupConflictRegression.test.tsx` | E05 edit/create transitions and parent-delete retry without file cleanup |
+| Library | `src/test/library/libraryFixtures.tsx`, `src/test/library/libraryPage.test.tsx`, `src/test/library/uploadFromLibrary.test.tsx` | stored-file library reads/filters/search/delete and attach-from-library tab fixtures and tests |
+| Library browser | `e2e/specs/library.spec.ts` | real-stack list/filter/search/download, strict/cascade delete and attach-from-library creation |
 | G | `e2e/specs/launchWorkspace.spec.ts` | G01 design/reflection and launch workspace cascade deletion |
 | G | `e2e/specs/materialsNotesWorkspace.spec.ts` | G02 upload/replace/download and preserved notes |
 | G | `e2e/specs/workspaceViewport.spec.ts` | G04 workspace at 360 px |
@@ -254,7 +268,9 @@ disabled; no test expects a Library route, attach modal or AI UI.
 | F09–F10 | `src/test/workspace/notesWorkspace.test.tsx` | note list/detail/create/edit/delete, only launch materials, explicit null link clearing, status/priority combined filters, detached material/section references, no `cause` |
 | F11 | `src/test/workspace/reflectionWorkspace.test.tsx` | empty reflection view, full replace intent, cancel no write, validation/503 draft retention, launch cascade |
 | F12 | `src/test/cross-cutting/workspaceAccessibility.test.tsx` | deferred route heading focus, tab current semantics/keyboard pattern, workspace action menu names/keys, local upload/kind/file labels, note/stage editor labels, first-invalid focus/described error, dialog trap/restore/pending, urgent alert/retry and toast focus retention, no-results visible focus |
-| F13 | `src/test/router/guard.test.tsx`, `src/test/router/routes.test.ts` | anonymous return route, authenticated deep links, wrong module/launch and unknown view fail safe, `/library` and `/assistant` do not expose functional screens or requests |
+| F13 | `src/test/router/guard.test.tsx`, `src/test/router/routes.test.ts` | anonymous return route, authenticated deep links, wrong module/launch and unknown view fail safe, `/library` route enabled, `/assistant` stays disabled and exposes no AI UI |
+| Library | `src/test/library/libraryPage.test.tsx` | loading/empty/list/filter/search, metadata/date formatting, download success/error, strict/cascade delete, references, pending/error retry, focus restore and cache refresh |
+| Library | `src/test/library/uploadFromLibrary.test.tsx` | source tabs, library loading/empty/error, selection/prefill, title/section validation, JSON attach without upload, draft retention and local form preservation |
 | E03 | `src/test/copy/copySubmit.test.tsx` | exactly one server-selected copy POST, exact/empty `material_ids`, feedback disabled, no fallback mutations |
 | E04 | `src/test/copy/copyReconciliation.test.tsx`, `src/test/copy/copyUncertain.test.tsx` | readback retry without replay or pruning, exact known-ID material_ids, stale selection errors prompt reselect, genuine uncertainty preserved |
 | E05 | `src/test/launches/launchesEditForm.test.tsx`, `src/test/copy/copyYear.test.tsx` | canonical semester-only and paired year/semester PATCH, no arbitrary season, dates do not derive suffix, inline server mismatch |
@@ -277,6 +293,7 @@ These Playwright specs load the unpacked reference files in `frontend/design-ref
 | Materials and sections | `e2e/design/materials.design.spec.ts` | 13, 14, 15, 16, 17, 17b, 18, 18b, 18c, 19 |
 | Notes | `e2e/design/notes.design.spec.ts` | 20, 21, 22, 23, 24, 24b, 25 |
 | Reflection | `e2e/design/reflection.design.spec.ts` | 26, 26b, 27 |
+| Library | `e2e/design/library.design.spec.ts` | 28, 29, 29b, 30, 31, 16b |
 | Design system, tokens and responsive shell | `e2e/design/design-system.design.spec.ts` | styles.css, shell/components, breakpoints |
 
 
@@ -286,14 +303,15 @@ Run from `frontend/`.
 
 | Command | Purpose | Result |
 |---|---|---|
-| `npm run test -- --run` | full unit suite | 62 files, 408 tests pass, 0 skipped |
+| `npm run test -- --run` | full unit suite | 64 files, 421 tests pass, 0 skipped |
 | `npm run test -- --run src/test/cross-cutting` | D6 focused suite | passes |
 | `npm run typecheck` | strict TS (`tsc -p tsconfig.json` + node config) | passes |
 | `npm run test:coverage` | v8 coverage over `src/**` | runs the suite and prints coverage |
-| `npx playwright test --list` | E2E discovery | 18 tests in 12 files |
+| `npx playwright test --list` | E2E discovery | 68 tests in 21 files |
 | `npm run lint` | ESLint | 0 errors (2 existing warnings) |
 | `npm run test -- --run src/test/workspace src/test/router src/test/cross-cutting` | workspace/router/cross-cutting | passes |
 | `npm run test -- --run src/test/cross-cutting/testMatrixDoc.test.ts src/test/cross-cutting/testSuiteHygiene.test.ts` | matrix and hygiene guards | passes |
+| `npm run test -- --run src/test/library` | Library unit suite | 2 files, 13 tests pass |
 | `npm run e2e` | real Docker browser suite | 18/18 passed against disposable stack |
 
 The pinned gate is the same recipes in the flake shell:
@@ -312,20 +330,23 @@ fe-build fe-lint`, plus `just fe-test-coverage`.
 | `src/test/cross-cutting/a11yFixtures.tsx` | Cross-cutting/workspace | module/launch/section/material/note/design/reflection read handlers, nested `MaterialResponse.file`, `StoredFileResponse.usage_count`, workspace route literals, viewport/`matchMedia` stubs, keyboard-reachability helper, focus helper |
 | `src/test/workspace/workspaceFixtures.tsx` | Workspace | self-contained workspace launch/design fixtures and per-route MSW handlers |
 | `src/test/cross-cutting/repositorySources.ts` | D6 | raw Vite glob of `src/**` and `e2e/**` for the hygiene and matrix meta tests |
+| `src/test/library/libraryFixtures.tsx` | Library | stateful MSW server for stored-file library reads/downloads/references/strict/cascade deletion and attach-from-library materials, with deferred reads, one-shot failures and request log |
 | `e2e/seed/api.ts`, `e2e/seed/workspace.ts`, `e2e/seed/assertions.ts`, `e2e/seed/cli.ts`, `e2e/seed/types.ts` | D5 | REST seeding, isolated accounts, API assertions |
 
 ## Expected pre-implementation failures
 
 All tests are implemented and pass. There are no expected failures, skipped or focused
-tests; the current suite has 62 passing files / 408 tests, and Playwright has 18 passing
-tests in 12 files.
+tests; the current suite has 64 passing files / 421 tests, and Playwright discovers 68
+tests in 21 files (the new Library browser/design specs require the disposable stack).
 
 ## Frozen baseline
 
 Measured with `npm run test -- --run` (Vitest 5.1.2, jsdom, MSW at the HTTP boundary):
-62 test files, 408 tests pass, 0 skipped, 0 todo. `npm run typecheck`, `npm run lint`,
-`npm run build` and `npx playwright test --list` (18 tests in 12 files) are clean; the
-real-backend Playwright suite passes 18/18. Paired guards remain intact without weakening.
+64 test files, 421 tests pass, 0 skipped, 0 todo. `npm run typecheck`, `npm run lint`,
+`npm run build` and `npx playwright test --list` (68 tests in 21 files) are clean; the
+real-backend Playwright suite requires the disposable Docker stack (the previous baseline
+passed 18/18; the new Library browser/design specs are discovered for supervisor run).
+Paired guards remain intact without weakening.
 
 ## Manual and browser checks
 

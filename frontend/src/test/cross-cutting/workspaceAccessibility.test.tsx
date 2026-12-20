@@ -369,7 +369,7 @@ describe('workspace accessibility and keyboard contract', () => {
     expect(sectionMenuTrigger).toHaveFocus();
   });
 
-  it('labels the local upload dialog with file, title, section and kind controls and no library tab', async () => {
+  it('labels the upload dialog with source tabs and local file, title, section and kind controls', async () => {
     const user = userEvent.setup();
     serveWorkspace();
     renderApp(workspacePaths.materials(MODULE_ID, WORKSPACE_LAUNCH_ID));
@@ -391,10 +391,14 @@ describe('workspace accessibility and keyboard contract', () => {
       within(dialog).getByRole('button', { name: /Выбрать файл|Файл/i });
     expect(chooser).toHaveAccessibleName(/файл/i);
 
-    expect(within(dialog).queryByRole('tab', { name: /Библиотек/i })).not.toBeInTheDocument();
-    expect(
-      within(dialog).queryByRole('button', { name: /Из библиотеки|Библиотека/i }),
-    ).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('tab', { name: 'С компьютера' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(within(dialog).getByRole('tab', { name: 'Из библиотеки' })).toHaveAttribute(
+      'aria-selected',
+      'false',
+    );
   });
 
   it('labels the note editor controls and omits the retired cause field', async () => {

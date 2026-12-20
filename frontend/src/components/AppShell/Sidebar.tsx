@@ -1,5 +1,7 @@
 import { NavLink } from 'react-router-dom';
 
+import folderMutedIcon from '../../assets/design-folder-muted.svg';
+import libraryActiveIcon from '../../assets/design-library-active.svg';
 import { Icon } from '../ui';
 import { paths } from '../../routes/routes';
 import { classNames } from '../../utils/classNames';
@@ -12,13 +14,32 @@ export function Sidebar() {
         to={paths.modules()}
         className={({ isActive }) => classNames(styles.navItem, isActive ? styles.navItemSelected : undefined)}
       >
-        <Icon name="folder" className={styles.navIcon} />
-        <span>Модули</span>
+        {({ isActive }) => (
+          <>
+            {isActive ? (
+              <Icon name="folder" className={styles.navIcon} />
+            ) : (
+              <img className={styles.navIcon} src={folderMutedIcon} alt="" aria-hidden="true" />
+            )}
+            <span>Модули</span>
+          </>
+        )}
       </NavLink>
-      <button type="button" className={styles.navItem} disabled aria-disabled="true">
-        <Icon name="library" className={styles.navIcon} />
-        <span>Библиотека</span>
-      </button>
+      <NavLink
+        to={paths.library()}
+        className={({ isActive }) => classNames(styles.navItem, isActive ? styles.navItemSelected : undefined)}
+      >
+        {({ isActive }) => (
+          <>
+            {isActive ? (
+              <img className={styles.navIcon} src={libraryActiveIcon} alt="" aria-hidden="true" />
+            ) : (
+              <Icon name="library" className={styles.navIcon} />
+            )}
+            <span>Библиотека</span>
+          </>
+        )}
+      </NavLink>
       <button type="button" className={styles.navItem} disabled aria-disabled="true">
         <Icon name="assistant" className={styles.navIcon} />
         <span>Ассистент</span>

@@ -1,8 +1,12 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 
+import checkDarkIcon from '../../assets/design-check-dark.svg';
+import libraryActiveIcon from '../../assets/design-library-active.svg';
 import closeIcon from '../../assets/icon-close-w4.svg';
+import chevronIcon from '../../assets/icon-chevron-down.svg';
 import downloadIcon from '../../assets/icon-download-w4.svg';
 import fileIcon from '../../assets/icon-file-w4.svg';
+import libraryIcon from '../../assets/icon-library.svg';
 import searchMutedIcon from '../../assets/icon-search-muted-w4.svg';
 import uploadDarkIcon from '../../assets/icon-upload-dark-w4.svg';
 import uploadWhiteIcon from '../../assets/icon-upload-white-w4.svg';
@@ -19,14 +23,17 @@ import {
   useDeleteSectionMutation,
   useListMaterialsQuery,
   useListSectionsQuery,
+  useListStoredFilesQuery,
   useUpdateMaterialMutation,
   useUpdateSectionMutation,
   type MaterialResponse,
+  type StoredFileResponse,
   type MaterialUpdateRequest,
   type SectionResponse,
 } from '../../redux/api';
 import { classNames } from '../../utils/classNames';
 import { normalizeApiError } from '../../utils/errors';
+import { formatStoredFileSize, suggestedMaterialTitle } from '../../utils/library';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { useLaunchWorkspace } from '../LaunchWorkspace';
 import { ResourceActions } from '../ResourceActions';
@@ -297,6 +304,7 @@ interface MaterialFormDialogProps {
   state: MaterialFormState;
   launchId: number;
   sections: readonly SectionResponse[];
+  materials: readonly MaterialResponse[];
   onClose: () => void;
   fallbackFocus?: () => HTMLElement | null;
 }
@@ -305,6 +313,7 @@ function MaterialFormDialog({
   state,
   launchId,
   sections,
+  materials,
   onClose,
   fallbackFocus,
 }: MaterialFormDialogProps) {
@@ -325,19 +334,84 @@ function MaterialFormDialog({
   const [description, setDescription] = useState(editing?.description ?? '');
   const [file, setFile] = useState<File | null>(null);
   const [stagedUploadId, setStagedUploadId] = useState<number | null>(null);
+  const [sourceTab, setSourceTab] = useState<'computer' | 'library'>('computer');
+  const [selectedLibraryFileId, setSelectedLibraryFileId] = useState('');
   const [titleError, setTitleError] = useState<string | undefined>(undefined);
   const [fileError, setFileError] = useState<string | undefined>(undefined);
+  const [libraryFileError, setLibraryFileError] = useState<string | undefined>(undefined);
   const [formError, setFormError] = useState<string | null>(null);
   const [invalidAttempt, setInvalidAttempt] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const pendingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const titleTouchedRef = useRef(false);
+  const sectionTouchedRef = useRef(false);
+  const autoTitleRef = useRef('');
+  const autoSectionRef = useRef('');
   const fileId = useId();
   const fileErrorId = `${fileId}-error`;
   const fileHintId = `${fileId}-hint`;
+  const libraryLabelId = `${fileId}-library-label`;
+  const libraryErrorId = `${fileId}-library-error`;
+  const librarySectionId = `${fileId}-library-section`;
   const [createStoredFile] = useCreateStoredFileMutation();
   const [createMaterial] = useCreateMaterialMutation();
   const [updateMaterial] = useUpdateMaterialMutation();
+  const libraryQuery = useListStoredFilesQuery(undefined, {
+    skip: editing !== null || sourceTab !== 'library',
+  });
+  const libraryFiles = Object.values(libraryQuery.data ?? {}).sort(
+    (left, right) => left.id - right.id,
+  );
+  const selectedLibraryFile: StoredFileResponse | null =
+    selectedLibraryFileId === ''
+      ? null
+      : libraryFiles.find((item) => String(item.id) === selectedLibraryFileId) ?? null;
+  const libraryReadError = libraryQuery.error ? normalizeApiError(libraryQuery.error) : null;
+
+  function handleTitleChange(value: string) {
+    titleTouchedRef.current = true;
+    setTitle(value);
+    setTitleError(undefined);
+  }
+
+  function handleSectionChange(value: string) {
+    sectionTouchedRef.current = true;
+    setSectionId(value);
+  }
+
+  function selectLibraryFile(libraryFile: StoredFileResponse) {
+    setSelectedLibraryFileId(String(libraryFile.id));
+    setLibraryFileError(undefined);
+    const existing = materials.find((material) => material.stored_file_id === libraryFile.id);
+    const suggestedTitle = existing?.title ?? suggestedMaterialTitle(libraryFile.original_filename);
+
+    if (
+      !titleTouchedRef.current ||
+      title.trim() === '' ||
+      title === autoTitleRef.current
+    ) {
+      autoTitleRef.current = suggestedTitle;
+      setTitle(suggestedTitle);
+      setTitleError(undefined);
+    }
+
+    const existingSectionValue =
+      existing?.section_id !== null &&
+      existing?.section_id !== undefined &&
+      sections.some((section) => section.id === existing.section_id)
+        ? String(existing.section_id)
+        : '';
+
+    if (
+      !sectionTouchedRef.current ||
+      sectionId === '' ||
+      sectionId === autoSectionRef.current
+    ) {
+      autoSectionRef.current = existingSectionValue;
+      setSectionId(existingSectionValue);
+    }
+  }
 
   function validate(): boolean {
     let valid = true;
@@ -349,14 +423,34 @@ function MaterialFormDialog({
       setTitleError(undefined);
     }
 
-    if (!editing && file === null) {
+    if (editing) {
+      if (file && file.size > MAX_UPLOAD_BYTES) {
+        setFileError('Файл больше 25 МБ');
+        valid = false;
+      } else {
+        setFileError(undefined);
+      }
+      setLibraryFileError(undefined);
+    } else if (sourceTab === 'library') {
+      setFileError(undefined);
+
+      if (selectedLibraryFile === null) {
+        setLibraryFileError('Выберите файл из библиотеки');
+        valid = false;
+      } else {
+        setLibraryFileError(undefined);
+      }
+    } else if (file === null) {
       setFileError('Выберите файл');
+      setLibraryFileError(undefined);
       valid = false;
-    } else if (file && file.size > MAX_UPLOAD_BYTES) {
+    } else if (file.size > MAX_UPLOAD_BYTES) {
       setFileError('Файл больше 25 МБ');
+      setLibraryFileError(undefined);
       valid = false;
     } else {
       setFileError(undefined);
+      setLibraryFileError(undefined);
     }
 
     if (!valid) {
@@ -450,6 +544,19 @@ function MaterialFormDialog({
           materialUpdateRequest: request,
         }).unwrap();
         dispatch(kmsApi.util.invalidateTags([materialTags.list(launchId)]));
+      } else if (sourceTab === 'library') {
+        if (selectedLibraryFile === null) {
+          throw new Error('Файл не выбран');
+        }
+
+        await createMaterial({
+          launchId,
+          materialCreateRequest: {
+            stored_file_id: selectedLibraryFile.id,
+            title: title.trim(),
+            section_id: sectionId === '' ? null : Number(sectionId),
+          },
+        }).unwrap();
       } else {
         let fileIdToAttach = stagedUploadId;
 
@@ -519,10 +626,47 @@ function MaterialFormDialog({
       <form className={styles.form} onSubmit={(event) => void handleSubmit(event)} noValidate>
         {editing ? null : (
           <div className={styles.segmentedTabs} role="tablist" aria-label="Способ загрузки">
-            <span className={styles.segmentedTabActive} role="tab" aria-selected="true">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sourceTab === 'computer'}
+              className={classNames(
+                styles.segmentedTab,
+                sourceTab === 'computer' ? styles.segmentedTabActive : undefined,
+              )}
+              onClick={() => {
+                if (!submitting) {
+                  setSourceTab('computer');
+                  setFormError(null);
+                }
+              }}
+            >
               <img className={styles.segmentedTabIcon} src={uploadDarkIcon} alt="" aria-hidden="true" />
               <span>С компьютера</span>
-            </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sourceTab === 'library'}
+              className={classNames(
+                styles.segmentedTab,
+                sourceTab === 'library' ? styles.segmentedTabActive : undefined,
+              )}
+              onClick={() => {
+                if (!submitting) {
+                  setSourceTab('library');
+                  setFormError(null);
+                }
+              }}
+            >
+              <img
+                className={styles.segmentedTabIcon}
+                src={sourceTab === 'library' ? libraryActiveIcon : libraryIcon}
+                alt=""
+                aria-hidden="true"
+              />
+              <span>Из библиотеки</span>
+            </button>
           </div>
         )}
 
@@ -567,6 +711,86 @@ function MaterialFormDialog({
               </p>
             ) : null}
           </div>
+        ) : sourceTab === 'library' ? (
+          <div
+            className={styles.fileField}
+            tabIndex={-1}
+            aria-invalid={libraryFileError ? true : undefined}
+            aria-describedby={libraryFileError ? libraryErrorId : undefined}
+          >
+            <span className={styles.fieldLabel} id={libraryLabelId}>
+              Выберите файл из библиотеки
+            </span>
+            {libraryQuery.isLoading ? (
+              <p className={styles.libraryPickState} role="status">
+                Загрузка файлов библиотеки…
+              </p>
+            ) : libraryReadError ? (
+              <div className={styles.libraryPickError} role="alert">
+                <p className={styles.libraryPickState}>{libraryReadError.message}</p>
+                <button
+                  type="button"
+                  className={classNames(styles.button, styles.secondary, styles.small)}
+                  onClick={() => {
+                    void libraryQuery.refetch();
+                  }}
+                >
+                  Повторить
+                </button>
+              </div>
+            ) : libraryFiles.length === 0 ? (
+              <p className={styles.libraryPickState}>В библиотеке пока нет файлов</p>
+            ) : (
+              <div
+                className={styles.libraryPickList}
+                role="group"
+                aria-labelledby={libraryLabelId}
+              >
+                {libraryFiles.map((libraryFile) => {
+                  const selected = selectedLibraryFileId === String(libraryFile.id);
+
+                  return (
+                    <button
+                      key={libraryFile.id}
+                      type="button"
+                      className={classNames(
+                        styles.libraryPickItem,
+                        selected ? styles.libraryPickItemSelected : undefined,
+                      )}
+                      aria-pressed={selected}
+                      onClick={() => selectLibraryFile(libraryFile)}
+                    >
+                      <div className={styles.uploadedFileLeft}>
+                        <img
+                          className={styles.uploadedFileIcon}
+                          src={fileIcon}
+                          alt=""
+                          aria-hidden="true"
+                        />
+                        <span className={styles.uploadedFileName}>{libraryFile.original_filename}</span>
+                        <span className={styles.uploadedFileSize}>
+                          {formatStoredFileSize(libraryFile.size_bytes)}
+                        </span>
+                      </div>
+                      {selected ? (
+                        <img
+                          className={styles.libraryPickCheck}
+                          src={checkDarkIcon}
+                          alt=""
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {libraryFileError ? (
+              <p id={libraryErrorId} className={styles.fieldError} role="alert">
+                {libraryFileError}
+              </p>
+            ) : null}
+          </div>
         ) : (
           <div className={styles.fileField}>
             <label className={styles.fieldLabel} htmlFor={fileId}>
@@ -601,35 +825,61 @@ function MaterialFormDialog({
           label="Название материала"
           name="materialTitle"
           value={title}
-          onChange={(event) => {
-            setTitle(event.target.value);
-            setTitleError(undefined);
-          }}
+          onChange={(event) => handleTitleChange(event.target.value)}
           error={titleError}
           required
         />
-        <SelectField
-          label="Раздел"
-          name="sectionId"
-          options={sectionOptions}
-          placeholder="Без раздела"
-          value={sectionId}
-          onChange={(event) => setSectionId(event.target.value)}
-        />
-        <SelectField
-          label="Вид материала"
-          name="kind"
-          options={MATERIAL_KIND_OPTIONS}
-          value={kind}
-          onChange={(event) => setKind(event.target.value as MaterialResponse['kind'])}
-        />
-        <TextAreaField
-          label="Описание"
-          name="description"
-          value={description}
-          placeholder="Краткая заметка о материале..."
-          onChange={(event) => setDescription(event.target.value)}
-        />
+        {editing || sourceTab === 'computer' ? (
+          <SelectField
+            label="Раздел"
+            name="sectionId"
+            options={sectionOptions}
+            placeholder="Без раздела"
+            value={sectionId}
+            onChange={(event) => handleSectionChange(event.target.value)}
+          />
+        ) : (
+          <div className={styles.fileField}>
+            <label className={styles.fieldLabel} htmlFor={librarySectionId}>
+              Раздел
+            </label>
+            <div className={styles.inputBox}>
+              <select
+                id={librarySectionId}
+                name="sectionId"
+                className={styles.inputBoxSelect}
+                value={sectionId}
+                onChange={(event) => handleSectionChange(event.target.value)}
+              >
+                <option value="">Без раздела</option>
+                {sections.map((section) => (
+                  <option key={section.id} value={String(section.id)}>
+                    {section.title}
+                  </option>
+                ))}
+              </select>
+              <img className={styles.inputBoxIcon} src={chevronIcon} alt="" aria-hidden="true" />
+            </div>
+          </div>
+        )}
+        {editing || sourceTab === 'computer' ? (
+          <>
+            <SelectField
+              label="Вид материала"
+              name="kind"
+              options={MATERIAL_KIND_OPTIONS}
+              value={kind}
+              onChange={(event) => setKind(event.target.value as MaterialResponse['kind'])}
+            />
+            <TextAreaField
+              label="Описание"
+              name="description"
+              value={description}
+              placeholder="Краткая заметка о материале..."
+              onChange={(event) => setDescription(event.target.value)}
+            />
+          </>
+        ) : null}
         {errorAlert(formError)}
         <div className={styles.modalFooter}>
           <button
@@ -645,7 +895,7 @@ function MaterialFormDialog({
             className={classNames(styles.button, styles.primary)}
             disabled={submitting}
           >
-            {editing ? 'Сохранить' : 'Загрузить'}
+            {editing ? 'Сохранить' : sourceTab === 'library' ? 'Добавить' : 'Загрузить'}
           </button>
         </div>
       </form>
@@ -1144,6 +1394,7 @@ export function MaterialsWorkspace() {
           state={materialDialog}
           launchId={launchId}
           sections={sections}
+          materials={allMaterials}
           onClose={() => setMaterialDialog(null)}
           fallbackFocus={
             materialDialog.mode === 'edit'
