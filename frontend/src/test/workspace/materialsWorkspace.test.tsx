@@ -579,8 +579,14 @@ describe('materials workspace — upload, attach, edit, replace, download and de
 
     const dialog = await openUploadDialog(user);
 
-    expect(within(dialog).queryByText(/Библиотек/i)).toBeNull();
-    expect(within(dialog).queryByRole('button', { name: /Библиотек/i })).toBeNull();
+    expect(within(dialog).getByRole('tab', { name: 'С компьютера' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(within(dialog).getByRole('tab', { name: 'Из библиотеки' })).toHaveAttribute(
+      'aria-selected',
+      'false',
+    );
     expect(within(dialog).getAllByText(/25\s*МБ/i).length).toBeGreaterThan(0);
 
     const submit = primaryUploadButton(dialog);

@@ -9,6 +9,7 @@ import { LaunchFormPage } from '../pages/LaunchFormPage';
 import { LaunchOverviewPage } from '../pages/LaunchOverviewPage';
 import { LaunchWorkspaceLayout } from '../pages/LaunchWorkspaceLayout';
 import { LaunchesPage } from '../pages/LaunchesPage';
+import { LibraryPage } from '../pages/LibraryPage';
 import { LoginPage } from '../pages/LoginPage';
 import { ModulesPage } from '../pages/ModulesPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
@@ -54,6 +55,7 @@ export function AppRoutes() {
           </Route>
           <Route path={ROUTES.copyFields} element={<CopyLaunchPage step="fields" />} />
           <Route path={ROUTES.copyMaterials} element={<CopyLaunchPage step="materials" />} />
+          <Route path={ROUTES.library} element={<LibraryPage />} />
           <Route path={ROUTES.profile} element={<ProfilePage />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />

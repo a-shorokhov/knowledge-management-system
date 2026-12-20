@@ -42,7 +42,7 @@ describe('accessible labels', () => {
     expect(screen.getByRole('button', { name: 'Скрыть пароль' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('names the module search field and keeps the disabled sidebar entries unusable', async () => {
+  it('names the module search field and exposes Library while keeping Assistant disabled', async () => {
     serveModuleArea();
     renderApp(paths.modules());
 
@@ -54,7 +54,7 @@ describe('accessible labels', () => {
 
     const navigation = screen.getByRole('navigation', { name: 'Основная навигация' });
     expect(within(navigation).getByRole('link', { name: 'Модули' })).toBeInTheDocument();
-    expect(within(navigation).getByRole('button', { name: 'Библиотека' })).toBeDisabled();
+    expect(within(navigation).getByRole('link', { name: 'Библиотека' })).toHaveAttribute('href', '/library');
     expect(within(navigation).getByRole('button', { name: 'Ассистент' })).toBeDisabled();
   });
 
@@ -135,7 +135,7 @@ describe('accessible labels', () => {
     expect(screen.getByText('Выбрано 1 из 2')).toBeInTheDocument();
   });
 
-  it('keeps the sidebar entries disabled and labels the workspace tabs on a launch route', async () => {
+  it('exposes Library, keeps Assistant disabled and labels the workspace tabs on a launch route', async () => {
     serveModuleArea();
     renderApp(workspacePaths.overview(MODULE_ID, WORKSPACE_LAUNCH_ID));
 
@@ -145,7 +145,7 @@ describe('accessible labels', () => {
 
     const navigation = screen.getByRole('navigation', { name: 'Основная навигация' });
     expect(within(navigation).getByRole('link', { name: 'Модули' })).toBeInTheDocument();
-    expect(within(navigation).getByRole('button', { name: 'Библиотека' })).toBeDisabled();
+    expect(within(navigation).getByRole('link', { name: 'Библиотека' })).toHaveAttribute('href', '/library');
     expect(within(navigation).getByRole('button', { name: 'Ассистент' })).toBeDisabled();
 
     const tabs =
@@ -166,8 +166,9 @@ describe('accessible labels', () => {
       expect(tab).toBeInTheDocument();
     }
 
-    expect(screen.queryByRole('tab', { name: /Библиотек/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /Библиотек/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: /Ассистент/i })).not.toBeInTheDocument();
+    const tabsGroup = tabs as unknown as HTMLElement;
+    expect(within(tabsGroup).queryByRole('tab', { name: /Библиотек/i })).not.toBeInTheDocument();
+    expect(within(tabsGroup).queryByRole('link', { name: /Библиотек/i })).not.toBeInTheDocument();
+    expect(within(tabsGroup).queryByRole('tab', { name: /Ассистент/i })).not.toBeInTheDocument();
   });
 });
