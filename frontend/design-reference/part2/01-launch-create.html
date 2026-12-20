@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Новый запуск — Модуль</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <a class="brand" href="index.html">
+        <img class="brand-logo" src="assets/d464ab7d68f58f93.svg" alt="Модуль" />
+        <span class="brand-name">Модуль</span>
+      </a>
+      <div class="account">
+        <span class="account-name">a_shorokhov</span>
+        <div class="avatar">АШ</div>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <aside class="sidebar">
+        <a class="nav-item is-selected" href="03-launch-overview.html">
+          <img src="assets/ba9b98fe779a0950.svg" alt="" />
+          <span>Модули</span>
+        </a>
+        <a class="nav-item" href="29-library.html">
+          <img src="assets/3be3ab4a6b8653ad.svg" alt="" />
+          <span>Библиотека</span>
+        </a>
+        <a class="nav-item" href="32-assistant-welcome.html">
+          <img src="assets/81d7ad90e16f9059.svg" alt="" />
+          <span>Ассистент</span>
+        </a>
+      </aside>
+
+      <main class="main-content">
+        <div class="page-header-block">
+          <a class="back-link" href="index.html">
+            <img src="assets/18ae97b6e5457903.svg" alt="" />
+            <span>Вайб-кодинг и AI-разработка</span>
+          </a>
+          <div class="page-title-stack">
+            <h1 class="page-title">Новый запуск</h1>
+          </div>
+        </div>
+
+        <nav class="tabs" aria-label="Разделы формы">
+          <a class="tab is-active" href="01-launch-create.html">Основные сведения</a>
+          <a class="tab" href="01b-launch-create-passport.html">Паспорт</a>
+          <a class="tab" href="01c-launch-create-concept.html">Образовательный замысел</a>
+          <a class="tab" href="01d-launch-create-project.html">Проект</a>
+        </nav>
+
+        <form class="form-section" action="03-launch-overview.html" method="get">
+          <div class="form-columns">
+            <div class="form-col">
+              <div class="field">
+                <label class="field-label" for="launch-name">Название запуска</label>
+                <div class="input-box">
+                  <input id="launch-name" type="text" placeholder="Введите название запуска..." />
+                </div>
+              </div>
+              <div class="field">
+                <label class="field-label" for="semester">Семестр</label>
+                <div class="input-box">
+                  <select id="semester">
+                    <option value="">Выберите семестр...</option>
+                    <option value="spring">Весна</option>
+                    <option value="autumn">Осень</option>
+                  </select>
+                  <img src="assets/8203067b4d780313.svg" alt="" />
+                </div>
+              </div>
+              <div class="two-col-row">
+                <div class="field">
+                  <label class="field-label" for="start-date">Дата начала</label>
+                  <div class="input-box">
+                    <input id="start-date" type="text" placeholder="ДД.ММ.ГГГГ" />
+                    <img src="assets/34683e5d7c296d80.svg" alt="" />
+                  </div>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="end-date">Дата окончания</label>
+                  <div class="input-box">
+                    <input id="end-date" type="text" placeholder="ДД.ММ.ГГГГ" />
+                    <img src="assets/34683e5d7c296d80.svg" alt="" />
+                  </div>
+                </div>
+              </div>
+              <div class="field">
+                <label class="field-label" for="status">Статус</label>
+                <div class="input-box">
+                  <select id="status">
+                    <option value="draft" selected>Черновик</option>
+                    <option value="active">В процессе</option>
+                    <option value="completed">Завершён</option>
+                  </select>
+                  <img src="assets/8203067b4d780313.svg" alt="" />
+                </div>
+              </div>
+              <div class="field">
+                <label class="field-label" for="participants">Участники</label>
+                <div class="input-box">
+                  <input id="participants" type="number" min="0" placeholder="Введите число участников..." />
+                </div>
+              </div>
+            </div>
+
+            <div class="form-col">
+              <div class="field">
+                <label class="field-label" for="desc">Описание запуска</label>
+                <textarea id="desc" class="textarea" rows="3" placeholder="Краткое описание особенностей запуска..."></textarea>
+              </div>
+              <div class="field">
+                <label class="field-label" for="changes">Что изменилось</label>
+                <textarea id="changes" class="textarea" rows="3" placeholder="Какие темы или задания обновляются..."></textarea>
+              </div>
+              <div class="field">
+                <label class="field-label" for="reason">Причина изменений</label>
+                <textarea id="reason" class="textarea" rows="3" placeholder="На основе каких наблюдений внесены правки..."></textarea>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-actions">
+            <a class="btn btn-ghost" href="03-launch-overview.html">Отмена</a>
+            <button type="submit" class="btn btn-primary">Создать запуск</button>
+          </div>
+        </form>
+      </main>
+    </div>
+
+  </div>
+</body>
+</html>

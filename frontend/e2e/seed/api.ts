@@ -1,9 +1,17 @@
 import type {
   SeedLaunch,
+  SeedLaunchDesign,
+  SeedLaunchDesignData,
+  SeedLaunchReflection,
   SeedMaterial,
+  SeedMaterialKind,
   SeedModule,
+  SeedNote,
+  SeedNotePriority,
+  SeedNoteStatus,
   SeedSection,
   SeedSession,
+  SeedStoredFile,
   SeedToken,
   SeedUser,
 } from './types';
@@ -63,8 +71,9 @@ async function request<T>(config: SeedConfig, path: string, options: RequestOpti
     body = options.multipart;
   }
 
+  const method = options.method ?? (body ? 'POST' : 'GET');
   const response = await fetch(new URL(path, config.apiUrl), {
-    method: options.method ?? (body ? 'POST' : 'GET'),
+    method,
     headers,
     body,
     signal: options.signal,
@@ -74,7 +83,7 @@ async function request<T>(config: SeedConfig, path: string, options: RequestOpti
   const payload: unknown = text ? safeJson(text) : null;
 
   if (!response.ok) {
-    throw new SeedApiError(response.status, payload, `${options.method ?? 'GET'} ${path} -> ${response.status}`);
+    throw new SeedApiError(response.status, payload, `${method} ${path} -> ${response.status}`);
   }
 
   return payload as T;
@@ -186,6 +195,8 @@ export interface LaunchSeedInput {
   starts_on?: string | null;
   ends_on?: string | null;
   participant_count?: number | null;
+  changes_summary?: string | null;
+  changes_reason?: string | null;
 }
 
 export async function createLaunch(
@@ -206,35 +217,94 @@ export async function createSection(
   return request<SeedSection>(config, `/launches/${String(launchId)}/sections`, { token, json: input });
 }
 
-export interface MaterialSeedInput {
-  title: string;
-  kind: SeedMaterial['kind'];
+export interface StoredFileSeedInput {
   filename: string;
   content: string;
+  mimeType?: string;
+}
+
+/** Library upload: one `file` multipart part, with fetch owning the boundary header. */
+export async function createStoredFile(
+  config: SeedConfig,
+  token: string,
+  input: StoredFileSeedInput,
+): Promise<SeedStoredFile> {
+  const form = new FormData();
+
+  form.set('file', new Blob([input.content], { type: input.mimeType ?? 'text/plain' }), input.filename);
+
+  return request<SeedStoredFile>(config, '/stored-files', { token, multipart: form });
+}
+
+export interface MaterialAttachInput {
+  storedFileId: number;
+  title: string;
+  description?: string | null;
   sectionId?: number | null;
+  kind?: SeedMaterialKind;
   position?: number;
 }
 
-/** Multipart upload with an explicit part MIME; fetch owns the boundary header. */
+/** JSON material creation against an already uploaded/owned stored file. */
 export async function createMaterial(
+  config: SeedConfig,
+  token: string,
+  launchId: number,
+  input: MaterialAttachInput,
+): Promise<SeedMaterial> {
+  const body: Record<string, unknown> = {
+    stored_file_id: input.storedFileId,
+    title: input.title,
+  };
+
+  if (input.description !== undefined) {
+    body.description = input.description;
+  }
+
+  if (input.sectionId !== undefined) {
+    body.section_id = input.sectionId;
+  }
+
+  if (input.kind !== undefined) {
+    body.kind = input.kind;
+  }
+
+  if (input.position !== undefined) {
+    body.position = input.position;
+  }
+
+  return request<SeedMaterial>(config, `/launches/${String(launchId)}/materials`, { token, json: body });
+}
+
+export interface MaterialSeedInput extends StoredFileSeedInput {
+  title: string;
+  kind: SeedMaterialKind;
+  sectionId?: number | null;
+  position?: number;
+  description?: string | null;
+}
+
+/** Convenience fixture wrapper: library upload followed by JSON attachment. */
+export async function uploadMaterial(
   config: SeedConfig,
   token: string,
   launchId: number,
   input: MaterialSeedInput,
 ): Promise<SeedMaterial> {
-  const form = new FormData();
+  const storedFile = await createStoredFile(config, token, {
+    filename: input.filename,
+    content: input.content,
+    mimeType: input.mimeType,
+  });
 
-  form.set('title', input.title);
-  form.set('kind', input.kind);
-  form.set('position', String(input.position ?? 0));
-
-  if (input.sectionId != null) {
-    form.set('section_id', String(input.sectionId));
-  }
-
-  form.set('file', new Blob([input.content], { type: 'text/plain' }), input.filename);
-
-  return request<SeedMaterial>(config, `/launches/${String(launchId)}/materials`, { token, multipart: form });
+  return createMaterial(config, token, launchId, {
+    storedFileId: storedFile.id,
+    title: input.title,
+    description: input.description,
+    sectionId: input.sectionId,
+    kind: input.kind,
+    position: input.position,
+  });
 }
 
 export async function listMaterials(config: SeedConfig, token: string, launchId: number): Promise<SeedMaterial[]> {
@@ -243,6 +313,59 @@ export async function listMaterials(config: SeedConfig, token: string, launchId:
   });
 
   return Object.values(map).sort((left, right) => left.position - right.position || left.id - right.id);
+}
+
+export interface NoteSeedInput {
+  title: string;
+  content: string;
+  problem_or_practice?: string | null;
+  proposed_solution?: string | null;
+  priority?: SeedNotePriority;
+  status?: SeedNoteStatus;
+  material_id?: number | null;
+  section_id?: number | null;
+}
+
+export async function createNote(
+  config: SeedConfig,
+  token: string,
+  launchId: number,
+  input: NoteSeedInput,
+): Promise<SeedNote> {
+  return request<SeedNote>(config, `/launches/${String(launchId)}/notes`, { token, json: input });
+}
+
+export async function replaceLaunchDesign(
+  config: SeedConfig,
+  token: string,
+  launchId: number,
+  data: SeedLaunchDesignData,
+): Promise<SeedLaunchDesign> {
+  return request<SeedLaunchDesign>(config, `/launches/${String(launchId)}/design`, {
+    token,
+    method: 'PUT',
+    json: { template_version: 1, data },
+  });
+}
+
+export type ReflectionSeedInput = Partial<
+  Pick<
+    SeedLaunchReflection,
+    'what_went_well' | 'recurring_problems' | 'materials_to_update' | 'decisions_to_keep'
+  >
+>;
+
+export async function replaceReflection(
+  config: SeedConfig,
+  token: string,
+  launchId: number,
+  input: ReflectionSeedInput,
+): Promise<SeedLaunchReflection> {
+  return request<SeedLaunchReflection>(config, `/launches/${String(launchId)}/reflection`, {
+    token,
+    method: 'PUT',
+    json: input,
+  });
 }
 
 export interface SeedWorkspace {
@@ -281,7 +404,7 @@ export async function seedWorkspace(config: SeedConfig = DEFAULT_SEED_CONFIG): P
     title: 'E2E раздел: практика',
     position: 1,
   });
-  const plan = await createMaterial(config, session.token, launch.id, {
+  const plan = await uploadMaterial(config, session.token, launch.id, {
     title: 'E2E тематический план',
     kind: 'plan',
     filename: 'e2e-plan.txt',
@@ -289,7 +412,7 @@ export async function seedWorkspace(config: SeedConfig = DEFAULT_SEED_CONFIG): P
     sectionId: firstSection.id,
     position: 0,
   });
-  const reading = await createMaterial(config, session.token, launch.id, {
+  const reading = await uploadMaterial(config, session.token, launch.id, {
     title: 'E2E материал для чтения',
     kind: 'reading',
     filename: 'e2e-reading.txt',
@@ -297,7 +420,7 @@ export async function seedWorkspace(config: SeedConfig = DEFAULT_SEED_CONFIG): P
     sectionId: secondSection.id,
     position: 1,
   });
-  const feedback = await createMaterial(config, session.token, launch.id, {
+  const feedback = await uploadMaterial(config, session.token, launch.id, {
     title: 'E2E обратная связь',
     kind: 'feedback',
     filename: 'e2e-feedback.txt',

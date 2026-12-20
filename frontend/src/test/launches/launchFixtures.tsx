@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 
@@ -68,16 +68,45 @@ export function makeLaunch(
   };
 }
 
+export function launchOverviewPath(moduleId: number | string, launchId: number | string): string {
+  return `/modules/${String(moduleId)}/launches/${String(launchId)}`;
+}
+
+export function launchCreatePath(moduleId: number | string): string {
+  return `/modules/${String(moduleId)}/launches/new`;
+}
+
+export function launchEditPath(moduleId: number | string, launchId: number | string): string {
+  return `/modules/${String(moduleId)}/launches/${String(launchId)}/edit`;
+}
+
+export function makeStoredFileSummary(
+  id: number,
+  overrides: Partial<MaterialResponse['file']> = {},
+): MaterialResponse['file'] {
+  return {
+    id,
+    original_filename: `file-${String(id)}.pdf`,
+    mime_type: 'application/pdf',
+    size_bytes: 1024,
+    ...overrides,
+  };
+}
+
 export function makeMaterial(
   launchId: number,
   materialId: number,
   overrides: Partial<MaterialResponse> = {},
 ): MaterialResponse {
+  const storedFileId = overrides.stored_file_id ?? materialId + 5000;
+  const file = overrides.file ?? makeStoredFileSummary(storedFileId);
+
   return {
     id: materialId,
     launch_id: launchId,
     section_id: null,
-    stored_file_id: materialId + 5000,
+    stored_file_id: storedFileId,
+    file,
     title: `Материал ${materialId}`,
     description: null,
     kind: 'plan',
@@ -99,7 +128,6 @@ export function makeNote(launchId: number, noteId: number, overrides: Partial<No
     title: `Заметка ${noteId}`,
     content: '',
     problem_or_practice: null,
-    cause: null,
     proposed_solution: null,
     priority: 'medium',
     status: 'open',
@@ -140,6 +168,8 @@ export const fixtureLaunches: readonly LaunchResponse[] = [
   makeLaunch(MODULE_ID, 12, {
     title: 'Запуск 12',
     status: 'draft',
+    year: 2026,
+    semester: 'autumn-2026',
     copied_from_launch_id: 999,
     starts_on: '2026-09-01',
     ends_on: null,
@@ -166,6 +196,8 @@ export const fixtureLaunches: readonly LaunchResponse[] = [
     title: 'Запуск 9',
     description: 'Базовый запуск',
     status: 'completed',
+    year: 2025,
+    semester: 'autumn-2025',
     copied_from_launch_id: 10,
     starts_on: '2025-09-01',
     ends_on: '2025-12-20',
@@ -254,6 +286,45 @@ export function serveLaunchesPage(options: LaunchesPageServerOptions = {}): void
 
       return HttpResponse.json(toNoteMap(notes[Number(params.launchId)] ?? []));
     }),
+    http.get(`${API}/launches/:launchId/sections`, async ({ request }) => {
+      await log?.record(request);
+
+      return HttpResponse.json({});
+    }),
+    http.get(`${API}/launches/:launchId/design`, async ({ params, request }) => {
+      await log?.record(request);
+
+      return HttpResponse.json({
+        launch_id: Number(params.launchId),
+        template_version: 1,
+        data: {},
+        created_at: null,
+        updated_at: null,
+      });
+    }),
+    http.get(`${API}/launches/:launchId/reflection`, async ({ params, request }) => {
+      await log?.record(request);
+
+      return HttpResponse.json({
+        launch_id: Number(params.launchId),
+        what_went_well: null,
+        recurring_problems: null,
+        materials_to_update: null,
+        decisions_to_keep: null,
+        created_at: null,
+        updated_at: null,
+      });
+    }),
+    http.get(`${API}/stored-files`, async ({ request }) => {
+      await log?.record(request);
+
+      return HttpResponse.json({ detail: 'stored-file list is not part of launch views' }, { status: 503 });
+    }),
+    http.delete(`${API}/stored-files/:fileId`, async ({ request }) => {
+      await log?.record(request);
+
+      return HttpResponse.json({ detail: 'parent deletion never deletes stored files' }, { status: 500 });
+    }),
   );
 }
 
@@ -267,6 +338,7 @@ export interface RecordedRequest {
 export interface RequestLog {
   requests: RecordedRequest[];
   count(method: string, path: string): number;
+  paths(method: string): string[];
   record(request: Request): Promise<RecordedRequest>;
 }
 
@@ -278,11 +350,14 @@ export function createRequestLog(): RequestLog {
     count(method, path) {
       return requests.filter((entry) => entry.method === method && entry.path === path).length;
     },
+    paths(method) {
+      return requests.filter((entry) => entry.method === method).map((entry) => entry.path);
+    },
     async record(request) {
       const entry = {
         method: request.method,
         path: new URL(request.url).pathname,
-        body: await request.text(),
+        body: await request.clone().text(),
       };
 
       requests.push(entry);
@@ -337,6 +412,85 @@ export async function openLaunchDialog(
   );
 
   return screen.findByRole('dialog');
+}
+
+export async function openCreateWizard(user: UserEvent): Promise<void> {
+  await user.click(await screen.findByRole('button', { name: 'Создать запуск' }));
+  await waitFor(() => expect(currentLocation()).toBe(launchCreatePath(MODULE_ID)));
+  await screen.findByLabelText('Название запуска');
+}
+
+export async function openLaunchEdit(
+  user: UserEvent,
+  launchId: number,
+  moduleId: number = MODULE_ID,
+): Promise<void> {
+  const menu = await openLaunchMenu(user, launchId);
+
+  await user.click(within(menu).getByRole('menuitem', { name: /^Редактировать/ }));
+  await waitFor(() => expect(currentLocation()).toBe(launchEditPath(moduleId, launchId)));
+  await screen.findByLabelText('Название запуска');
+}
+
+/** Leaves a launch overview/edit route for the module's launch list using in-app links. */
+export async function returnToLaunchList(user: UserEvent, moduleId: number = MODULE_ID): Promise<void> {
+  const listPattern = new RegExp(`^/modules/${String(moduleId)}(\\?view=(cards|table))?$`);
+  const listHrefs = new Set([
+    `/modules/${String(moduleId)}`,
+    `/modules/${String(moduleId)}?view=cards`,
+    `/modules/${String(moduleId)}?view=table`,
+  ]);
+
+  for (let hop = 0; hop < 4; hop += 1) {
+    if (listPattern.test(currentLocation())) {
+      return;
+    }
+
+    let target: HTMLElement | undefined;
+
+    await waitFor(() => {
+      const links = screen.queryAllByRole('link');
+
+      target =
+        links.find((link) => listHrefs.has(link.getAttribute('href') ?? '')) ??
+        links.find((link) => /Запуски модуля|К списку запусков|Все запуски|Назад/i.test(link.textContent ?? ''));
+
+      expect(target).toBeDefined();
+    });
+
+    if (!target) {
+      throw new Error(`no in-app link to the launch list from ${currentLocation()}`);
+    }
+
+    const before = currentLocation();
+
+    await user.click(target);
+    await waitFor(() => expect(currentLocation()).not.toBe(before));
+  }
+
+  await waitFor(() => expect(currentLocation()).toMatch(listPattern));
+}
+
+export interface SemesterOption {
+  value: string;
+  label: string;
+}
+
+export function semesterSelectOptions(select: HTMLElement): SemesterOption[] {
+  return within(select)
+    .getAllByRole('option')
+    .map((option) => ({
+      value: (option as HTMLOptionElement).value,
+      label: (option.textContent ?? '').trim(),
+    }))
+    .filter((option) => option.value !== '');
+}
+
+export function canonicalSemester(
+  season: 'spring' | 'autumn' = 'autumn',
+  year: number = new Date().getFullYear(),
+): { value: string; season: 'spring' | 'autumn'; year: string } {
+  return { value: `${season}-${String(year)}`, season, year: String(year) };
 }
 
 /** Submit labels are the spec's dialog actions; both dialogs share the launch form. */

@@ -1,6 +1,7 @@
 """Миграции проверяются отдельно от пользовательской БД и S3."""
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,14 @@ import sqlalchemy as sa
 
 ROOT = Path(__file__).resolve().parents[1]
 
+LEGACY_REVISIONS = [
+    '0005_embedding_dimension',
+    '0004_ai_storage',
+    '0003_notes_reflections',
+    '0002_launch_designs',
+    '0001_initial',
+]
+
 
 def migration_config(connection=None):
     config = Config(str(ROOT / 'alembic.ini'))
@@ -26,18 +35,34 @@ def migration_config(connection=None):
     return config
 
 
+def copy_launch_request(**fields):
+    """Build the copy DTO exposed by the live launch schemas."""
+    from schemas import launches
+
+    for name in ('CopyLaunchRequest', 'LaunchCopyRequest'):
+        model = getattr(launches, name, None)
+        if model is not None:
+            return model(**fields)
+    raise AssertionError('schemas.launches must expose the launch copy request DTO')
+
+
 class MigrationConfigurationTests(unittest.TestCase):
     def test_revision_chain_preserves_initial_schema(self):
         scripts = ScriptDirectory.from_config(migration_config())
-        self.assertEqual(scripts.get_heads(), ['0005_embedding_dimension'])
-        self.assertEqual([revision.revision for revision in scripts.walk_revisions()], ['0005_embedding_dimension', '0004_ai_storage', '0003_notes_reflections', '0002_launch_designs', '0001_initial'])
+        heads = scripts.get_heads()
+        self.assertEqual(len(heads), 1)
+        self.assertNotIn(heads[0], LEGACY_REVISIONS)
+        revisions = [revision.revision for revision in scripts.walk_revisions()]
+        self.assertGreater(len(revisions), len(LEGACY_REVISIONS))
+        self.assertEqual(revisions[-len(LEGACY_REVISIONS):], LEGACY_REVISIONS)
         initial = scripts.get_revision('0001_initial').module._schema()
         actual = test_runtime.database.Base.metadata
         self.assertEqual(set(actual.tables), set(initial.tables) | {'launch_designs', 'launch_reflections', 'document_chunks', 'ai_retrospectives'})
         added_columns = {'starts_on', 'ends_on', 'participant_count', 'changes_summary', 'changes_reason'}
         for name, table in initial.tables.items():
-            expected = set(table.columns.keys()) | (added_columns if name == 'launches' else {'problem_or_practice', 'cause', 'proposed_solution', 'priority', 'status'} if name == 'notes' else set())
+            expected = set(table.columns.keys()) | (added_columns if name == 'launches' else {'problem_or_practice', 'proposed_solution', 'priority', 'status'} if name == 'notes' else set())
             self.assertEqual(set(actual.tables[name].columns.keys()), expected)
+        self.assertNotIn('cause', actual.tables['notes'].columns)
 
     def test_start_runs_migrations_before_server_and_stops_on_failure(self):
         spec = importlib.util.spec_from_file_location('kms_start', ROOT / 'app' / 'start.py')
@@ -74,20 +99,28 @@ class PostgreSQLMigrationTests(unittest.TestCase):
             connection.execute(sa.schema.DropSchema(self.schema, cascade=True))
         self.engine.dispose()
 
+    def upgrade_to(self, revision):
+        self.connection.commit()
+        command.upgrade(migration_config(self.connection), revision)
+
     def upgrade(self):
         self.connection.commit()
         command.upgrade(migration_config(self.connection), 'head')
 
     def assert_current(self):
+        heads = ScriptDirectory.from_config(migration_config()).get_heads()
+        self.assertEqual(len(heads), 1)
+        self.assertNotIn(heads[0], LEGACY_REVISIONS)
         self.connection.commit()
         command.check(migration_config(self.connection))
-        self.assertEqual(self.connection.scalar(sa.text('SELECT version_num FROM alembic_version')), '0005_embedding_dimension')
+        self.assertEqual(self.connection.scalar(sa.text('SELECT version_num FROM alembic_version')), heads[0])
 
-    def legacy_data(self):
+    def legacy_data(self, include_semester=True, semester='autumn-2025'):
+        semester_column = ', semester VARCHAR(32)' if include_semester else ''
         statements = [
             "CREATE TABLE users (id SERIAL PRIMARY KEY, username VARCHAR(32) NOT NULL, email VARCHAR NOT NULL, hashed_password VARCHAR NOT NULL, CONSTRAINT uq_users_username UNIQUE(username), CONSTRAINT uq_users_email UNIQUE(email))",
             "CREATE TABLE modules (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, title VARCHAR(255) NOT NULL, description TEXT)",
-            "CREATE TABLE launches (id SERIAL PRIMARY KEY, module_id INTEGER NOT NULL REFERENCES modules(id) ON DELETE CASCADE, year INTEGER NOT NULL, title VARCHAR(255), description TEXT)",
+            f"CREATE TABLE launches (id SERIAL PRIMARY KEY, module_id INTEGER NOT NULL REFERENCES modules(id) ON DELETE CASCADE, year INTEGER NOT NULL{semester_column}, title VARCHAR(255), description TEXT)",
             "CREATE TABLE materials (id SERIAL PRIMARY KEY, launch_id INTEGER NOT NULL REFERENCES launches(id) ON DELETE CASCADE, title VARCHAR(255) NOT NULL, description TEXT, original_filename VARCHAR(255) NOT NULL, storage_key TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now())",
             "CREATE TABLE notes (id SERIAL PRIMARY KEY, launch_id INTEGER NOT NULL REFERENCES launches(id) ON DELETE CASCADE, title VARCHAR(255) NOT NULL, content TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now())",
             "CREATE TABLE templates (id SERIAL PRIMARY KEY, title TEXT)",
@@ -100,6 +133,11 @@ class PostgreSQLMigrationTests(unittest.TestCase):
         ]
         for statement in statements:
             self.connection.execute(sa.text(statement))
+        if include_semester:
+            self.connection.execute(
+                sa.text('UPDATE launches SET semester=:semester WHERE id=1'),
+                {'semester': semester},
+            )
         self.connection.commit()
 
     def test_empty_database_repeat_upgrade_and_no_model_drift(self):
@@ -171,7 +209,7 @@ class PostgreSQLMigrationTests(unittest.TestCase):
         data = {'educational_concept': {'learning_outcomes': ['Third', 'First', 'Second']},
                 'project': {'stages': [{'position': 5}, {'position': 1}]}}
         with Session(bind=self.connection) as session:
-            launch = LaunchRepository(session).create_launch(1, {'title': 'New', 'year': 2027, 'semester': 'Spring'})
+            launch = LaunchRepository(session).create_launch(1, {'title': 'New', 'year': 2027, 'semester': 'spring-2027'})
             repository = LaunchDesignRepository(session)
             self.assertEqual(repository.get_design(launch['id'], 1)['data'], {})
             repository.replace_design(launch['id'], 1, 1, data)
@@ -192,13 +230,12 @@ class PostgreSQLMigrationTests(unittest.TestCase):
         from repositories.launch_designs import LaunchDesignRepository
         from repositories.launches import LaunchRepository
         from services.launches import LaunchService
-        from schemas.launches import CreateLaunchRequest
         data = {'project': {'stages': [{'position': 2}, {'position': 0}]}}
         with Session(bind=self.connection) as session:
             designs = LaunchDesignRepository(session)
             designs.replace_design(1, 1, 1, data)
             copied = LaunchService(repository=LaunchRepository(session)).copy_launch(
-                1, 1, CreateLaunchRequest(title='Copy', year=2028, semester='Spring'),
+                1, 1, copy_launch_request(title='Copy', year=2028, semester='spring-2028'),
             )
             self.assertEqual(designs.get_design(copied['id'], 1)['data'], data)
             designs.replace_design(copied['id'], 1, 1, {})
@@ -218,7 +255,7 @@ class PostgreSQLMigrationTests(unittest.TestCase):
         command.upgrade(migration_config(self.connection), '0002_launch_designs')
         before = self.connection.execute(sa.text('SELECT id,launch_id,material_id,section_id,author_id,title,content,created_at,updated_at FROM notes')).all()
         self.connection.commit()
-        self.upgrade()
+        self.upgrade_to('0003_notes_reflections')
         after = self.connection.execute(sa.text('SELECT id,launch_id,material_id,section_id,author_id,title,content,created_at,updated_at FROM notes')).all()
         self.assertEqual(before, after)
         values = self.connection.execute(sa.text('SELECT problem_or_practice,cause,proposed_solution,priority,status FROM notes')).one()
@@ -226,9 +263,9 @@ class PostgreSQLMigrationTests(unittest.TestCase):
         self.assertEqual(self.connection.scalar(sa.text('SELECT count(*) FROM launch_reflections')), 0)
         self.connection.execute(sa.text("UPDATE notes SET cause='Keep cause',priority='high',status='done' WHERE id=1"))
         self.connection.commit()
-        self.upgrade()
+        self.upgrade_to('0003_notes_reflections')
         self.assertEqual(tuple(self.connection.execute(sa.text('SELECT cause,priority,status FROM notes WHERE id=1')).one()), ('Keep cause', 'high', 'done'))
-        self.assert_current()
+        self.assertEqual(self.connection.scalar(sa.text('SELECT version_num FROM alembic_version')), '0003_notes_reflections')
 
     def test_postgresql_reflection_replacement_constraints_and_cascade(self):
         self.legacy_data()
@@ -300,6 +337,314 @@ engine.dispose()
                     process.communicate()
         self.assertEqual(self.connection.scalar(sa.text('SELECT count(*) FROM launch_reflections WHERE launch_id=1')), 1)
         self.assertIn(self.connection.scalar(sa.text('SELECT what_went_well FROM launch_reflections WHERE launch_id=1')), ('First', 'Second'))
+        self.assert_current()
+
+    def read_relational_state(self):
+        columns = {
+            'users': ['id', 'username', 'email', 'hashed_password'],
+            'modules': ['id', 'owner_id', 'title', 'description', 'created_at', 'updated_at'],
+            'launches': [
+                'id', 'module_id', 'title', 'description', 'year', 'semester',
+                'status', 'copied_from_launch_id', 'starts_on', 'ends_on',
+                'participant_count', 'changes_summary', 'changes_reason',
+                'created_at', 'updated_at',
+            ],
+            'run_sections': ['id', 'launch_id', 'title', 'description', 'position'],
+            'stored_files': [
+                'id', 'bucket', 'storage_key', 'original_filename', 'mime_type',
+                'size_bytes', 'uploaded_by_id', 'deletion_pending',
+                'indexing_status', 'indexing_error_code', 'indexed_at', 'created_at',
+            ],
+            'materials': [
+                'id', 'launch_id', 'section_id', 'stored_file_id', 'title',
+                'description', 'kind', 'position', 'copied_from_material_id',
+                'created_at', 'updated_at',
+            ],
+            'notes': [
+                'id', 'launch_id', 'material_id', 'section_id', 'author_id',
+                'title', 'content', 'problem_or_practice', 'proposed_solution',
+                'priority', 'status', 'created_at', 'updated_at',
+            ],
+            'launch_designs': [
+                'launch_id', 'template_version', 'data', 'created_at', 'updated_at',
+            ],
+            'launch_reflections': [
+                'launch_id', 'what_went_well', 'recurring_problems',
+                'materials_to_update', 'decisions_to_keep', 'created_at', 'updated_at',
+            ],
+            'document_chunks': [
+                'id', 'stored_file_id', 'chunk_index', 'content', 'page_number',
+                'slide_number', 'sheet_name', 'cell_range',
+                'CAST(embedding AS text)', 'created_at',
+            ],
+            'ai_retrospectives': [
+                'id', 'launch_id', 'compared_to_launch_id', 'generated_by_id',
+                'content', 'created_at',
+            ],
+        }
+        with self.engine.connect() as connection:
+            connection.execute(sa.text(f'SET search_path TO "{self.schema}", public'))
+            return {
+                table: [tuple(row) for row in connection.execute(sa.text(
+                    f'SELECT {", ".join(columns_)} FROM "{table}" ORDER BY 1'
+                )).all()]
+                for table, columns_ in columns.items()
+            }
+
+    def independent_database_snapshot(self):
+        with self.engine.connect() as connection:
+            connection.execute(sa.text(f'SET search_path TO "{self.schema}", public'))
+            inspector = sa.inspect(connection)
+            result = {}
+            for name in sorted(inspector.get_table_names()):
+                columns = [
+                    (column['name'], str(column['type']), bool(column['nullable']))
+                    for column in inspector.get_columns(name)
+                ]
+                foreign_keys = sorted(
+                    (
+                        item.get('name') or '',
+                        tuple(item['constrained_columns']),
+                        item['referred_table'],
+                        tuple(item['referred_columns']),
+                        ((item.get('options') or {}).get('ondelete') or '').upper(),
+                    )
+                    for item in inspector.get_foreign_keys(name)
+                )
+                checks = sorted(
+                    (item.get('name') or '', str(item.get('sqltext') or ''))
+                    for item in inspector.get_check_constraints(name)
+                )
+                uniques = sorted(
+                    (item.get('name') or '', tuple(item['column_names']))
+                    for item in inspector.get_unique_constraints(name)
+                )
+                indexes = sorted(
+                    (
+                        item.get('name') or '',
+                        tuple(item['column_names']),
+                        bool(item.get('unique')),
+                    )
+                    for item in inspector.get_indexes(name)
+                )
+                rows = [tuple(row) for row in connection.execute(sa.text(
+                    f'SELECT * FROM "{name}" ORDER BY 1'
+                )).all()]
+                result[name] = {
+                    'columns': columns,
+                    'foreign_keys': foreign_keys,
+                    'checks': checks,
+                    'uniques': uniques,
+                    'indexes': indexes,
+                    'rows': rows,
+                }
+            return result
+
+    def test_upgrade_v2_canonical_rows_and_keep_manual_file_lifecycle(self):
+        self.upgrade_to('0005_embedding_dimension')
+        fixed = '2025-01-02T03:04:05+00:00'
+        inserts = [
+            ("INSERT INTO users (id,username,email,hashed_password) VALUES (1,'owner','owner@example.com','hash')", None),
+            ("INSERT INTO modules (id,owner_id,title,description,created_at,updated_at) VALUES (1,1,'Module','Desc',:fixed,:fixed)", None),
+            ("INSERT INTO launches (id,module_id,title,description,year,semester,status,copied_from_launch_id,starts_on,ends_on,participant_count,changes_summary,changes_reason,created_at,updated_at) VALUES (1,1,'Source','',2025,'autumn-2025','active',NULL,'2025-09-01','2025-12-31',12,'Summary','Reason',:fixed,:fixed)", None),
+            ("INSERT INTO launches (id,module_id,title,description,year,semester,status,copied_from_launch_id,created_at,updated_at) VALUES (2,1,'Copy','',2026,'spring-2026','draft',1,:fixed,:fixed)", None),
+            ("INSERT INTO run_sections (id,launch_id,title,description,position) VALUES (1,1,'Section A',NULL,0),(2,1,'Section B','B',1),(3,2,'Section A',NULL,0)", None),
+            ("INSERT INTO stored_files (id,bucket,storage_key,original_filename,mime_type,size_bytes,uploaded_by_id,deletion_pending,indexing_status,indexing_error_code,indexed_at,created_at) VALUES (1,'test-bucket','materials/shared/shared.txt','shared.txt','text/plain',13,1,false,'ready',NULL,:fixed,:fixed),(2,'test-bucket','materials/unused/unused.pdf','unused.pdf','application/pdf',42,1,false,'pending',NULL,:fixed,:fixed),(3,'test-bucket','materials/pending/pending.txt','pending.txt','text/plain',7,1,true,'pending',NULL,:fixed,:fixed)", None),
+            ("INSERT INTO materials (id,launch_id,section_id,stored_file_id,title,description,kind,position,copied_from_material_id,created_at,updated_at) VALUES (1,1,1,1,'Shared material','','plan',0,NULL,:fixed,:fixed),(2,2,3,1,'Shared material','','plan',0,1,:fixed,:fixed),(3,1,2,1,'Section material',NULL,'assignment',1,NULL,:fixed,:fixed)", None),
+            ("INSERT INTO notes (id,launch_id,material_id,section_id,author_id,title,content,problem_or_practice,cause,proposed_solution,priority,status,created_at,updated_at) VALUES (1,1,1,1,1,'Linked note','Keep linked text','Practice','Legacy cause','Solution','high','in_progress',:fixed,:fixed),(2,1,3,2,1,'Section note','Keep section text',NULL,'Legacy second','','low','open',:fixed,:fixed),(3,1,NULL,2,1,'Section only','Keep section only',NULL,NULL,NULL,'medium','done',:fixed,:fixed),(4,2,2,3,1,'Copy note','Keep copy text',NULL,'Copy cause',NULL,'medium','open',:fixed,:fixed)", None),
+            ("""INSERT INTO launch_designs (launch_id,template_version,data,created_at,updated_at) VALUES (1,1,'{"passport":{"annotation":"Plan"}}'::jsonb,:fixed,:fixed),(2,1,'{}'::jsonb,:fixed,:fixed)""", None),
+            ("INSERT INTO launch_reflections (launch_id,what_went_well,recurring_problems,materials_to_update,decisions_to_keep,created_at,updated_at) VALUES (1,'Reflection','Problem','Material','Decision',:fixed,:fixed)", None),
+            ("INSERT INTO document_chunks (stored_file_id,chunk_index,content,page_number,slide_number,sheet_name,cell_range,embedding,created_at) VALUES (1,0,'Chunk text',1,NULL,NULL,NULL,CAST(:embedding AS vector),:fixed)", {'embedding': str([0.5] + [0.0] * 255)}),
+            ("INSERT INTO ai_retrospectives (id,launch_id,compared_to_launch_id,generated_by_id,content,created_at) VALUES (1,1,2,1,'AI report',:fixed)", None),
+        ]
+        for statement, params in inserts:
+            values = {'fixed': fixed, **(params or {})}
+            self.connection.execute(sa.text(statement), values)
+        self.connection.commit()
+
+        causes = dict(self.connection.execute(sa.text('SELECT id,cause FROM notes ORDER BY id')).all())
+        self.assertTrue(any(value for value in causes.values()))
+        before = self.read_relational_state()
+
+        from botocore.client import BaseClient
+        with patch.object(BaseClient, '_make_api_call', side_effect=AssertionError('migration touched S3')):
+            self.upgrade()
+            self.upgrade()
+        self.assert_current()
+
+        after = self.read_relational_state()
+        self.assertEqual(after, before)
+        self.assertNotIn(
+            'cause',
+            {column['name'] for column in sa.inspect(self.connection).get_columns('notes')},
+        )
+        from models.notes import Note
+        from schemas.notes import CreateNoteRequest, NoteResponse, UpdateNoteRequest
+        self.assertNotIn('cause', Note.__table__.columns)
+        for model in (CreateNoteRequest, UpdateNoteRequest, NoteResponse):
+            self.assertNotIn('cause', model.model_fields)
+
+        stored = {
+            row[0]: row for row in self.connection.execute(sa.text(
+                'SELECT id,storage_key,deletion_pending,uploaded_by_id FROM stored_files ORDER BY id'
+            )).all()
+        }
+        self.assertEqual(set(stored), {1, 2, 3})
+        self.assertEqual(stored[1][1:], ('materials/shared/shared.txt', False, 1))
+        self.assertEqual(stored[2][1:], ('materials/unused/unused.pdf', False, 1))
+        self.assertEqual(stored[3][1:], ('materials/pending/pending.txt', True, 1))
+        self.assertEqual(self.connection.scalar(sa.text('SELECT count(*) FROM materials WHERE stored_file_id IN (2,3)')), 0)
+        self.assertEqual(self.connection.scalar(sa.text(
+            "SELECT count(*) FROM document_chunks WHERE vector_dims(embedding) = 256"
+        )), 1)
+        self.connection.commit()
+
+        note_columns = {item['name']: item for item in sa.inspect(self.connection).get_columns('notes')}
+        self.assertFalse(note_columns['launch_id']['nullable'])
+        invalid_statements = [
+            "UPDATE notes SET launch_id=NULL WHERE id=1",
+            "INSERT INTO notes (launch_id,material_id,section_id,author_id,title,content,priority,status) VALUES (1,2,NULL,1,'Cross material','x','medium','open')",
+            "INSERT INTO notes (launch_id,material_id,section_id,author_id,title,content,priority,status) VALUES (1,NULL,3,1,'Cross section','x','medium','open')",
+            "UPDATE notes SET material_id=2 WHERE id=3",
+            "UPDATE notes SET section_id=3 WHERE id=3",
+        ]
+        for statement in invalid_statements:
+            with self.subTest(statement=statement):
+                with self.assertRaises(sa.exc.DBAPIError):
+                    with self.connection.begin_nested():
+                        self.connection.execute(sa.text(statement))
+
+        self.connection.execute(sa.text('DELETE FROM materials WHERE id=1'))
+        self.assertEqual(
+            tuple(self.connection.execute(sa.text(
+                'SELECT launch_id,material_id,section_id FROM notes WHERE id=1'
+            )).one()),
+            (1, None, 1),
+        )
+
+        self.connection.execute(sa.text('DELETE FROM run_sections WHERE id=2'))
+        self.assertEqual(self.connection.scalar(sa.text('SELECT count(*) FROM materials WHERE id=3')), 0)
+        self.assertEqual(
+            tuple(self.connection.execute(sa.text(
+                'SELECT launch_id,material_id,section_id FROM notes WHERE id=2'
+            )).one()),
+            (1, None, None),
+        )
+        self.assertEqual(
+            tuple(self.connection.execute(sa.text(
+                'SELECT launch_id,material_id,section_id FROM notes WHERE id=3'
+            )).one()),
+            (1, None, None),
+        )
+
+        self.connection.execute(sa.text('DELETE FROM launches WHERE id=2'))
+        self.assertEqual(self.connection.scalar(sa.text('SELECT count(*) FROM notes WHERE id=4')), 0)
+        self.assertEqual(
+            [row[0] for row in self.connection.execute(sa.text('SELECT id FROM notes ORDER BY id')).all()],
+            [1, 2, 3],
+        )
+        self.assertEqual(self.connection.scalar(sa.text('SELECT count(*) FROM stored_files')), 3)
+        self.assertEqual(self.connection.scalar(sa.text('SELECT count(*) FROM document_chunks')), 1)
+
+        self.connection.execute(sa.text('DELETE FROM launches WHERE id=1'))
+        for table in ('notes', 'materials', 'run_sections', 'launch_designs', 'launch_reflections'):
+            with self.subTest(table=table):
+                self.assertEqual(self.connection.scalar(sa.text(f'SELECT count(*) FROM {table}')), 0)
+        self.assertEqual(self.connection.scalar(sa.text('SELECT count(*) FROM stored_files')), 3)
+        self.connection.commit()
+
+    def test_upgrade_rejects_legacy_semesters_without_partial_writes(self):
+        self.legacy_data()
+        self.upgrade_to('0005_embedding_dimension')
+        self.connection.execute(sa.text("UPDATE notes SET cause='Keep old cause' WHERE id=1"))
+        rows = [
+            (2, 'Bad autumn', 2026, 'Осень'),
+            (3, 'Bad unknown', 2026, 'Не указан'),
+            (4, 'Bad english', 2026, 'summer-2026'),
+            (5, 'Bad year', 999, 'spring-0999'),
+            (6, 'Bad mismatch', 2026, 'autumn-2025'),
+            (7, 'Valid control', 2027, 'spring-2027'),
+        ]
+        for launch_id, title, year, semester in rows:
+            self.connection.execute(sa.text(
+                'INSERT INTO launches (id,module_id,title,description,year,semester) '
+                'VALUES (:id,1,:title,:title,:year,:semester)'
+            ), {'id': launch_id, 'title': title, 'year': year, 'semester': semester})
+        self.assertEqual(
+            self.connection.scalar(sa.text('SELECT year FROM launches WHERE id=1')), 2025
+        )
+        self.assertEqual(
+            self.connection.scalar(sa.text('SELECT semester FROM launches WHERE id=1')), 'autumn-2025'
+        )
+        self.connection.commit()
+        before = self.independent_database_snapshot()
+
+        with self.assertRaises(Exception) as first_error:
+            self.upgrade()
+        message = str(first_error.exception)
+        for launch_id in (2, 3, 4, 5, 6):
+            self.assertRegex(message, rf'(?<!\d){launch_id}(?!\d)')
+        self.connection.rollback()
+        self.assertEqual(self.independent_database_snapshot(), before)
+
+        with self.assertRaises(Exception) as second_error:
+            self.upgrade()
+        self.assertEqual(str(second_error.exception), message)
+        self.connection.rollback()
+        self.assertEqual(self.independent_database_snapshot(), before)
+
+        self.connection.execute(sa.text(
+            "UPDATE launches SET year=2026, semester='autumn-2026' WHERE id IN (2,3,4,6)"
+        ))
+        self.connection.execute(sa.text(
+            "UPDATE launches SET year=2025, semester='spring-2025' WHERE id=5"
+        ))
+        self.connection.commit()
+        self.upgrade()
+        self.assert_current()
+        self.assertNotIn(
+            'cause',
+            {column['name'] for column in sa.inspect(self.connection).get_columns('notes')},
+        )
+        self.assertEqual(self.connection.scalar(sa.text('SELECT content FROM notes WHERE id=1')), 'Do not lose this text')
+        self.assertEqual(
+            self.connection.execute(sa.text(
+                'SELECT semester FROM launches WHERE id=1'
+            )).scalar(),
+            'autumn-2025',
+        )
+        self.assertEqual(
+            self.connection.execute(sa.text(
+                'SELECT semester FROM launches WHERE id=7'
+            )).scalar(),
+            'spring-2027',
+        )
+
+    def test_pre_alembic_missing_semester_is_not_guessed(self):
+        self.legacy_data(include_semester=False)
+        self.upgrade_to('0005_embedding_dimension')
+        self.assertEqual(
+            self.connection.scalar(sa.text('SELECT semester FROM launches WHERE id=1')),
+            'Не указан',
+        )
+        self.connection.commit()
+        with self.assertRaises(Exception) as caught:
+            self.upgrade()
+        self.assertRegex(str(caught.exception), r'(?<!\d)1(?!\d)')
+        self.connection.rollback()
+        self.assertEqual(
+            self.connection.scalar(sa.text('SELECT version_num FROM alembic_version')),
+            '0005_embedding_dimension',
+        )
+        self.assertEqual(
+            self.connection.scalar(sa.text('SELECT semester FROM launches WHERE id=1')),
+            'Не указан',
+        )
+        self.connection.execute(sa.text(
+            "UPDATE launches SET year=2025, semester='autumn-2025' WHERE id=1"
+        ))
+        self.connection.commit()
+        self.upgrade()
         self.assert_current()
 
     def test_existing_erd_gets_missing_columns_and_cascades(self):
@@ -384,11 +729,11 @@ engine.dispose()
             shutil.copytree(ROOT / 'alembic', scripts)
             config = migration_config(self.connection)
             config.set_main_option('script_location', str(scripts))
-            revision = command.revision(config, message='Добавить необязательное поле', rev_id='0006_test')
+            revision = command.revision(config, message='Добавить необязательное поле', rev_id='9999_acceptance_probe')
             path = Path(revision.path)
             path.write_text(path.read_text().replace('def upgrade():\n    pass', "def upgrade():\n    op.add_column('users', sa.Column('nickname', sa.String(50), nullable=True))"))
             command.upgrade(config, 'head')
             command.upgrade(config, 'head')
         user = self.connection.execute(sa.text('SELECT username,hashed_password,nickname FROM users')).one()
         self.assertEqual(tuple(user), ('kept', 'kept-hash', None))
-        self.assertEqual(self.connection.scalar(sa.text('SELECT version_num FROM alembic_version')), '0006_test')
+        self.assertEqual(self.connection.scalar(sa.text('SELECT version_num FROM alembic_version')), '9999_acceptance_probe')

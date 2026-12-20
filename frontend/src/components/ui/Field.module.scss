@@ -35,6 +35,9 @@
   border-radius: var(--radius-lg);
   background: var(--color-page-bg);
   color: var(--color-text-primary);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
 
   &::placeholder {
     color: var(--color-text-muted);
@@ -51,12 +54,12 @@
   padding: 0;
   border: none;
   border-radius: 0;
+  background: transparent;
 }
 
 .select {
   appearance: none;
   cursor: pointer;
-  padding-right: 28px;
 }
 
 .textarea {

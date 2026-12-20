@@ -1,4 +1,14 @@
 export { CopyLaunchPage } from './CopyLaunchPage';
+export {
+  LaunchMaterialsPage,
+  LaunchNotesPage,
+  LaunchReflectionPage,
+} from './LaunchContentPlaceholders';
+export { LaunchCreatePage } from './LaunchCreatePage';
+export { LaunchEditPage } from './LaunchEditPage';
+export { LaunchFormPage } from './LaunchFormPage';
+export { LaunchOverviewPage } from './LaunchOverviewPage';
+export { LaunchWorkspaceLayout } from './LaunchWorkspaceLayout';
 export { HomePage } from './HomePage';
 export { LaunchesPage } from './LaunchesPage';
 export { LoginPage } from './LoginPage';

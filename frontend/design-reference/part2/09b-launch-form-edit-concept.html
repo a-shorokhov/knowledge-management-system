@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Форма запуска — Редактирование образовательного замысла — Модуль</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <a class="brand" href="index.html">
+        <img class="brand-logo" src="assets/d464ab7d68f58f93.svg" alt="Модуль" />
+        <span class="brand-name">Модуль</span>
+      </a>
+      <div class="account">
+        <span class="account-name">a_shorokhov</span>
+        <div class="avatar">АШ</div>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <aside class="sidebar">
+        <a class="nav-item is-selected" href="03-launch-overview.html">
+          <img src="assets/ba9b98fe779a0950.svg" alt="" />
+          <span>Модули</span>
+        </a>
+        <a class="nav-item" href="29-library.html">
+          <img src="assets/3be3ab4a6b8653ad.svg" alt="" />
+          <span>Библиотека</span>
+        </a>
+        <a class="nav-item" href="32-assistant-welcome.html">
+          <img src="assets/81d7ad90e16f9059.svg" alt="" />
+          <span>Ассистент</span>
+        </a>
+      </aside>
+
+      <main class="main-content">
+        <div class="page-header-block">
+          <a class="back-link" href="index.html">
+            <img src="assets/18ae97b6e5457903.svg" alt="" />
+            <span>Вайб-кодинг и AI-разработка</span>
+          </a>
+          <div class="launch-header-row">
+            <div class="launch-title-group">
+              <h1 class="page-title">Запуск 3</h1>
+              <span class="badge badge-draft">Черновик</span>
+            </div>
+            <div class="action-menu-anchor">
+              <a class="btn btn-secondary" href="04-launch-actions-menu.html">
+                <img src="assets/20b764c573e7cd85.svg" alt="" />
+                <span>Действия</span>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <nav class="tabs" aria-label="Разделы запуска">
+          <a class="tab" href="03-launch-overview.html">Основные сведения</a>
+          <a class="tab is-active" href="07-launch-form-passport.html">Форма запуска</a>
+          <a class="tab" href="17-materials-material-menu.html">Разделы и материалы</a>
+          <a class="tab" href="23-notes.html">Заметки</a>
+          <a class="tab" href="26-reflection.html">Рефлексия</a>
+        </nav>
+        <div class="subtabs-toolbar">
+          <div class="segmented-tabs" role="tablist">
+            <a class="segmented-tab" href="07-launch-form-passport.html">1. Паспорт</a>
+            <a class="segmented-tab is-active" href="09-launch-form-learning-concept.html">2. Образовательный замысел</a>
+            <a class="segmented-tab" href="10-launch-form-project.html">3. Проект</a>
+          </div>
+          <div class="panel-actions">
+            <a class="btn btn-ghost btn-sm" href="09-launch-form-learning-concept.html">Отмена</a>
+            <a class="btn btn-primary btn-sm" href="09-launch-form-learning-concept.html">
+              <img src="assets/4bb4ae576807a06e.svg" alt="" />
+              <span>Сохранить</span>
+            </a>
+          </div>
+        </div>
+
+        <form class="two-panel-grid" action="09-launch-form-learning-concept.html" method="get">
+          <section class="panel-card is-editing">
+            <div class="edit-form-stack">
+              <div class="field">
+                <label class="field-label" for="lc-rel">Актуальность модуля</label>
+                <textarea id="lc-rel" class="textarea" rows="3">AI-инструменты стали стандартом индустрии, но студенты часто принимают код без проверки архитектуры и безопасности.</textarea>
+              </div>
+              <div class="field">
+                <label class="field-label" for="lc-goal">Образовательная цель</label>
+                <textarea id="lc-goal" class="textarea" rows="3">Сформировать навык осознанной разработки ПО с ИИ: спецификация, декомпозиция, код-ревью и автотесты.</textarea>
+              </div>
+              <div class="field">
+                <label class="field-label" for="lc-pre">Требования к подготовке</label>
+                <div class="input-box"><input id="lc-pre" type="text" value="Базовый Python/JS, Git, понимание HTTP и БД" /></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel-card is-editing">
+            <div class="edit-form-stack">
+              <div class="field">
+                <span class="field-label">Результаты обучения</span>
+                <div class="edit-form-stack" style="gap: 8px;">
+                  <div class="outcome-row">
+                    <div class="input-box"><input type="text" value="Формулировать спецификации и декомпозировать задачи" /></div>
+                    <button type="button" class="icon-btn-bordered" aria-label="Удалить пункт"><img src="assets/icon-trash-dark.svg" alt="" /></button>
+                  </div>
+                  <div class="outcome-row">
+                    <div class="input-box"><input type="text" value="Проводить код-ревью и проверять безопасность кода" /></div>
+                    <button type="button" class="icon-btn-bordered" aria-label="Удалить пункт"><img src="assets/icon-trash-dark.svg" alt="" /></button>
+                  </div>
+                  <div class="outcome-row">
+                    <div class="input-box"><input type="text" value="Разворачивать рабочий MVP с автотестами" /></div>
+                    <button type="button" class="icon-btn-bordered" aria-label="Удалить пункт"><img src="assets/icon-trash-dark.svg" alt="" /></button>
+                  </div>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" style="align-self: flex-start; margin-top: 8px;">
+                  <img src="assets/icon-plus-dark.svg" alt="" />
+                  <span>Добавить результат</span>
+                </button>
+              </div>
+              <div class="panel-divider" style="margin: 4px 0;"></div>
+              <div class="field">
+                <label class="field-label" for="lc-crit">Критерии успешного освоения</label>
+                <textarea id="lc-crit" class="textarea" rows="3">Собран работающий MVP, пройдены автотесты (покрытие ≥70%), защищены архитектурные решения на демо.</textarea>
+              </div>
+            </div>
+          </section>
+        </form>
+      </main>
+    </div>
+
+  </div>
+</body>
+</html>

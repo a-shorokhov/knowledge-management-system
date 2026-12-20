@@ -14,7 +14,9 @@ export const KMS_TAG_TYPES = [
   'LaunchList',
   'Launch',
   'MaterialList',
+  'SectionList',
   'NoteList',
+  'LaunchReflection',
   'StoredFileList',
 ] as const;
 
@@ -36,12 +38,20 @@ export const launchTags = {
   detail: (launchId: number): KmsTag => ({ type: 'Launch', id: launchId }),
 };
 
+export const sectionTags = {
+  list: (launchId: number): KmsTag => ({ type: 'SectionList', id: launchId }),
+};
+
 export const materialTags = {
   list: (launchId: number): KmsTag => ({ type: 'MaterialList', id: launchId }),
 };
 
 export const noteTags = {
   list: (launchId: number): KmsTag => ({ type: 'NoteList', id: launchId }),
+};
+
+export const reflectionTags = {
+  detail: (launchId: number): KmsTag => ({ type: 'LaunchReflection', id: launchId }),
 };
 
 export const storedFileTags = {

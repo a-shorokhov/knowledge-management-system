@@ -1,0 +1,221 @@
+@use '../../styles/tokens' as *;
+
+.skel {
+  display: block;
+  border-radius: var(--radius-md);
+  background: var(--color-skeleton-bg, #eeeeee);
+}
+
+.skelStrong {
+  background: var(--color-skeleton-strong, #e2e2e2);
+}
+
+.skelCircle {
+  border-radius: 999px;
+}
+
+.pageHeaderBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.launchHeaderRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  position: relative;
+}
+
+.launchTitleGroup {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.tabsRow {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--color-border);
+  margin-bottom: 24px;
+}
+
+.panelCard {
+  background: #ffffff;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  padding: 24px;
+}
+
+.panelCardSubtle {
+  background: var(--color-card-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  padding: 24px;
+}
+
+.panelHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.overviewGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 316px;
+  gap: 24px;
+  align-items: start;
+}
+
+.metaTilesGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.metaTile {
+  background: var(--color-surface-subtle);
+  border-radius: var(--radius-lg);
+  padding: 14px 16px;
+}
+
+.panelDivider {
+  height: 1px;
+  background: var(--color-row-divider);
+  margin: 18px 0;
+}
+
+.infoStack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.summaryList {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.summaryRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.toolbarRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.toolbarActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sectionsStack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sectionGroupCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: #ffffff;
+}
+
+.sectionGroupHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  position: relative;
+}
+
+.sectionGroupTitle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sectionGroupActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+}
+
+.materialRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-subtle);
+  position: relative;
+}
+
+.materialRowInfo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.notesSplit {
+  display: grid;
+  grid-template-columns: 388px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.notesList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.noteListCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: #ffffff;
+}
+
+.noteListTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+
+  > :first-child {
+    margin-top: 2px;
+  }
+}
+
+.noteListBottom {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}

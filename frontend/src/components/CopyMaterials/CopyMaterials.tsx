@@ -8,7 +8,8 @@ interface CopyMaterialsProps {
   materials: MaterialMap;
   selectedMaterialIds: readonly number[];
   /** Per-material filename map; a material without an entry keeps its plain title. */
-  originalFilenames: ReadonlyMap<number, string>;
+  /** Optional legacy filename map; nested `material.file` is authoritative. */
+  originalFilenames?: ReadonlyMap<number, string>;
   onToggle: (materialId: number) => void;
   /**
    * Rows the draft counts as its scope. Defaults to the selectable rows of the
@@ -22,8 +23,11 @@ interface CopyMaterialsProps {
   onRetry?: () => void;
 }
 
-function materialLabel(material: MaterialResponse, originalFilenames: ReadonlyMap<number, string>): string {
-  const filename = originalFilenames.get(material.id);
+function materialLabel(
+  material: MaterialResponse,
+  originalFilenames: ReadonlyMap<number, string> | undefined,
+): string {
+  const filename = material.file?.original_filename || originalFilenames?.get(material.id);
 
   return filename ? `${material.title} (${filename})` : material.title;
 }

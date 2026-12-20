@@ -25,6 +25,7 @@
   font-weight: 600;
   line-height: 20px;
   white-space: nowrap;
+  text-align: inherit;
   cursor: pointer;
   transition:
     background-color 0.15s ease,
@@ -72,21 +73,22 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   padding: 0;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-btn-secondary-bg);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-subtle);
   cursor: pointer;
+  flex-shrink: 0;
+  text-align: inherit;
 
   &:hover:not(:disabled) {
-    background: var(--color-btn-secondary-hover);
+    background: var(--color-surface-muted);
   }
 }
 
 @mixin field-label {
-  display: block;
   font-size: 12px;
   font-weight: 600;
   line-height: 16px;
@@ -113,11 +115,6 @@
     border-color: var(--color-text-primary);
     outline: none;
   }
-
-  &:focus-visible {
-    outline: 2px solid var(--color-text-primary);
-    outline-offset: 1px;
-  }
 }
 
 @mixin textarea-input {
@@ -125,7 +122,7 @@
   height: auto;
   min-height: 64px;
   padding: 8px 12px;
-  resize: vertical;
+  resize: none;
 }
 
 @mixin badge-base {

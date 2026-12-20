@@ -9,14 +9,22 @@ import chevronDownIcon from '../../assets/icon-chevron-down.svg';
 import closeIcon from '../../assets/icon-close.svg';
 import copyIcon from '../../assets/icon-copy.svg';
 import deleteIcon from '../../assets/icon-delete.svg';
+import downloadIcon from '../../assets/icon-download.svg';
 import editIcon from '../../assets/icon-edit.svg';
 import eyeIcon from '../../assets/icon-eye.svg';
+import fileIcon from '../../assets/icon-file.svg';
+import filterIcon from '../../assets/icon-filter.svg';
 import folderIcon from '../../assets/icon-folder.svg';
 import libraryIcon from '../../assets/icon-library.svg';
 import modulesIcon from '../../assets/icon-modules.svg';
 import moreIcon from '../../assets/icon-more.svg';
+import plusDarkIcon from '../../assets/icon-plus-dark.svg';
 import searchIcon from '../../assets/icon-search.svg';
+import searchMutedIcon from '../../assets/icon-search-muted.svg';
+import trashDarkIcon from '../../assets/icon-trash-dark.svg';
 import tableIcon from '../../assets/icon-table.svg';
+import uploadDarkIcon from '../../assets/icon-upload-dark.svg';
+import uploadWhiteIcon from '../../assets/icon-upload-white.svg';
 
 /** Source SVGs from the reference archive. Icons are decorative and never named. */
 const ICONS = {
@@ -31,14 +39,22 @@ const ICONS = {
   close: closeIcon,
   copy: copyIcon,
   delete: deleteIcon,
+  download: downloadIcon,
   edit: editIcon,
   eye: eyeIcon,
+  file: fileIcon,
+  filter: filterIcon,
   folder: folderIcon,
   library: libraryIcon,
   modules: modulesIcon,
   more: moreIcon,
+  plusDark: plusDarkIcon,
   search: searchIcon,
+  searchMuted: searchMutedIcon,
+  trashDark: trashDarkIcon,
   table: tableIcon,
+  uploadDark: uploadDarkIcon,
+  uploadWhite: uploadWhiteIcon,
 } as const;
 
 export type IconName = keyof typeof ICONS;

@@ -1,12 +1,19 @@
 import type {
+  LaunchCopyRequest,
   LaunchCreateRequest,
   LaunchResponse,
   LaunchUpdateRequest,
 } from '../../redux/api/kmsApi.generated';
 import type { LaunchStatus } from '../../redux/slices/copyWizardSlice';
-import { dateOnlyYear, isDateOnly } from '../../utils/date';
+import { isDateOnly } from '../../utils/date';
 import type { NormalizedApiError } from '../../utils/errors';
-import { semesterYear } from '../../utils/launch';
+import {
+  LAUNCH_SEASON_LABELS,
+  composeSemester,
+  seasonFromSemester,
+  semesterYear,
+  type LaunchSeason,
+} from '../../utils/launch';
 import type { SelectOption } from '../ui';
 
 /** Every control the shared create/edit/copy form owns. */
@@ -25,7 +32,7 @@ export interface LaunchFormValues {
 
 export type LaunchFormErrors = Partial<Record<keyof LaunchFormValues, string>>;
 
-/** Empty draft used when a dialog or the copy wizard opens (status stays `draft`). */
+/** Empty draft used when a wizard or form opens (status stays `draft`). */
 export const EMPTY_LAUNCH_FORM_VALUES: LaunchFormValues = {
   title: '',
   semester: '',
@@ -39,27 +46,54 @@ export const EMPTY_LAUNCH_FORM_VALUES: LaunchFormValues = {
   changesReason: '',
 };
 
-/** Select value of the «Другой семестр» choice that reveals the custom input. */
-export const CUSTOM_SEMESTER_VALUE = 'custom';
+const SEASONAL_SEMESTER_PATTERN = /^(spring|autumn)-\d{4}$/;
 
-/**
- * «Весна YYYY» / «Осень YYYY» choices backed by `spring-YYYY` / `autumn-YYYY`,
- * derived from the runtime year instead of a hard-coded one.
- */
-export function semesterOptions(referenceYear: number = new Date().getFullYear()): SelectOption[] {
-  const options: SelectOption[] = [];
+/** The season selector always offers just these two choices; year is separate. */
+export function seasonOptions(year: string): SelectOption[] {
+  const prefix = /^\d{4}$/.test(year) ? `${year} ` : '';
 
-  for (const year of [referenceYear - 1, referenceYear, referenceYear + 1]) {
-    options.push({ value: `spring-${String(year)}`, label: `Весна ${String(year)}` });
-    options.push({ value: `autumn-${String(year)}`, label: `Осень ${String(year)}` });
-  }
-
-  return options;
+  return (['spring', 'autumn'] as const).map((season) => ({
+    value: season,
+    label: `${prefix}${LAUNCH_SEASON_LABELS[season]}`,
+  }));
 }
 
-/** A non-empty semester that is not one of the offered season codes. */
-export function isCustomSemester(semester: string): boolean {
-  return semester.trim() !== '' && semesterYear(semester) === null;
+export function selectedSeason(semester: string): LaunchSeason | '' {
+  return seasonFromSemester(semester) ?? '';
+}
+
+export function nextSemesterForYear(semester: string, year: string): string {
+  const season = seasonFromSemester(semester);
+
+  return season === null ? semester : composeSemester(season, year);
+}
+
+export function nextSemesterForSeason(
+  semester: string,
+  season: string,
+  year: string,
+): string {
+  if (season !== 'spring' && season !== 'autumn') {
+    return semester;
+  }
+
+  return composeSemester(season, year);
+}
+
+export function isCanonicalSemester(semester: string): boolean {
+  return SEASONAL_SEMESTER_PATTERN.test(semester) && semesterYear(semester) !== null;
+}
+
+/**
+ * The canonical semester suffix is authoritative for the paired year; date
+ * endpoints never override it. A missing/legacy semester yields no derived year.
+ */
+export function deriveLaunchYear(
+  semester: string,
+  _startsOn?: string | null,
+  _endsOn?: string | null,
+): number | null {
+  return semesterYear(semester);
 }
 
 export function launchFormValuesFromLaunch(launch: LaunchResponse): LaunchFormValues {
@@ -77,33 +111,7 @@ export function launchFormValuesFromLaunch(launch: LaunchResponse): LaunchFormVa
   };
 }
 
-/**
- * SPEC year rule: use the year encoded by a seasonal semester, otherwise the sole
- * distinct year of the provided dates. Conflicting or cross-year clues and the
- * absence of clues give no derivable year, so the control asks for one.
- */
-export function deriveLaunchYear(semester: string, startsOn: string, endsOn: string): number | null {
-  const fromSemester = semesterYear(semester);
-  const dateYears = [dateOnlyYear(startsOn), dateOnlyYear(endsOn)].filter(
-    (year): year is number => year !== null,
-  );
-  const distinctDateYears = [...new Set(dateYears)];
-
-  if (distinctDateYears.length > 1) {
-    return null;
-  }
-
-  const fromDates = distinctDateYears[0] ?? null;
-
-  if (fromSemester !== null && fromDates !== null && fromSemester !== fromDates) {
-    return null;
-  }
-
-  return fromSemester ?? fromDates;
-}
-
 const TITLE_MAX_LENGTH = 255;
-const SEMESTER_MAX_LENGTH = 32;
 const PARTICIPANT_MAX = 2147483647;
 
 function participantError(value: string): string | null {
@@ -124,18 +132,20 @@ export function validateLaunchForm(values: LaunchFormValues): LaunchFormErrors |
     errors.title = `Название не должно превышать ${String(TITLE_MAX_LENGTH)} символов`;
   }
 
-  if (values.semester.trim() === '') {
-    errors.semester = 'Выберите или укажите семестр';
-  } else if (values.semester.length > SEMESTER_MAX_LENGTH) {
-    errors.semester = `Семестр не должен превышать ${String(SEMESTER_MAX_LENGTH)} символа`;
+  const season = seasonFromSemester(values.semester);
+
+  if (season === null) {
+    errors.semester = 'Выберите семестр';
   }
 
   const year = Number(values.year);
 
-  if (values.year.trim() === '' || !/^\d{1,4}$/.test(values.year)) {
-    errors.year = 'Укажите год запуска';
-  } else if (!Number.isSafeInteger(year) || year < 1 || year > 9999) {
-    errors.year = 'Год должен быть целым числом от 1 до 9999';
+  if (!/^\d{4}$/.test(values.year)) {
+    errors.year = 'Год должен быть целым числом от 1000 до 9999';
+  } else if (!Number.isSafeInteger(year) || year < 1000 || year > 9999) {
+    errors.year = 'Год должен быть целым числом от 1000 до 9999';
+  } else if (season !== null && values.semester !== `${season}-${values.year}`) {
+    errors.year = 'Год не соответствует семестру';
   }
 
   if (values.startsOn !== '' && !isDateOnly(values.startsOn)) {
@@ -167,7 +177,7 @@ export function validateLaunchForm(values: LaunchFormValues): LaunchFormErrors |
   return Object.keys(errors).length > 0 ? errors : null;
 }
 
-/** Create/copy body: required keys plus the intentionally filled optional ones. */
+/** Create body: required keys plus the intentionally filled optional ones. */
 export function launchCreateRequest(values: LaunchFormValues): LaunchCreateRequest {
   const request: LaunchCreateRequest = {
     title: values.title,
@@ -198,6 +208,17 @@ export function launchCreateRequest(values: LaunchFormValues): LaunchCreateReque
   }
 
   return request;
+}
+
+/** Copy body: the same card fields plus the explicit server-side material selection. */
+export function launchCopyRequest(
+  values: LaunchFormValues,
+  materialIds: readonly number[],
+): LaunchCopyRequest {
+  return {
+    ...launchCreateRequest(values),
+    material_ids: [...materialIds],
+  };
 }
 
 /**
@@ -275,8 +296,8 @@ const API_FIELD_TO_FORM_FIELD: Record<string, keyof LaunchFormValues> = {
 
 const VALIDATION_FIELD_MESSAGES: Record<keyof LaunchFormValues, string> = {
   title: 'Проверьте название запуска: от 1 до 255 символов',
-  semester: 'Проверьте семестр: от 1 до 32 символов',
-  year: 'Проверьте год: целое число от 1 до 9999',
+  semester: 'Выберите канонический семестр spring-YYYY или autumn-YYYY',
+  year: 'Проверьте год: целое число от 1000 до 9999, совпадающее с семестром',
   status: 'Проверьте статус запуска',
   startsOn: 'Проверьте дату начала',
   endsOn: 'Проверьте дату окончания',
@@ -287,13 +308,17 @@ const VALIDATION_FIELD_MESSAGES: Record<keyof LaunchFormValues, string> = {
 };
 
 /**
- * Routes a server failure to the launch controls by `ErrorField` or the last
- * `loc` segment; a business code keeps its known Russian message, a validation
- * payload uses the form's own copy so raw server text never reaches the UI.
+ * Routes a server failure to launch controls by `ErrorField` or the last `loc`
+ * segment; a business code keeps its known Russian message, validation uses
+ * the form's own copy so raw server text never reaches the UI.
  */
 export function launchFieldErrors(error: NormalizedApiError): LaunchFormErrors | null {
   const reports =
-    error.issues.length > 0 ? error.issues : error.field ? [{ field: error.field, message: error.message }] : [];
+    error.issues.length > 0
+      ? error.issues
+      : error.field
+        ? [{ field: error.field, message: error.message }]
+        : [];
   const errors: LaunchFormErrors = {};
 
   for (const report of reports) {

@@ -67,6 +67,66 @@ function withFormContentType(headers: RequestHeaders): Headers {
   return result;
 }
 
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function copyHeadersWithoutContentType(headers: RequestHeaders): Headers {
+  const result = new Headers();
+
+  if (headers instanceof Headers) {
+    headers.forEach((value, key) => {
+      if (key.toLowerCase() !== 'content-type') {
+        result.set(key, value);
+      }
+    });
+  } else if (Array.isArray(headers)) {
+    for (const [key, value] of headers) {
+      if (key !== undefined && value !== undefined && key.toLowerCase() !== 'content-type') {
+        result.set(key, value);
+      }
+    }
+  } else if (headers) {
+    for (const [key, value] of Object.entries(headers)) {
+      if (typeof value === 'string' && key.toLowerCase() !== 'content-type') {
+        result.set(key, value);
+      }
+    }
+  }
+
+  return result;
+}
+
+/**
+ * The generated upload DTO is `{ file: Blob }`, while the wire contract is one
+ * multipart `file` part. Build that FormData here so the browser/fetch owns the
+ * boundary and no manual Content-Type is sent.
+ */
+function serializeStoredFileUploadRequest(args: string | FetchArgs): string | FetchArgs {
+  if (typeof args === 'string' || args.url !== '/stored-files') {
+    return args;
+  }
+
+  if ((args.method ?? 'GET').toUpperCase() !== 'POST' || !isRecord(args.body) || !('file' in args.body)) {
+    return args;
+  }
+
+  const file = args.body.file;
+
+  if (!(file instanceof Blob)) {
+    return args;
+  }
+
+  const form = new FormData();
+  const filename = typeof (file as File).name === 'string' && (file as File).name !== ''
+    ? (file as File).name
+    : 'file';
+  form.append('file', file, filename);
+
+  return { ...args, body: form, headers: copyHeadersWithoutContentType(args.headers) };
+}
+
 /**
  * The canonical contract declares the login body as
  * `application/x-www-form-urlencoded`, but the generator emits a plain object and
@@ -107,7 +167,11 @@ export const kmsBaseQuery: KmsBaseQuery = async (args, api, extraOptions) => {
   // Session identity when the request starts; a late failure from an earlier
   // session must not end the one that replaced it.
   const requestEpoch = readSessionEpoch();
-  const result = await rawBaseQuery(serializeLoginRequest(args), api, extraOptions);
+  const result = await rawBaseQuery(
+    serializeStoredFileUploadRequest(serializeLoginRequest(args)),
+    api,
+    extraOptions,
+  );
 
   if (result.error) {
     const error = normalizeApiError(result.error);

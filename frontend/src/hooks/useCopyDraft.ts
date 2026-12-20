@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 
-import { EMPTY_LAUNCH_FORM_VALUES, deriveLaunchYear } from '../components/LaunchForm';
+import { EMPTY_LAUNCH_FORM_VALUES, isCanonicalSemester } from '../components/LaunchForm';
+import { seasonFromSemester, semesterYear } from '../utils/launch';
 import { useAppDispatch, useAppSelector } from './reduxHooks';
 import { selectCopyWizardDraft, selectCurrentUser } from '../redux/selectors';
 import {
@@ -107,16 +108,29 @@ export function useCopyDraft({ moduleId, sourceLaunchId, originView }: UseCopyDr
       }
 
       const fields: CopyWizardFields = { ...stored.fields, ...patch };
-      let yearSource: CopyYearSource = patch.year === undefined ? stored.yearSource : 'manual';
+      let yearSource: CopyYearSource = stored.yearSource;
 
-      if (patch.semester !== undefined || patch.startsOn !== undefined || patch.endsOn !== undefined) {
-        const derived = deriveLaunchYear(fields.semester, fields.startsOn, fields.endsOn);
+      if (patch.year !== undefined) {
+        yearSource = 'manual';
 
-        if (derived !== null) {
-          fields.year = String(derived);
-          yearSource = 'derived';
-        } else if (yearSource === 'derived') {
-          // The clues no longer agree, so the previously derived year is not a choice.
+        if (patch.semester === undefined) {
+          const season = seasonFromSemester(fields.semester);
+
+          if (season !== null) {
+            fields.semester = `${season}-${patch.year}`;
+          }
+        }
+      }
+
+      if (patch.semester !== undefined) {
+        const year = semesterYear(patch.semester);
+
+        if (isCanonicalSemester(patch.semester) && year !== null) {
+          if (patch.year === undefined) {
+            fields.year = String(year);
+            yearSource = 'derived';
+          }
+        } else if (patch.semester.trim() === '') {
           fields.year = '';
           yearSource = null;
         }

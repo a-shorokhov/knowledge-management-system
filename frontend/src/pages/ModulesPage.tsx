@@ -5,13 +5,7 @@ import { ModuleCard, type ModuleLaunchCount } from '../components/ModuleCard';
 import { ModuleFormDialog } from '../components/ModuleForm';
 import { StatusNotice } from '../components/StatusNotice';
 import { Button, Icon } from '../components/ui';
-import {
-  isCommittedParentCleanupFailure,
-  useAppDispatch,
-  useBoundedCounts,
-  useStoredFileCleanup,
-  type CountLoader,
-} from '../hooks';
+import { useAppDispatch, useBoundedCounts, type CountLoader } from '../hooks';
 import {
   kmsApi,
   useDeleteModuleMutation,
@@ -58,7 +52,6 @@ export function ModulesPage() {
 
   const { data, isError, isLoading, refetch } = useListModulesQuery();
   const [deleteModule, deleteState] = useDeleteModuleMutation();
-  const cleanup = useStoredFileCleanup();
 
   const modules = useMemo(() => sortModules(data), [data]);
   const countKeys = useMemo(() => modules.map((module) => launchCountKey(module.id)), [modules]);
@@ -109,14 +102,7 @@ export function ModulesPage() {
     } catch (raw) {
       const error = normalizeApiError(raw);
 
-      if (isCommittedParentCleanupFailure(error)) {
-        // The module was committed as deleted; only the file cleanup is outstanding.
-        cleanup.report(error);
-        setDeleteTarget(null);
-        void refetch();
-      } else {
-        setDeleteError(error.message);
-      }
+      setDeleteError(error.message);
     }
   }
 
@@ -140,20 +126,6 @@ export function ModulesPage() {
           Создать модуль
         </Button>
       </div>
-
-      {cleanup.warning ? (
-        <StatusNotice
-          tone="error"
-          title={cleanup.warning.message}
-          onRetry={
-            cleanup.warning.fileIds.length > 0 && !cleanup.running ? cleanup.retry : undefined
-          }
-        >
-          {cleanup.warning.protectedFileIds.length > 0 ? (
-            <p>Файл используется другой записью и не будет удалён автоматически.</p>
-          ) : null}
-        </StatusNotice>
-      ) : null}
 
       {showLoading ? <StatusNotice title="Загрузка модулей…" /> : null}
 
@@ -220,8 +192,8 @@ export function ModulesPage() {
         description={
           <>
             <p>
-              Вместе с модулем будут удалены все его запуски, материалы, заметки и связанные файлы.
-              Действие необратимо.
+              Вместе с модулем будут удалены все его запуски, материалы и заметки. Файлы останутся
+              в библиотеке и не удаляются. Действие необратимо.
             </p>
             {deleteError ? <p role="alert">{deleteError}</p> : null}
           </>

@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Новый запуск — Проект — Модуль</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <a class="brand" href="index.html">
+        <img class="brand-logo" src="assets/d464ab7d68f58f93.svg" alt="Модуль" />
+        <span class="brand-name">Модуль</span>
+      </a>
+      <div class="account">
+        <span class="account-name">a_shorokhov</span>
+        <div class="avatar">АШ</div>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <aside class="sidebar">
+        <a class="nav-item is-selected" href="03-launch-overview.html">
+          <img src="assets/ba9b98fe779a0950.svg" alt="" />
+          <span>Модули</span>
+        </a>
+        <a class="nav-item" href="29-library.html">
+          <img src="assets/3be3ab4a6b8653ad.svg" alt="" />
+          <span>Библиотека</span>
+        </a>
+        <a class="nav-item" href="32-assistant-welcome.html">
+          <img src="assets/81d7ad90e16f9059.svg" alt="" />
+          <span>Ассистент</span>
+        </a>
+      </aside>
+
+      <main class="main-content">
+        <div class="page-header-block">
+          <a class="back-link" href="index.html">
+            <img src="assets/18ae97b6e5457903.svg" alt="" />
+            <span>Вайб-кодинг и AI-разработка</span>
+          </a>
+          <div class="page-title-stack">
+            <h1 class="page-title">Новый запуск</h1>
+          </div>
+        </div>
+
+        <nav class="tabs" aria-label="Разделы формы">
+          <a class="tab" href="01-launch-create.html">Основные сведения</a>
+          <a class="tab" href="01b-launch-create-passport.html">Паспорт</a>
+          <a class="tab" href="01c-launch-create-concept.html">Образовательный замысел</a>
+          <a class="tab is-active" href="01d-launch-create-project.html">Проект</a>
+        </nav>
+
+        <form class="form-section" action="03-launch-overview.html" method="get">
+          <div class="edit-form-stack">
+            <div class="two-col-row">
+              <div class="field">
+                <label class="field-label" for="cpr-task">Проектная задача</label>
+                <textarea id="cpr-task" class="textarea" rows="3"></textarea>
+              </div>
+              <div class="field">
+                <label class="field-label" for="cpr-out">Ожидаемый продукт</label>
+                <textarea id="cpr-out" class="textarea" rows="3"></textarea>
+              </div>
+            </div>
+
+            <div class="two-col-row">
+              <div class="field">
+                <label class="field-label" for="cpr-part">Партнёр</label>
+                <div class="input-box"><input id="cpr-part" type="text" /></div>
+              </div>
+              <div class="field">
+                <label class="field-label" for="cpr-fmt">Формат работы</label>
+                <div class="input-box">
+                  <select id="cpr-fmt">
+                    <option value="team" selected>Командная</option>
+                    <option value="individual">Индивидуальная</option>
+                    <option value="mixed">Смешанная</option>
+                  </select>
+                  <img src="assets/8203067b4d780313.svg" alt="" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-actions">
+            <a class="btn btn-ghost" href="03-launch-overview.html">Отмена</a>
+            <button type="submit" class="btn btn-primary">Создать запуск</button>
+          </div>
+        </form>
+      </main>
+    </div>
+
+  </div>
+</body>
+</html>

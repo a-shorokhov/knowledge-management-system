@@ -4,9 +4,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from core.database import get_db
-from models.materials import Material
 from repositories.launches import lock_launches
-from repositories.stored_files import StoredFileRepository
 from models.sections import RunSection
 from models.modules import Module
 from models.launches import Launch
@@ -94,15 +92,11 @@ class SectionRepository:
         try:
             lock_launches(self.db, [section.launch_id])
             self.db.refresh(section, with_for_update=True)
-            file_ids = list(self.db.scalars(select(Material.stored_file_id).where(Material.section_id == section_id).distinct().order_by(Material.stored_file_id)).all())
-            files = StoredFileRepository(self.db)
-            files.lock_files(file_ids)
             self.db.delete(section)
             self.db.flush()
-            files.mark_unused_files(file_ids)
             self.db.commit()
         except SQLAlchemyError:
             self.db.rollback()
             raise
 
-        return file_ids
+        return True

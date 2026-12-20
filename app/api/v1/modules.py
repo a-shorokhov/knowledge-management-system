@@ -67,7 +67,7 @@ def update_module(
 
 @router.delete("/modules/{module_id}",
                summary="Удалить модуль",
-               description="Каскадно удаляет содержимое. Неиспользуемые файлы удаляются из S3; при сбое очистки ресурс уже удалён, ответ 503 содержит file_ids.",
+               description="Каскадно удаляет содержимое модуля. Физические stored files не удаляются автоматически и остаются в библиотеке пользователя.",
                responses=error_responses(401, 404, 409, 503))
 def delete_module(
     module_id: int,

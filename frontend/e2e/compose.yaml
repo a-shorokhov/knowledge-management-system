@@ -23,6 +23,11 @@ services:
     image: dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013
     environment:
       GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?Set GARAGE_ADMIN_TOKEN in the E2E env file}
+    ports:
+      # The API signs presigned URLs for `garage:3900` (the internal Docker DNS
+      # name). Playwright/API assertions also fetch those URLs from the host while
+      # preserving the signed Host header, so publish the S3 endpoint on loopback.
+      - "127.0.0.1:3900:3900"
     volumes:
       # Bind-mount paths are resolved against the Compose project directory, which is
       # the repository root for the documented `-f compose.yaml -f frontend/e2e/compose.yaml`

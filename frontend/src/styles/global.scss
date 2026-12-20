@@ -1,4 +1,5 @@
 @use 'tokens' as *;
+@use 'fonts';
 
 // Custom properties mirror the reference palette so CSS Modules consume one theme.
 :root {
@@ -11,6 +12,8 @@
   --color-surface-selected: #{$color-surface-selected};
 
   --color-border: #{$color-border};
+  --color-border-strong: #{$color-border-strong};
+  --color-border-card: #{$color-border-card};
   --color-row-divider: #{$color-row-divider};
 
   --color-text-primary: #{$color-text-primary};
@@ -18,12 +21,16 @@
   --color-text-muted: #{$color-text-muted};
   --color-text-inverse: #{$color-text-inverse};
   --color-danger: #{$color-danger};
+  --color-link-blue: #{$color-link-blue};
 
   --color-btn-primary-bg: #{$color-btn-primary-bg};
   --color-btn-primary-hover: #{$color-btn-primary-hover};
   --color-btn-secondary-bg: #{$color-btn-secondary-bg};
   --color-btn-secondary-hover: #{$color-btn-secondary-hover};
   --color-avatar-bg: #{$color-avatar-bg};
+  --color-backdrop: rgba(20, 20, 20, 0.42);
+  --color-skeleton-bg: #{$color-skeleton-bg};
+  --color-skeleton-strong: #{$color-skeleton-strong};
 
   --radius-sm: #{$radius-sm};
   --radius-md: #{$radius-md};
@@ -76,6 +83,11 @@ textarea {
   line-height: inherit;
 }
 
+input,
+textarea {
+  resize: none;
+}
+
 :focus-visible {
   outline: 2px solid var(--color-text-primary);
   outline-offset: 2px;
@@ -91,4 +103,12 @@ textarea {
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
+}
+
+.workspace-page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+  width: 100%;
 }

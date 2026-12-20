@@ -69,12 +69,30 @@ test.describe('модули', () => {
     expect(edited.id).toBe(created.id);
     expect(edited.description).toBe(description);
     await expect(page.getByTestId(`module-card-${created.id}`).getByRole('link', { name: editedTitle })).toBeVisible();
+
+    await page
+      .getByTestId(`module-card-${String(created.id)}`)
+      .click({ position: { x: 40, y: 120 } });
+    await expect(page).toHaveURL(new RegExp(`/modules/${String(created.id)}$`));
   });
 
   test('удаляет модуль только после подтверждения с названием и описанием каскада', async ({ page }) => {
     const created = await createModule(account.config, account.token, {
       title: 'E2E модуль: удаление',
       description: 'Модуль для подтверждённого удаления.',
+    });
+    const libraryWrites: string[] = [];
+
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      const isLibraryDelete =
+        request.method() === 'DELETE' && url.pathname.startsWith('/stored-files/');
+      const isExplicitCascade =
+        request.method() === 'POST' && /^\/stored-files\/\d+\/deletions$/.test(url.pathname);
+
+      if (isLibraryDelete || isExplicitCascade) {
+        libraryWrites.push(`${request.method()} ${url.pathname}`);
+      }
     });
 
     await page.goto('/modules');
@@ -105,5 +123,6 @@ test.describe('модули', () => {
     await expect.poll(async () => (await getModuleOrNull(account, created.id)) === null, {
       timeout: 15_000,
     }).toBe(true);
+    expect(libraryWrites).toEqual([]);
   });
 });

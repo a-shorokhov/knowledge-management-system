@@ -12,6 +12,8 @@ $color-surface-selected: #dcdcdc;
 
 // Borders
 $color-border: #dcdcdc;
+$color-border-strong: #141414;
+$color-border-card: #e5e5e5;
 $color-row-divider: #f2f2f2;
 
 // Text
@@ -20,6 +22,7 @@ $color-text-secondary: #525252;
 $color-text-muted: #8c8c8c;
 $color-text-inverse: #ffffff;
 $color-danger: #e11d48;
+$color-link-blue: #2563eb;
 
 // Controls
 $color-btn-primary-bg: #141414;
@@ -28,11 +31,14 @@ $color-btn-secondary-bg: #f2f2f2;
 $color-btn-secondary-hover: #e5e5e5;
 $color-avatar-bg: #525252;
 $color-toast-bg: #000000;
-$color-overlay: rgba(20, 20, 20, 0.4);
+$color-backdrop: rgba(20, 20, 20, 0.42);
+$color-overlay: $color-backdrop;
+$color-skeleton-bg: #eeeeee;
+$color-skeleton-strong: #e2e2e2;
 
 // Elevation and layering, kept in the reference archive's order
-$shadow-menu: 0 8px 16px rgba(0, 0, 0, 0.12);
-$shadow-dialog: 0 8px 24px rgba(0, 0, 0, 0.16);
+$shadow-menu: 0 10px 28px rgba(20, 20, 20, 0.12);
+$shadow-dialog: 0 20px 48px rgba(20, 20, 20, 0.2);
 $shadow-toast: 0 6px 16px rgba(0, 0, 0, 0.2);
 $z-index-menu: 20;
 $z-index-dialog: 40;
@@ -54,4 +60,4 @@ $sidebar-width-compact: 200px;
 $breakpoint-compact: 960px;
 $breakpoint-narrow: 720px;
 $dialog-max-width: 420px;
-$menu-width: 224px;
+$menu-width: 212px;

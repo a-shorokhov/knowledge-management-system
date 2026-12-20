@@ -4,7 +4,7 @@ import { classNames } from '../../utils/classNames';
 import { Icon, type IconName } from './Icon';
 import styles from './Button.module.scss';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'icon';
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'dangerOutline' | 'icon';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;

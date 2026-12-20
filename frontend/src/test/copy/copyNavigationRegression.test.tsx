@@ -1,5 +1,4 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import type { UserEvent } from '@testing-library/user-event';
 import { userEvent } from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
@@ -11,36 +10,32 @@ import {
   DRAFT_TITLE,
   SEMESTER_LABEL,
   TITLE_LABEL,
+  YEAR_LABEL,
   field,
   fieldValue,
   fieldsRoute,
-  findRecoveryRegion,
   goToMaterialsStep,
   materialCheckbox,
   materialsRoute,
+  nonCopyMutations,
   renderCopy,
   seasonChoice,
+  selectSeasonChoice,
   selectionCount,
   serveCopyWizard,
+  sortedMaterialIds,
   submitButton,
   toMaterialMap,
 } from './copyFixtures';
 import { currentLocation } from './locationProbe';
 
-/**
- * Recovery resumes on its own after the reload; an offered «Проверить снова» may
- * be clicked harmlessly while that read is already running.
- */
-async function nudgeRecovery(user: UserEvent): Promise<void> {
-  for (const region of screen.queryAllByTestId('copy-recovery')) {
-    const control = within(region).queryByRole('button', { name: /проверить|повтор|продолж/i });
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
 
-    if (control) {
-      await user.click(control);
-
-      return;
-    }
-  }
+  return { promise, resolve };
 }
 
 /**
@@ -48,19 +43,17 @@ async function nudgeRecovery(user: UserEvent): Promise<void> {
  * pre-submit draft asks first instead of quietly throwing the input away.
  */
 describe('copy launch — leaving the wizard', () => {
-  it('restores the submitted subset after leaving with «Отмена» and finishes with one copy POST', async () => {
+  it('resumes only the existing submission after leaving while destination readback is pending', async () => {
     const user = userEvent.setup();
     const controller = serveCopyWizard();
+    const gate = deferred();
     let destinationReads = 0;
 
     server.use(
       http.get(`${API}/launches/${COPY_LAUNCH_ID}/materials`, async ({ request }) => {
         await controller.log.record(request);
         destinationReads += 1;
-
-        if (destinationReads === 1) {
-          return HttpResponse.json({ detail: 'destination unavailable' }, { status: 503 });
-        }
+        await gate.promise;
 
         return HttpResponse.json(toMaterialMap(controller.state.destinationMaterials));
       }),
@@ -73,8 +66,9 @@ describe('copy launch — leaving the wizard', () => {
     expect(selectionCount()).toHaveTextContent('Выбрано 2 из 3');
 
     await user.click(submitButton());
-    await findRecoveryRegion();
-    expect(controller.copyPosts()).toBe(1);
+
+    await waitFor(() => expect(controller.copyPosts()).toBe(1));
+    await waitFor(() => expect(destinationReads).toBeGreaterThanOrEqual(1));
 
     await user.click(screen.getByRole('link', { name: 'Отмена' }));
     await waitFor(() => expect(currentLocation()).toMatch(/^\/modules\/1(\?view=(cards|table))?$/));
@@ -85,12 +79,24 @@ describe('copy launch — leaving the wizard', () => {
     await screen.findByRole('heading', { name: 'Перенос материалов' });
 
     await waitFor(() => expect(selectionCount()).toHaveTextContent('Выбрано 2 из 3'));
+    expect(materialCheckbox(1001)).toBeChecked();
+    expect(materialCheckbox(1002)).not.toBeChecked();
+    expect(materialCheckbox(1003)).toBeChecked();
 
-    await nudgeRecovery(user);
+    gate.resolve();
+
     await screen.findByText(/успешно создан/i);
-
     expect(controller.copyPosts()).toBe(1);
-    expect(controller.materialDeletes()).toEqual([2102]);
+
+    const body = controller.log.bodies('POST', '/launches/10/copy')[0]!;
+
+    expect(sortedMaterialIds(body)).toEqual([
+      1001, 1003,
+    ]);
+    expect(controller.state.destinationMaterials.map((material) => material.id).sort((left, right) => left - right)).toEqual([
+      2101, 2103,
+    ]);
+    expect(nonCopyMutations(controller)).toEqual([]);
   });
 
   it('asks before discarding a dirty draft and keeps the values when the confirmation is dismissed', async () => {
@@ -103,7 +109,7 @@ describe('copy launch — leaving the wizard', () => {
     const choice = seasonChoice();
 
     await user.type(field(TITLE_LABEL), DRAFT_TITLE);
-    await user.selectOptions(field(SEMESTER_LABEL), choice.value);
+    await selectSeasonChoice(user, choice);
 
     await user.click(screen.getByRole('link', { name: 'Отмена' }));
 
@@ -112,16 +118,15 @@ describe('copy launch — leaving the wizard', () => {
     expect(confirmation).not.toBeNull();
     expect(currentLocation()).toBe(fieldsRoute);
 
-    await user.click(
-      within(confirmation as HTMLElement).getByRole('button', { name: 'Отмена' }),
-    );
+    await user.click(within(confirmation as HTMLElement).getByRole('button', { name: 'Отмена' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
     expect(currentLocation()).toBe(fieldsRoute);
     expect(fieldValue(TITLE_LABEL)).toBe(DRAFT_TITLE);
-    expect(fieldValue(SEMESTER_LABEL)).toBe(choice.value);
-    expect(controller.log.paths('POST')).toHaveLength(0);
-    expect(controller.log.paths('DELETE')).toHaveLength(0);
+    expect(fieldValue(SEMESTER_LABEL)).toBe(choice.season);
+    expect(fieldValue(YEAR_LABEL)).toBe(choice.year);
+    expect(controller.copyPosts()).toBe(0);
+    expect(nonCopyMutations(controller)).toEqual([]);
   });
 });

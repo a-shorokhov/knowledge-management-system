@@ -3,14 +3,12 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from core.exceptions import (
     ContentDeletionFailedException,
-    FileCleanupFailedException,
     LaunchNotFoundException,
     RelatedDataChangedException,
     SectionNotFoundException,
 )
 from repositories.sections import SectionRepository
 from repositories.launches import LaunchRepository
-from services.stored_files import StoredFileService
 from schemas.sections import CreateSectionRequest, UpdateSectionRequest
 
 
@@ -19,10 +17,8 @@ class SectionService:
         self,
         repository: SectionRepository = Depends(),
         launches: LaunchRepository = Depends(),
-        files: StoredFileService = Depends(),
     ):
         self.repository = repository
-        self.files = files
         self.launches = launches
 
     def create_section(self, launch_id: int, user_id: int, data: CreateSectionRequest):
@@ -62,21 +58,13 @@ class SectionService:
 
     def delete_section(self, section_id: int, user_id: int):
         try:
-            file_ids = self.repository.delete_section(section_id, user_id)
+            deleted = self.repository.delete_section(section_id, user_id)
         except IntegrityError:
             raise RelatedDataChangedException()
         except SQLAlchemyError:
             raise ContentDeletionFailedException()
 
-        if file_ids is None:
+        if not deleted:
             raise SectionNotFoundException()
-
-        try:
-            self.files.delete_unused_files(file_ids, user_id)
-        except FileCleanupFailedException as exc:
-            raise FileCleanupFailedException(
-                exc.detail["ErrorContext"]["file_ids"],
-                prefix="Раздел и его содержимое удалены. ",
-            ) from None
 
         return {"success": True, "message": "Раздел и его содержимое удалены"}

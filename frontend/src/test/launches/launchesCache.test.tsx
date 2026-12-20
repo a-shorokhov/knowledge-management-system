@@ -35,7 +35,12 @@ function CopyProbe() {
       onClick={() => {
         void copyLaunch({
           launchId: 10,
-          launchCreateRequest: { title: 'Копия Запуска 10', semester: 'spring-2026', year: 2026 },
+          launchCopyRequest: {
+            title: 'Копия Запуска 10',
+            semester: 'spring-2026',
+            year: 2026,
+            material_ids: [1001, 1002],
+          },
         });
       }}
     >
@@ -56,9 +61,10 @@ function renderWithCopyProbe() {
 }
 
 describe('launch cache invalidation', () => {
-  it('refreshes the launch list after a copy mutation', async () => {
+  it('refreshes the launch list after a copy mutation carrying explicit material_ids', async () => {
     const user = userEvent.setup();
     let listCalls = 0;
+    const copyBodies: Record<string, unknown>[] = [];
 
     server.use(
       http.get(`${API}/modules/:moduleId`, () => HttpResponse.json(fixtureModule)),
@@ -69,7 +75,11 @@ describe('launch cache invalidation', () => {
       }),
       http.get(`${API}/launches/:launchId/materials`, () => HttpResponse.json({})),
       http.get(`${API}/launches/:launchId/notes`, () => HttpResponse.json({})),
-      http.post(`${API}/launches/:launchId/copy`, () => HttpResponse.json(copyOf10, { status: 201 })),
+      http.post(`${API}/launches/:launchId/copy`, async ({ request }) => {
+        copyBodies.push(JSON.parse(await request.text()) as Record<string, unknown>);
+
+        return HttpResponse.json(copyOf10, { status: 201 });
+      }),
     );
 
     renderWithCopyProbe();
@@ -82,6 +92,13 @@ describe('launch cache invalidation', () => {
     expect(await screen.findByTestId('launch-card-13')).toBeInTheDocument();
     await waitFor(() => expect(listCalls).toBe(2));
     expect(launchCard(13)).toHaveTextContent('Из «Запуск 10»');
+    expect(copyBodies).toHaveLength(1);
+    expect(copyBodies[0]).toMatchObject({
+      title: 'Копия Запуска 10',
+      semester: 'spring-2026',
+      year: 2026,
+      material_ids: [1001, 1002],
+    });
   });
 
   it('keeps the last confirmed launches and offers a retry when the refresh fails', async () => {

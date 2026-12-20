@@ -38,7 +38,10 @@ class IndexingRepository:
             row.indexing_status = FileIndexStatus.processing
             row.indexing_error_code = None
             row.indexed_at = None
-            result = StoredFileRepository._to_dict(row)
+            usage = self.db.scalar(text(
+                'SELECT count(DISTINCT launch_id) FROM materials WHERE stored_file_id = :file_id'
+            ), {'file_id': file_id})
+            result = StoredFileRepository._to_dict(row, int(usage or 0))
             self.db.commit()
             return result
         return None
@@ -93,7 +96,10 @@ class IndexingRepository:
             row.indexing_status = FileIndexStatus.pending
             row.indexing_error_code = None
             row.indexed_at = None
-            result = StoredFileRepository._to_dict(row)
+            usage = self.db.scalar(text(
+                'SELECT count(DISTINCT launch_id) FROM materials WHERE stored_file_id = :file_id'
+            ), {'file_id': file_id})
+            result = StoredFileRepository._to_dict(row, int(usage or 0))
             self.db.commit()
             return result
         except Exception:

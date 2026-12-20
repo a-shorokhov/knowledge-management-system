@@ -11,6 +11,7 @@ import {
   businessError,
   fieldsRoute,
   makeLaunch,
+  nonCopyMutations,
   renderCopy,
   serveCopyWizard,
 } from './copyFixtures';
@@ -47,6 +48,8 @@ describe('copy launch — source guard', () => {
     expect(screen.queryByText('Запуск 11')).toBeNull();
     expect(screen.queryByLabelText('Название запуска')).toBeNull();
     expect(controller.copyPosts()).toBe(0);
+    expect(nonCopyMutations(controller)).toEqual([]);
+    expect(controller.log.requests.some((entry) => entry.path.startsWith('/stored-files'))).toBe(false);
     expect(
       screen.getByRole('link', { name: /К списку модулей|Вернуться к модулям/i }),
     ).toBeInTheDocument();
@@ -65,6 +68,8 @@ describe('copy launch — source guard', () => {
 
     expect(await screen.findByText('Не найдено')).toBeInTheDocument();
     expect(screen.queryByLabelText('Название запуска')).toBeNull();
+    expect(controller.copyPosts()).toBe(0);
+    expect(nonCopyMutations(controller)).toEqual([]);
     expect(
       screen.getByRole('link', { name: /К списку модулей|Вернуться к модулям/i }),
     ).toBeInTheDocument();

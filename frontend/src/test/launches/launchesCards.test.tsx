@@ -53,7 +53,10 @@ describe('launch cards view', () => {
     expect(launch10).toHaveTextContent('В процессе');
     expect(launch10).toHaveTextContent('Добавили проектную работу');
     expect(launch10).toHaveTextContent('Исходный запуск');
-    expect(within(launch10).queryByRole('link')).toBeNull();
+    expect(within(launch10).getByRole('link', { name: /Запуск 10/ })).toHaveAttribute(
+      'href',
+      '/modules/1/launches/10',
+    );
 
     const launch9 = launchCard(9);
     expect(launch9).toHaveTextContent('Завершён');

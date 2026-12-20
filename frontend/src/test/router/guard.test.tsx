@@ -1,15 +1,25 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { Provider } from 'react-redux';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 
 import type { UserResponse } from '../../redux/api';
 import { createAppStore } from '../../redux/store';
 import { AppRoutes } from '../../routes';
+import { paths } from '../../routes/routes';
 import { server } from '../server';
 import { renderWithProviders } from '../renderWithProviders';
+import {
+  FOREIGN_LAUNCH_ID,
+  LAUNCH_ID,
+  MISSING_ID,
+  MODULE_ID,
+  fixtureLaunch,
+  serveWorkspace,
+  authenticatedState as workspaceAuthenticatedState,
+} from '../workspace/workspaceFixtures';
 
 const API = 'http://127.0.0.1:8000';
 
@@ -20,6 +30,34 @@ function authenticatedState(user: UserResponse) {
 }
 
 const loginHeading = { name: 'С возвращением в Модуль!' } as const;
+
+function RouterLocation() {
+  const location = useLocation();
+
+  return (
+    <output data-testid="location-probe" hidden>
+      {location.pathname}
+      {location.search}
+    </output>
+  );
+}
+
+function currentRouterLocation(): string {
+  return screen.getByTestId('location-probe').textContent ?? '';
+}
+
+function renderGuarded(route: string, signedIn = true) {
+  return renderWithProviders(
+    <>
+      <RouterLocation />
+      <AppRoutes />
+    </>,
+    {
+      route,
+      ...(signedIn ? { preloadedState: workspaceAuthenticatedState(teacher) } : {}),
+    },
+  );
+}
 
 describe('route guard', () => {
   it('redirects a signed-out visit to the login screen without protected reads', async () => {
@@ -131,5 +169,155 @@ describe('route guard', () => {
     await user.click(screen.getByRole('button', { name: 'Войти' }));
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Модули' })).toBeInTheDocument();
+  });
+
+  it('redirects an anonymous workspace deep link to login and returns to the same launch/tab', async () => {
+    const target = paths.launchForm(MODULE_ID, LAUNCH_ID);
+    const controller = serveWorkspace();
+
+    server.use(
+      http.post(`${API}/auth/login`, () =>
+        HttpResponse.json({ access_token: 'tab-jwt', token_type: 'bearer' }),
+      ),
+      http.get(`${API}/auth/me`, () => HttpResponse.json(teacher)),
+    );
+
+    const user = userEvent.setup();
+
+    renderGuarded(target, false);
+
+    expect(await screen.findByRole('heading', loginHeading)).toBeInTheDocument();
+    expect(controller.log.requests.some((entry) => entry.path.startsWith('/launches/'))).toBe(false);
+
+    await user.type(screen.getByLabelText('Имя пользователя'), 'e2e-teacher');
+    await user.type(screen.getByLabelText('Пароль'), 'Secret123');
+    await user.click(screen.getByRole('button', { name: 'Войти' }));
+
+    expect(await screen.findByRole('button', { name: 'Редактировать' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /1\. Паспорт/ })).toBeInTheDocument();
+    expect(currentRouterLocation()).toBe(target);
+    expect(currentRouterLocation()).toBe(paths.launchForm(MODULE_ID, LAUNCH_ID));
+  });
+
+  it('keeps an authenticated workspace deep link on the requested launch tab after reload', async () => {
+    const controller = serveWorkspace();
+    const routes = [
+      paths.launchOverview(MODULE_ID, LAUNCH_ID),
+      paths.launchForm(MODULE_ID, LAUNCH_ID),
+      paths.launchMaterials(MODULE_ID, LAUNCH_ID),
+      paths.launchNotes(MODULE_ID, LAUNCH_ID),
+      paths.launchReflection(MODULE_ID, LAUNCH_ID),
+      paths.launchEdit(MODULE_ID, LAUNCH_ID),
+    ];
+
+    for (const route of routes) {
+      const view = renderGuarded(route);
+
+      await waitFor(() => expect(currentRouterLocation()).toBe(route));
+      expect(await screen.findAllByText(fixtureLaunch.title)).not.toHaveLength(0);
+      expect(screen.queryByText('Не найдено')).not.toBeInTheDocument();
+      view.unmount();
+    }
+
+    const create = paths.launchCreate(MODULE_ID);
+
+    renderGuarded(create);
+    await waitFor(() => expect(currentRouterLocation()).toBe(create));
+    expect(screen.queryByText('Не найдено')).not.toBeInTheDocument();
+    expect(controller.log.paths('PATCH')).toEqual([]);
+  });
+
+  it('fails safe on wrong module/launch IDs and unknown workspace views without leaking content', async () => {
+    serveWorkspace();
+
+    const wrongLaunch = renderGuarded(paths.launchOverview(MODULE_ID, FOREIGN_LAUNCH_ID));
+
+    expect(await screen.findByText('Не найдено')).toBeInTheDocument();
+    expect(screen.queryByText('Чужой запуск 202')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Аналитика данных/)).not.toBeInTheDocument();
+    wrongLaunch.unmount();
+
+    const wrongModule = renderGuarded(paths.launchOverview(MISSING_ID, LAUNCH_ID));
+
+    expect(await screen.findByText('Не найдено')).toBeInTheDocument();
+    expect(screen.queryByText(fixtureLaunch.title)).not.toBeInTheDocument();
+    wrongModule.unmount();
+
+    const unknownTab = renderGuarded(
+      `${paths.launchOverview(MODULE_ID, LAUNCH_ID)}/unknown-tab`,
+    );
+
+    expect(await screen.findByText('Не найдено')).toBeInTheDocument();
+    expect(screen.queryByText(fixtureLaunch.title)).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /К списку модулей|Все запуски/ })).toBeInTheDocument();
+    unknownTab.unmount();
+
+    renderGuarded(`${paths.module(MODULE_ID)}?view=unknown`);
+
+    expect(await screen.findByRole('heading', { level: 1, name: /UX\/UI/ })).toBeInTheDocument();
+    const cards = await screen.findByRole('link', { name: 'Карточки' });
+    expect(cards).toHaveAttribute('aria-current', 'true');
+    expect(currentRouterLocation()).toBe(`${paths.module(MODULE_ID)}?view=unknown`);
+  });
+
+  it('keeps Library and Assistant routes and sidebar entries disabled without library or AI requests', async () => {
+    const user = userEvent.setup();
+    const controller = serveWorkspace();
+
+    for (const route of ['/library', '/assistant']) {
+      const view = renderGuarded(route);
+
+      expect(await screen.findByText('Не найдено')).toBeInTheDocument();
+      expect(currentRouterLocation()).toBe(route);
+      expect(screen.queryByRole('tab', { name: /Библиотека|Ассистент/i })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Прикрепить из библиотеки/i)).not.toBeInTheDocument();
+      expect(controller.log.requests.some((entry) => /^\/(ai|library|assistant|stored-files)/.test(entry.path))).toBe(false);
+      view.unmount();
+    }
+
+    renderGuarded(paths.modules());
+
+    const navigation = await screen.findByRole('navigation', { name: 'Основная навигация' });
+    const library = within(navigation).getByRole('button', { name: 'Библиотека' });
+    const assistant = within(navigation).getByRole('button', { name: 'Ассистент' });
+
+    expect(library).toBeDisabled();
+    expect(library).toHaveAttribute('aria-disabled', 'true');
+    expect(assistant).toBeDisabled();
+    expect(assistant).toHaveAttribute('aria-disabled', 'true');
+
+    await user.click(library);
+    library.focus();
+    await user.keyboard('{Enter}');
+
+    await user.click(assistant);
+    assistant.focus();
+    await user.keyboard(' ');
+
+    expect(currentRouterLocation()).toBe(paths.modules());
+    expect(controller.log.requests.some((entry) => /^\/(ai|library|assistant|stored-files)/.test(entry.path))).toBe(false);
+    expect(screen.queryByRole('tab', { name: /Библиотека|Ассистент/i })).not.toBeInTheDocument();
+  });
+
+  it('keeps the phase 1 copy routes stable and protected', async () => {
+    const controller = serveWorkspace();
+    const copyFields = paths.copyFields(MODULE_ID, LAUNCH_ID);
+
+    renderGuarded(copyFields);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' }),
+    ).toBeInTheDocument();
+    expect(currentRouterLocation()).toBe(copyFields);
+    expect(controller.log.paths('POST')).toEqual([]);
+    expect(controller.log.paths('DELETE')).toEqual([]);
+
+    const active = await screen.findByRole('link', { name: 'Основные сведения' });
+
+    expect(active).toHaveAttribute('aria-current', 'step');
+    expect(screen.getByRole('link', { name: 'Материалы' })).toHaveAttribute(
+      'href',
+      paths.copyMaterials(MODULE_ID, LAUNCH_ID),
+    );
   });
 });

@@ -1,5 +1,5 @@
 from fastapi import Depends
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -7,8 +7,14 @@ from core.database import get_db
 from models.launches import Launch
 from models.materials import Material
 from models.modules import Module
+from models.notes import Note
 from models.stored_files import StoredFile
-from repositories.stored_files import FileUnavailableError, StoredFileRepository
+from repositories.stored_files import (
+    FileUnavailableError,
+    MaterialFileNotFoundError,
+    MaterialFilePendingDeletionError,
+    StoredFileRepository,
+)
 from repositories.launches import lock_launches
 from repositories.transactions import transaction
 
@@ -17,13 +23,21 @@ class MaterialRepository:
     def __init__(self, db: Session = Depends(get_db)):
         self.db = db
 
-    @staticmethod
-    def _to_dict(material: Material):
+    def _to_dict(self, material: Material, stored_file: StoredFile | None = None):
+        if stored_file is None:
+            stored_file = self.db.get(StoredFile, material.stored_file_id)
+        file_summary = {
+            "id": stored_file.id,
+            "original_filename": stored_file.original_filename,
+            "mime_type": stored_file.mime_type,
+            "size_bytes": stored_file.size_bytes,
+        }
         return {
             "id": material.id,
             "launch_id": material.launch_id,
             "section_id": material.section_id,
             "stored_file_id": material.stored_file_id,
+            "file": file_summary,
             "title": material.title,
             "description": material.description,
             "kind": material.kind,
@@ -42,19 +56,28 @@ class MaterialRepository:
             .execution_options(populate_existing=True)
         )
 
-    def create_material(self, launch_id: int, data: dict, file_data: dict):
+    def lock_stored_file(self, file_id: int, user_id: int):
+        stored_file = StoredFileRepository(self.db).lock_owned_file(file_id, user_id)
+        if stored_file is None:
+            raise MaterialFileNotFoundError()
+        if stored_file.deletion_pending:
+            raise MaterialFilePendingDeletionError()
+        return stored_file
+
+    def create_material(self, launch_id: int, user_id: int, data: dict):
         try:
-            StoredFileRepository(self.db).lock_object(file_data['bucket'], file_data['storage_key'])
-            lock_launches(self.db, [launch_id])
-            stored_file = StoredFile(**file_data)
-            self.db.add(stored_file)
-            self.db.flush()
-            material = Material(launch_id=launch_id, stored_file_id=stored_file.id, **data)
+            stored_file = self.lock_stored_file(data['stored_file_id'], user_id)
+            if not lock_launches(self.db, [launch_id]):
+                raise MaterialFileNotFoundError()
+            material = Material(launch_id=launch_id, **data)
             self.db.add(material)
             self.db.flush()
             self.db.refresh(material)
-            result = self._to_dict(material)
+            result = self._to_dict(material, stored_file)
             self.db.commit()
+        except (MaterialFileNotFoundError, MaterialFilePendingDeletionError):
+            self.db.rollback()
+            raise
         except SQLAlchemyError:
             self.db.rollback()
             raise
@@ -95,34 +118,6 @@ class MaterialRepository:
         self.db.refresh(material)
         return self._to_dict(material)
 
-    def replace_file(self, material_id: int, user_id: int, file_data: dict):
-        material = self._get_owned_material(material_id, user_id)
-        if material is None:
-            return None
-
-        try:
-            StoredFileRepository(self.db).lock_object(file_data['bucket'], file_data['storage_key'])
-            lock_launches(self.db, [material.launch_id])
-            self.db.refresh(material, with_for_update=True)
-            previous_file_id = material.stored_file_id
-            files = StoredFileRepository(self.db)
-            files.lock_files([previous_file_id])
-            stored_file = StoredFile(**file_data)
-            self.db.add(stored_file)
-            self.db.flush()
-            material.stored_file_id = stored_file.id
-            self.db.flush()
-            self.db.refresh(material)
-            result = self._to_dict(material)
-            result["previous_stored_file_id"] = previous_file_id
-            files.mark_unused_files([previous_file_id])
-            self.db.commit()
-        except SQLAlchemyError:
-            self.db.rollback()
-            raise
-
-        return result
-
     def copy_material(self, material_id: int, user_id: int, data: dict):
         source = self._get_owned_material(material_id, user_id)
         if source is None:
@@ -131,12 +126,16 @@ class MaterialRepository:
         try:
             launch_ids = sorted({source.launch_id, data["launch_id"]})
             if len(lock_launches(self.db, launch_ids)) != len(launch_ids):
+                self.db.rollback()
                 return None
             source = self._get_owned_material(material_id, user_id)
             if source is None:
+                self.db.rollback()
                 return None
-            files = StoredFileRepository(self.db).lock_files([source.stored_file_id])
-            if not files or files[0].deletion_pending:
+            stored_file = StoredFileRepository(self.db).lock_owned_file(source.stored_file_id, user_id)
+            if stored_file is None:
+                raise FileUnavailableError
+            if stored_file.deletion_pending:
                 raise FileUnavailableError
             material = Material(
                 stored_file_id=source.stored_file_id,
@@ -149,7 +148,7 @@ class MaterialRepository:
             self.db.add(material)
             self.db.flush()
             self.db.refresh(material)
-            result = self._to_dict(material)
+            result = self._to_dict(material, stored_file)
             self.db.commit()
         except (SQLAlchemyError, FileUnavailableError):
             self.db.rollback()
@@ -166,11 +165,13 @@ class MaterialRepository:
             lock_launches(self.db, [material.launch_id])
             self.db.refresh(material, with_for_update=True)
             result = self._to_dict(material)
-            files = StoredFileRepository(self.db)
-            files.lock_files([result["stored_file_id"]])
+            self.db.execute(
+                update(Note)
+                .where(Note.material_id == material.id)
+                .values(material_id=None)
+            )
             self.db.delete(material)
             self.db.flush()
-            files.mark_unused_files([result["stored_file_id"]])
             self.db.commit()
         except SQLAlchemyError:
             self.db.rollback()

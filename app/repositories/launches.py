@@ -1,3 +1,4 @@
+import re
 from copy import deepcopy
 
 from fastapi import Depends
@@ -16,8 +17,34 @@ from repositories.stored_files import FileUnavailableError, StoredFileRepository
 from repositories.transactions import transaction
 
 
+_CANONICAL_SEMESTER = re.compile(r"^(spring|autumn)-(\d{4})$")
+
+
 class InvalidLaunchDatesError(ValueError):
     pass
+
+
+class InvalidLaunchSemesterError(ValueError):
+    pass
+
+
+class LaunchMaterialNotFoundError(ValueError):
+    pass
+
+
+class LaunchMaterialNotCopyableError(ValueError):
+    pass
+
+
+def launch_semester_matches(year: int, semester: str) -> bool:
+    match = _CANONICAL_SEMESTER.fullmatch(semester or "")
+    return (
+        isinstance(year, int)
+        and not isinstance(year, bool)
+        and 1000 <= year <= 9999
+        and match is not None
+        and int(match.group(2)) == year
+    )
 
 
 def lock_launches(db: Session, launch_ids: list[int]):
@@ -62,6 +89,8 @@ class LaunchRepository:
         )
 
     def create_launch(self, module_id: int, data: dict):
+        if not launch_semester_matches(data.get("year"), data.get("semester")):
+            raise InvalidLaunchSemesterError()
         launch = Launch(module_id=module_id, **data)
 
         try:
@@ -104,6 +133,10 @@ class LaunchRepository:
             )
             if launch is None:
                 return None
+            effective_year = data.get("year", launch.year)
+            effective_semester = data.get("semester", launch.semester)
+            if not launch_semester_matches(effective_year, effective_semester):
+                raise InvalidLaunchSemesterError()
             starts_on = data.get("starts_on", launch.starts_on)
             ends_on = data.get("ends_on", launch.ends_on)
             if starts_on is not None and ends_on is not None and ends_on < starts_on:
@@ -114,7 +147,7 @@ class LaunchRepository:
             self.db.refresh(launch)
             result = self._to_dict(launch)
             self.db.commit()
-        except (SQLAlchemyError, InvalidLaunchDatesError):
+        except (SQLAlchemyError, InvalidLaunchDatesError, InvalidLaunchSemesterError):
             self.db.rollback()
             raise
 
@@ -128,18 +161,14 @@ class LaunchRepository:
         try:
             if not lock_launches(self.db, [launch_id]):
                 return None
-            file_ids = list(self.db.scalars(select(Material.stored_file_id).where(Material.launch_id == launch_id).distinct().order_by(Material.stored_file_id)).all())
-            files = StoredFileRepository(self.db)
-            files.lock_files(file_ids)
             self.db.delete(launch)
             self.db.flush()
-            files.mark_unused_files(file_ids)
             self.db.commit()
         except SQLAlchemyError:
             self.db.rollback()
             raise
 
-        return file_ids
+        return True
 
     def transaction(self):
         return transaction(self.db)
@@ -167,13 +196,35 @@ class LaunchRepository:
         sections = self.db.scalars(select(RunSection).where(RunSection.launch_id == launch_id).order_by(RunSection.id)).all()
         return [{"id": section.id, "title": section.title, "description": section.description, "position": section.position} for section in sections]
 
-    def get_copy_materials(self, launch_id: int):
-        materials = self.db.scalars(select(Material).where(Material.launch_id == launch_id, Material.kind != MaterialKind.feedback).order_by(Material.id).execution_options(populate_existing=True)).all()
-        file_ids = sorted({material.stored_file_id for material in materials})
-        files = StoredFileRepository(self.db).lock_files(file_ids)
-        if len(files) != len(file_ids) or any(stored_file.deletion_pending for stored_file in files):
-            raise FileUnavailableError
-        return [{"id": material.id, "section_id": material.section_id, "stored_file_id": material.stored_file_id, "title": material.title, "description": material.description, "kind": material.kind, "position": material.position} for material in materials]
+    def get_copy_materials(self, launch_id: int, material_ids: list[int] | None = None):
+        materials = list(self.db.scalars(
+            select(Material).where(Material.launch_id == launch_id)
+            .order_by(Material.id).execution_options(populate_existing=True)
+        ).all())
+        if material_ids is None:
+            selected = [material for material in materials if material.kind != MaterialKind.feedback]
+        else:
+            by_id = {material.id: material for material in materials}
+            if any(material_id not in by_id for material_id in material_ids):
+                raise LaunchMaterialNotFoundError()
+            selected_ids = set(material_ids)
+            selected = [material for material in materials if material.id in selected_ids]
+            if any(material.kind == MaterialKind.feedback for material in selected):
+                raise LaunchMaterialNotCopyableError()
+        file_ids = sorted({material.stored_file_id for material in selected})
+        if file_ids:
+            files = StoredFileRepository(self.db).lock_files(file_ids)
+            if len(files) != len(file_ids) or any(stored_file.deletion_pending for stored_file in files):
+                raise FileUnavailableError
+        return [{
+            "id": material.id,
+            "section_id": material.section_id,
+            "stored_file_id": material.stored_file_id,
+            "title": material.title,
+            "description": material.description,
+            "kind": material.kind,
+            "position": material.position,
+        } for material in selected]
 
     def save_launch_copy(self, data: dict, sections: dict[int, dict], materials: list[dict], design: dict):
         launch = Launch(**data)
