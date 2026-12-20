@@ -504,44 +504,56 @@ test.describe('design contract — design-system', () => {
       },
     );
 
-    const label = 'Ассистент';
-    const appDisabledNav = appSidebar
-      .getByRole('button', { name: label, exact: true })
-      .or(appSidebar.getByRole('link', { name: label, exact: true }));
-    const designDisabledNav = designSidebar
+    const appAssistantNav = appSidebar.getByRole('link', { name: 'Ассистент', exact: true });
+    const designAssistantNav = designSidebar
       .locator('.nav-item')
-      .filter({ has: designPage.getByText(label, { exact: true }) });
+      .filter({ has: designPage.getByText('Ассистент', { exact: true }) });
 
-    await expect(appDisabledNav, `disabled sidebar entry ${label}`).toBeVisible();
-    await expect(appDisabledNav, `disabled sidebar entry ${label}`).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
-    expect(
-      await appDisabledNav.evaluate((element) =>
-        element instanceof HTMLButtonElement
-          ? element.disabled
-          : element.getAttribute('aria-disabled') === 'true',
-      ),
-      `disabled sidebar entry ${label} is non-interactive`,
-    ).toBe(true);
-    await expectStyleParity(appDisabledNav, designDisabledNav, {
-      props: navItemStyleProps,
-      label: `disabled ${label} nav item style/geometry`,
+    await expect(appAssistantNav, 'enabled sidebar entry Ассистент').toBeVisible();
+    await expect(appAssistantNav).toHaveAttribute('href', '/assistant');
+    await expect(appAssistantNav).not.toHaveAttribute('aria-disabled', 'true');
+    await expectStyleParity(appAssistantNav, designAssistantNav, {
+      props: [
+        'height',
+        'paddingTop',
+        'paddingRight',
+        'paddingBottom',
+        'paddingLeft',
+        'borderTopLeftRadius',
+        'borderTopRightRadius',
+        'borderBottomRightRadius',
+        'borderBottomLeftRadius',
+        'display',
+        'alignItems',
+        'gap',
+        'fontSize',
+        'fontWeight',
+        'lineHeight',
+        'backgroundColor',
+        'borderTopWidth',
+        'borderRightWidth',
+        'borderBottomWidth',
+        'borderLeftWidth',
+        'borderTopStyle',
+        'borderRightStyle',
+        'borderBottomStyle',
+        'borderLeftStyle',
+      ],
+      label: 'enabled Ассистент nav item style/geometry',
     });
-    await expectBoxParity(appDisabledNav, designDisabledNav, {
+    await expectBoxParity(appAssistantNav, designAssistantNav, {
       width: false,
       height: true,
-      label: `disabled ${label} nav item height`,
+      label: 'enabled Ассистент nav item height',
     });
     await expectVisualOrderParity(
-      appDisabledNav.locator('img'),
-      appDisabledNav.locator('span'),
-      designDisabledNav.locator('img'),
-      designDisabledNav.locator('span'),
+      appAssistantNav.locator('img'),
+      appAssistantNav.locator('span'),
+      designAssistantNav.locator('img'),
+      designAssistantNav.locator('span'),
       {
         axis: 'horizontal',
-        label: `sidebar nav item ${label} icon before label`,
+        label: 'sidebar nav item Ассистент icon before label',
       },
     );
 

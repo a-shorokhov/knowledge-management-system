@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     OPENAPI_CONTRACT_VALIDATION: bool = False
 
     AI_ENABLED: bool = False
+    AI_PROVIDER: Literal["yandex", "mock"] = "yandex"
     YANDEX_AI_FOLDER_ID: str = ""
     YANDEX_AI_API_KEY: SecretStr = SecretStr("")
     AI_LLM_MODEL: str = "deepseek-v4.1-flash"

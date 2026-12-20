@@ -81,8 +81,8 @@ def get_file_storage():
 
 
 def get_ai_client():
-    from adapters.ai.yandex import YandexAIAdapter
-    client = YandexAIAdapter(settings)
+    from adapters.ai.factory import create_ai_adapter
+    client = create_ai_adapter(settings)
     try:
         yield client
     finally:

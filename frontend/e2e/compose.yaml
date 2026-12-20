@@ -1,14 +1,34 @@
 # E2E overlay on the repository compose.yaml.
 #
 #   docker compose --env-file frontend/e2e/e2e.env -p kms-frontend-e2e \
-#     -f compose.yaml -f frontend/e2e/compose.yaml up -d --build api garage garage-init
+#     -f compose.yaml -f frontend/e2e/compose.yaml up -d --build api garage garage-init worker
 #
 # Isolated project name + disposable env file + named volumes => `down -v` removes
-# every trace. No real S3/DB/AI is contacted; the API is built from the root
+# every trace. No real S3/DB/AI is contacted; the AI provider is the deterministic
+# `mock` adapter selected through e2e.env. The API is built from the root
 # Dockerfile, runs Alembic migrations on start (app/start.py) and binds 127.0.0.1.
 services:
   api:
     depends_on:
+      db:
+        condition: service_healthy
+      garage:
+        condition: service_healthy
+      garage-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/openapi.json', timeout=2).status == 200 else 1)"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+
+  # Background indexing with the mock provider. Starts only after migrations and
+  # API readiness, so it never queries an unmigrated schema.
+  worker:
+    depends_on:
+      api:
+        condition: service_healthy
       db:
         condition: service_healthy
       garage:

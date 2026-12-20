@@ -105,6 +105,7 @@ python -c "import secrets; print(secrets.token_hex(32))"
 
 ```dotenv
 AI_ENABLED=true
+AI_PROVIDER=yandex
 YANDEX_AI_FOLDER_ID=your_folder_id
 YANDEX_AI_API_KEY=your_yandex_ai_studio_api_key
 AI_LLM_MODEL=deepseek-v4.1-flash
@@ -116,6 +117,8 @@ AI_REQUEST_TIMEOUT_SECONDS=120
 ```
 
 Для Yandex AI Studio используется **отдельный ключ**, не S3-ключ. При `AI_ENABLED=false` основная часть KMS может работать без вызовов ИИ-провайдера; ИИ-запросы требуют корректной конфигурации.
+
+`AI_PROVIDER=yandex` — значение по умолчанию для production. Для автотестов и одноразового E2E-стенда доступен детерминированный `AI_PROVIDER=mock`: он не обращается к сети и не требует ключей `YANDEX_AI_*`, но, как и остальные провайдеры, требует `AI_ENABLED=true`. В production режим `mock` не используется.
 
 ### 3. Запустить
 
@@ -173,7 +176,7 @@ docker compose down
 
 Канонический контракт — [`docs/openapi.yaml`](docs/openapi.yaml), **OpenAPI 3.1.0** с диалектом JSON Schema 2020-12. Человекочитаемое описание, правила доступа, коды ошибок и обязанности клиента — [`docs/api-contract.md`](docs/api-contract.md). Группы эндпоинтов: `users`, `modules`, `launches`, `sections`, `materials`, `notes`, `stored-files`, `launch-designs`, `launch-reflections`, `ai`, `ai-retrospectives`; всего **50 операций в 29 path items** и 11 тегов.
 
-Физический файл загружается отдельно в библиотеку (`POST /stored-files`, multipart с одной частью `file`, до 25 МБ), материал создаётся JSON с `stored_file_id`, а замена файла выполняется `PATCH /materials/{id}` (отдельного `PUT /materials/{id}/file` нет). Файлы не удаляются автоматически при удалении родителей/материалов или замене; добавлены `references` и явное строгое/каскадное удаление. В заметках нет поля `cause`; год и семестр запуска строгие (`spring-YYYY`/`autumn-YYYY`, 1000–9999, несовпадение — `422 INVALID_LAUNCH_SEMESTER`), а копирование запуска принимает `LaunchCopyRequest.material_ids`. В контракте ИИ-провайдер описан как OpenAI-совместимый (OpenAI-compatible AI provider); текущий адаптер использует Yandex AI Studio, смена провайдера не входит в текущую реализацию. Каталоговые чтения пользователей удалены.
+Физический файл загружается отдельно в библиотеку (`POST /stored-files`, multipart с одной частью `file`, до 25 МБ), материал создаётся JSON с `stored_file_id`, а замена файла выполняется `PATCH /materials/{id}` (отдельного `PUT /materials/{id}/file` нет). Файлы не удаляются автоматически при удалении родителей/материалов или замене; добавлены `references` и явное строгое/каскадное удаление. В заметках нет поля `cause`; год и семестр запуска строгие (`spring-YYYY`/`autumn-YYYY`, 1000–9999, несовпадение — `422 INVALID_LAUNCH_SEMESTER`), а копирование запуска принимает `LaunchCopyRequest.material_ids`. В контракте ИИ-провайдер описан как OpenAI-совместимый (OpenAI-compatible AI provider); production-адаптер использует Yandex AI Studio, а `AI_PROVIDER=mock` — детерминированный адаптер только для тестов и E2E, не замена production-провайдера. Каталоговые чтения пользователей удалены.
 
 `/docs`, `/redoc` и `/openapi.json` — живая проекция FastAPI. Она тоже 3.1.0, но не является входом кодогенерации или строгой валидации: для генерации и проверки используйте YAML, для ручного просмотра — `/docs`. Набор `(method, path)` у проекции и канонического документа совпадает; схемы компонентов FastAPI строит из Pydantic, поэтому байтового равенства между YAML и `/openapi.json` нет.
 
@@ -291,7 +294,7 @@ app/
   services/      # Сценарии и бизнес-логика
   repositories/  # Работа с PostgreSQL через SQLAlchemy
   models/        # ORM-модели таблиц
-  adapters/      # S3, Yandex AI Studio и вспомогательные адаптеры
+  adapters/      # S3, Yandex AI Studio, mock AI и вспомогательные адаптеры
   core/          # Конфигурация, JWT, Depends, обработка ошибок
   main.py        # Приложение FastAPI
   start.py       # Миграции и запуск API
