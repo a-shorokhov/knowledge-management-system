@@ -24,6 +24,7 @@ describe('route table', () => {
       launchReflection: '/modules/:moduleId/launches/:launchId/reflection',
       copyFields: '/modules/:moduleId/launches/:launchId/copy/fields',
       copyMaterials: '/modules/:moduleId/launches/:launchId/copy/materials',
+      assistant: '/assistant',
       profile: '/profile',
     });
     expect(DEFAULT_LAUNCH_VIEW).toBe('cards');
@@ -32,6 +33,7 @@ describe('route table', () => {
   it('builds paths from IDs only', () => {
     expect(paths.modules()).toBe('/modules');
     expect(paths.login()).toBe('/login');
+    expect(paths.assistant()).toBe('/assistant');
     expect(paths.profile()).toBe('/profile');
     expect(paths.module(12)).toBe('/modules/12');
     expect(paths.launches(12)).toBe('/modules/12?view=cards');

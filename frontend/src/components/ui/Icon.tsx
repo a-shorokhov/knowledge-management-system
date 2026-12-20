@@ -2,6 +2,7 @@ import addIcon from '../../assets/icon-add.svg';
 import arrowLeftIcon from '../../assets/icon-arrow-left.svg';
 import arrowRightIcon from '../../assets/icon-arrow-right.svg';
 import assistantIcon from '../../assets/icon-assistant.svg';
+import assistantActiveIcon from '../../assets/assistant-active.svg';
 import calendarIcon from '../../assets/icon-calendar.svg';
 import cardsIcon from '../../assets/icon-cards.svg';
 import checkIcon from '../../assets/icon-check.svg';
@@ -32,6 +33,7 @@ const ICONS = {
   arrowLeft: arrowLeftIcon,
   arrowRight: arrowRightIcon,
   assistant: assistantIcon,
+  assistantActive: assistantActiveIcon,
   calendar: calendarIcon,
   cards: cardsIcon,
   check: checkIcon,

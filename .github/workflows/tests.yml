@@ -250,17 +250,17 @@ jobs:
             rc=$?
             if (( rc != 0 )); then
               "${compose[@]}" ps -a || true
-              "${compose[@]}" logs --no-color --tail=200 api db garage garage-init || true
+              "${compose[@]}" logs --no-color --tail=200 api db garage garage-init worker || true
             fi
             "${compose[@]}" down -v --remove-orphans || { if (( rc == 0 )); then rc=1; fi; }
             exit "$rc"
           }
           trap cleanup EXIT
-          export API_PORT=18000 E2E_API_URL=http://127.0.0.1:18000 AI_ENABLED=false
+          export API_PORT=18000 E2E_API_URL=http://127.0.0.1:18000
           export CORS_ORIGINS='["http://127.0.0.1:15173"]'
           nix develop .#frontend --no-update-lock-file --command just fe-install
           nix develop .#frontend --no-update-lock-file --command bash -euc 'cd frontend && npx playwright install --with-deps chromium && npx playwright test --list'
-          timeout 10m "${compose[@]}" up -d --build api garage garage-init
+          timeout 10m "${compose[@]}" up -d --build api garage garage-init worker
           init_id=$("${compose[@]}" ps -a -q garage-init)
           test -n "$init_id"
           test "$(docker inspect --format '{{.State.Status}}:{{.State.ExitCode}}' "$init_id")" = exited:0

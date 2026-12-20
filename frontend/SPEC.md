@@ -6,7 +6,7 @@ Implement the nine numbered screens from `modul-html-css.zip` as one Russian-lan
 
 The [canonical OpenAPI 3.1.0 contract](../docs/openapi.yaml) (50 operations), not FastAPI's `/openapi.json`, defines wire types and operations. The [API guide](../docs/api-contract.md) defines their interaction with the design. This frontend does not change the backend or the contract.
 
-Supporting actions: registration from login, profile and logout, local module search, module/launch CRUD, the core launch workspace (create wizard, overview/edit, full-document form/design, sections and materials with upload/replace/download, notes and reflection), and server-selected copy with document recovery. There is no users directory, standalone Library page or attach-from-library modal, or Assistant UI; «Библиотека» and «Ассистент» remain visible but disabled.
+Supporting actions: registration from login, profile and logout, local module search, module/launch CRUD, the core launch workspace (create wizard, overview/edit, full-document form/design, sections and materials with upload/replace/download, notes and reflection), and server-selected copy with document recovery. There is no users directory, standalone Library page or attach-from-library modal; the Library entry remains visible but disabled. The protected Assistant screen at `/assistant` (`AssistantPage`, reference screens 32–34b) answers questions through `POST /ai/ask` with module/launch scope, prompt suggestions, cited sources, source download cards, no-sources feedback and retryable errors. The visible «Ассистент» sidebar link is enabled.
 
 ## Routes and screens
 

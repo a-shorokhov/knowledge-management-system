@@ -438,7 +438,7 @@ test.describe('design contract — design-system', () => {
       },
     );
 
-    for (const label of ['Библиотека', 'Ассистент']) {
+    for (const label of ['Библиотека']) {
       const appDisabledNav = appSidebar
         .getByRole('button', { name: label, exact: true })
         .or(appSidebar.getByRole('link', { name: label, exact: true }));
@@ -504,6 +504,59 @@ test.describe('design contract — design-system', () => {
         },
       );
     }
+
+    const appAssistantNav = appSidebar.getByRole('link', { name: 'Ассистент', exact: true });
+    const designAssistantNav = designSidebar
+      .locator('.nav-item')
+      .filter({ has: designPage.getByText('Ассистент', { exact: true }) });
+
+    await expect(appAssistantNav, 'enabled sidebar entry Ассистент').toBeVisible();
+    await expect(appAssistantNav).toHaveAttribute('href', '/assistant');
+    await expect(appAssistantNav).not.toHaveAttribute('aria-disabled', 'true');
+    await expectStyleParity(appAssistantNav, designAssistantNav, {
+      props: [
+        'height',
+        'paddingTop',
+        'paddingRight',
+        'paddingBottom',
+        'paddingLeft',
+        'borderTopLeftRadius',
+        'borderTopRightRadius',
+        'borderBottomRightRadius',
+        'borderBottomLeftRadius',
+        'display',
+        'alignItems',
+        'gap',
+        'fontSize',
+        'fontWeight',
+        'lineHeight',
+        'backgroundColor',
+        'borderTopWidth',
+        'borderRightWidth',
+        'borderBottomWidth',
+        'borderLeftWidth',
+        'borderTopStyle',
+        'borderRightStyle',
+        'borderBottomStyle',
+        'borderLeftStyle',
+      ],
+      label: 'enabled Ассистент nav item style/geometry',
+    });
+    await expectBoxParity(appAssistantNav, designAssistantNav, {
+      width: false,
+      height: true,
+      label: 'enabled Ассистент nav item height',
+    });
+    await expectVisualOrderParity(
+      appAssistantNav.locator('img'),
+      appAssistantNav.locator('span'),
+      designAssistantNav.locator('img'),
+      designAssistantNav.locator('span'),
+      {
+        axis: 'horizontal',
+        label: 'sidebar nav item Ассистент icon before label',
+      },
+    );
 
     await expectStyleParity(appMain, designMain, {
       props: [

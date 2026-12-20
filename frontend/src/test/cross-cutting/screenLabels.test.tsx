@@ -42,7 +42,7 @@ describe('accessible labels', () => {
     expect(screen.getByRole('button', { name: 'Скрыть пароль' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('names the module search field and keeps the disabled sidebar entries unusable', async () => {
+  it('names the module search field, keeps Library disabled and links the Assistant', async () => {
     serveModuleArea();
     renderApp(paths.modules());
 
@@ -55,7 +55,7 @@ describe('accessible labels', () => {
     const navigation = screen.getByRole('navigation', { name: 'Основная навигация' });
     expect(within(navigation).getByRole('link', { name: 'Модули' })).toBeInTheDocument();
     expect(within(navigation).getByRole('button', { name: 'Библиотека' })).toBeDisabled();
-    expect(within(navigation).getByRole('button', { name: 'Ассистент' })).toBeDisabled();
+    expect(within(navigation).getByRole('link', { name: 'Ассистент' })).toHaveAttribute('href', '/assistant');
   });
 
   it('labels every copy form control and marks the non-editable tabs disabled', async () => {
@@ -135,7 +135,7 @@ describe('accessible labels', () => {
     expect(screen.getByText('Выбрано 1 из 2')).toBeInTheDocument();
   });
 
-  it('keeps the sidebar entries disabled and labels the workspace tabs on a launch route', async () => {
+  it('keeps Library disabled and labels the workspace tabs on a launch route', async () => {
     serveModuleArea();
     renderApp(workspacePaths.overview(MODULE_ID, WORKSPACE_LAUNCH_ID));
 
@@ -146,7 +146,7 @@ describe('accessible labels', () => {
     const navigation = screen.getByRole('navigation', { name: 'Основная навигация' });
     expect(within(navigation).getByRole('link', { name: 'Модули' })).toBeInTheDocument();
     expect(within(navigation).getByRole('button', { name: 'Библиотека' })).toBeDisabled();
-    expect(within(navigation).getByRole('button', { name: 'Ассистент' })).toBeDisabled();
+    expect(within(navigation).getByRole('link', { name: 'Ассистент' })).toHaveAttribute('href', '/assistant');
 
     const tabs =
       screen.queryByRole('navigation', { name: 'Разделы запуска' }) ??

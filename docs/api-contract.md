@@ -23,8 +23,10 @@
 - Реализация: FastAPI + Pydantic v2, SQLAlchemy 2, PostgreSQL 18 + pgvector,
   S3-совместимое хранилище и ИИ-провайдер. В каноническом контракте
   ИИ-провайдер описан как OpenAI-совместимый (**OpenAI-compatible AI
-  provider**); действующий адаптер в этой ветке по-прежнему использует Yandex AI
-  Studio, а переезд на другого провайдера не входит в текущий контракт.
+  provider**); production-адаптер по-прежнему использует Yandex AI Studio, а
+  детерминированный `AI_PROVIDER=mock` предназначен только для тестов и
+  одноразового E2E-стенда; переезд на другого production-провайдера не входит в
+  текущий контракт.
 - Текущая поверхность: **50 операций в 29 path items**, 11 тегов, две публичные
   операции (`POST /auth/register`, `POST /auth/login`), 48 защищённых и 67
   документированных бизнес-кодов.
@@ -287,7 +289,7 @@ JSON (`JSONDecodeError`) — это `422` validation, а не `400`.
 | `FILE_DELETION_START_FAILED` | 503 | Не удалось сохранить `deletion_pending`; S3 не вызывался. |
 | `STORAGE_DELETION_PENDING` | 503 | S3 `delete_object` не удался; запись остаётся `deletion_pending`, повторный запрос завершает очистку. |
 | `FILE_RECORD_DELETION_PENDING` | 503 | S3 удалён, но запись БД удалить не удалось; повторный `DELETE` завершает. |
-| `AI_NOT_CONFIGURED` | 503 | `AI_ENABLED=false`, пустой ключ или `YANDEX_AI_FOLDER_ID`. |
+| `AI_NOT_CONFIGURED` | 503 | `AI_ENABLED=false`; для `AI_PROVIDER=yandex` также пустой ключ или `YANDEX_AI_FOLDER_ID`. |
 | `AI_UNAVAILABLE` | 503 | Сетевая ошибка до провайдера. |
 | `AI_RATE_LIMIT` | 503 | Провайдер вернул 429 после ретраев. |
 | `RETROSPECTIVE_SAVE_FAILED` | 503 | Отчёт сгенерирован, но не сохранён в БД. |
@@ -685,10 +687,14 @@ FILE_UNAVAILABLE_FOR_COPY`.
 (OpenAI-compatible AI provider); текущая реализация использует Yandex AI Studio
 без смены провайдера.
 
-**Конфигурация.** Все AI-вызовы требуют `AI_ENABLED=true`, непустые
-`YANDEX_AI_API_KEY` и `YANDEX_AI_FOLDER_ID`; иначе `503 AI_NOT_CONFIGURED`.
-Таймаут — `AI_REQUEST_TIMEOUT_SECONDS` (1–120, по умолчанию 120). Повторные
-попытки — 3 для 429/500/502/503/504 с паузами 0.5 и 1 с.
+**Конфигурация.** Все AI-вызовы требуют `AI_ENABLED=true`; иначе `503
+AI_NOT_CONFIGURED`. `AI_PROVIDER` выбирает адаптер: `yandex` (по умолчанию,
+production) дополнительно требует непустые `YANDEX_AI_API_KEY` и
+`YANDEX_AI_FOLDER_ID`, иначе `503 AI_NOT_CONFIGURED`. `mock` — детерминированный
+адаптер только для тестов и одноразового E2E-стенда: он не обращается к сети и
+не требует ключей `YANDEX_AI_*`. Таймаут — `AI_REQUEST_TIMEOUT_SECONDS` (1–120,
+по умолчанию 120). Повторные попытки Yandex-адаптера — 3 для
+429/500/502/503/504 с паузами 0.5 и 1 с.
 
 **`POST /ai/ask`.**
 

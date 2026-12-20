@@ -1,6 +1,7 @@
 import { Outlet, Route, Routes } from 'react-router-dom';
 
 import { AppShell } from '../components/AppShell';
+import { AssistantPage } from '../pages/AssistantPage';
 import { CopyLaunchPage } from '../pages/CopyLaunchPage';
 import { HomePage } from '../pages/HomePage';
 import { LaunchCreatePage } from '../pages/LaunchCreatePage';
@@ -54,6 +55,7 @@ export function AppRoutes() {
           </Route>
           <Route path={ROUTES.copyFields} element={<CopyLaunchPage step="fields" />} />
           <Route path={ROUTES.copyMaterials} element={<CopyLaunchPage step="materials" />} />
+          <Route path={ROUTES.assistant} element={<AssistantPage />} />
           <Route path={ROUTES.profile} element={<ProfilePage />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />

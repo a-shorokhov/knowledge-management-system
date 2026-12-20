@@ -5,8 +5,8 @@ React + TypeScript (strict) + Vite application for KMS.
 OpenAPI 3.1.0 contract (50 operations). The app implements the nine reference screens plus
 the core launch workspace (launch create/overview/edit, form design, sections and materials,
 notes, reflection), the generated RTK Query client, server-selected copy with recovery
-journal, and the real-backend Vitest/Playwright suite. The Library and Assistant entries
-remain disabled.
+journal, the Assistant RAG screen, and the real-backend Vitest/Playwright suite. The Library
+entry remains disabled.
 
 ## Prerequisites
 
@@ -68,7 +68,7 @@ src/
   assets/     source SVGs copied from the design archive (modul-html-css.zip)
   styles/     design tokens + global SCSS; components use CSS Modules
   pages/      HomePage, LoginPage, ModulesPage, LaunchesPage, CopyLaunchPage,
-              ProfilePage, NotFoundPage
+              AssistantPage, ProfilePage, NotFoundPage
   components/ AppShell (header/sidebar/toasts), AuthForm, ModuleCard, LaunchList,
               LaunchForm, CopyFields, CopyMaterials, ResourceActions, ConfirmDialog,
               StatusNotice, ui/ primitives
@@ -129,8 +129,8 @@ endpoints. `src/test/setup.ts` fails any unhandled request, resets MSW handlers,
 storage and timers after each test; `renderWithProviders` creates a per-test store and a
 memory router. The suite covers transport/auth/session, modules, launches, the copy
 draft/readiness/recovery paths, accessibility and responsive behavior; `TEST_MATRIX.md`
-maps requirements and post-review cases to files. `npm run test -- --run` runs 408 tests in
-62 files and `npx playwright test --list` lists 18 browser cases in 12 files.
+maps requirements and post-review cases to files. `npm run test -- --run` runs 431 tests in
+66 files and `npx playwright test --list` lists 65 browser cases in 21 files.
 `src/test/transport/contractFixtures.test.ts` also pins the generated surface itself: 50
 endpoints, no `listUsers`/`getUser`/`replaceMaterialFile`, and the retained `getMe`,
 login/register, update/delete and stored-file/material operations.
@@ -140,10 +140,12 @@ login/register, update/delete and stored-file/material operations.
 The Playwright browser tests live in `e2e/`. The harness starts a
 disposable Compose project: PostgreSQL 18 + pgvector (root `compose.yaml`), pinned Garage
 (`dxflrs/garage:v2.6.0`, config in `e2e/garage.toml`), a one-shot idempotent
-`garage-init` service, and the API built from the root Dockerfile (Alembic migrations run
-in `app/start.py`). `AI_ENABLED=false`, no worker, API bound to `127.0.0.1:18000`,
-`CORS_ORIGINS` = exactly `["http://127.0.0.1:15173"]`, S3 pointed at
-`http://garage:3900` (region `us-east-1`, bucket `kms-e2e`).
+`garage-init` service, the API built from the root Dockerfile (Alembic migrations run
+in `app/start.py`), and the background indexing `worker`. The stack uses the
+deterministic test-only `AI_PROVIDER=mock` with `AI_ENABLED=true` (no network calls or
+real keys), waits for API readiness before starting the worker, binds the API to
+`127.0.0.1:18000`, sets `CORS_ORIGINS` = exactly `["http://127.0.0.1:15173"]` and points
+S3 at `http://garage:3900` (region `us-east-1`, bucket `kms-e2e`).
 
 Garage's image is built `FROM scratch` — it contains only `/garage`, with no shell, so a
 `sh -c` init script or a chained CLI one-liner is impossible. `garage-init` therefore runs
@@ -168,8 +170,8 @@ E2E_ENV=frontend/e2e/e2e.env
 E2E_PROJECT=kms-frontend-e2e
 COMPOSE="docker compose --env-file $E2E_ENV -p $E2E_PROJECT -f compose.yaml -f frontend/e2e/compose.yaml"
 
-# 1. Start database, Garage, garage init and API (build included).
-$COMPOSE up -d --build api garage garage-init
+# 1. Start database, Garage, garage init, API and worker (build included).
+$COMPOSE up -d --build api garage garage-init worker
 
 # 2. Wait for readiness with a successful authenticated read and seed fixtures.
 cd frontend && npm run e2e:seed
@@ -192,7 +194,7 @@ Notes:
 
 - Ports are fixed and strict: occupying `15173` or `18000` fails instead of shifting.
 - Readiness requires a successful authenticated read; `/docs` returning 200 is not enough.
-- Compose logs on failure: `$COMPOSE logs --no-color api garage garage-init`.
+- Compose logs on failure: `$COMPOSE logs --no-color api worker garage garage-init`.
 - Playwright traces/reports, test output and storage state stay out of git.
 - `npx playwright test --list` works without a browser download; it only lists the 14
   tests and is not an E2E run. See "Browser execution on NixOS" below for a runnable
@@ -225,7 +227,7 @@ it when set, so the whole flow goes through the recipes:
 ```bash
 nix develop --command just e2e-up              # disposable Compose stack
 nix develop --command just fe-e2e-seed         # fixtures
-nix develop .#frontend --command just fe-e2e   # 18 Chromium specs inside the sandbox
+nix develop .#frontend --command just fe-e2e   # 65 Chromium specs inside the sandbox
 nix develop --command just e2e-down            # always, including on failure
 ```
 

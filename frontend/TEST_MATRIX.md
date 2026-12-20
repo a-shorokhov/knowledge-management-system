@@ -29,6 +29,11 @@ baseline and the checks that cannot run in jsdom.
 | Sections and materials | `/modules/:moduleId/launches/:launchId/materials` | `src/test/workspace/materialsWorkspace.test.tsx`, `src/test/cross-cutting/narrowViewport.test.tsx`, `src/test/cross-cutting/workspaceAccessibility.test.tsx` | `e2e/specs/materialsNotesWorkspace.spec.ts`, `e2e/specs/workspaceViewport.spec.ts` | F2, F3 | workspace states and actions |
 | Notes | `/modules/:moduleId/launches/:launchId/notes` | `src/test/workspace/notesWorkspace.test.tsx`, `src/test/cross-cutting/workspaceAccessibility.test.tsx` | `e2e/specs/materialsNotesWorkspace.spec.ts` | F2, F3 | workspace states and actions |
 | Reflection | `/modules/:moduleId/launches/:launchId/reflection` | `src/test/workspace/reflectionWorkspace.test.tsx` | `e2e/specs/launchWorkspace.spec.ts` | F2 | workspace states and actions |
+| 32-assistant-welcome.html | `/assistant` | `src/test/assistant/assistantWelcome.test.tsx`, `src/test/assistant/assistantScope.test.tsx` | `e2e/specs/assistant.spec.ts`, `e2e/design/assistant.design.spec.ts` | Assistant | welcome greeting, prompts, default scope and composer |
+| 32b-assistant-module-scope.html | `/assistant` module popover | `src/test/assistant/assistantScope.test.tsx` | `e2e/design/assistant.design.spec.ts` | Assistant | module and launch scope popovers |
+| 33-assistant-searching.html | `/assistant` searching state | `src/test/assistant/assistantWelcome.test.tsx`, `src/test/assistant/assistantConversation.test.tsx` | `e2e/specs/assistant.spec.ts`, `e2e/design/assistant.design.spec.ts` | Assistant | searching status, user bubble and pending guard |
+| 34-assistant-answer.html | `/assistant` answer state | `src/test/assistant/assistantConversation.test.tsx`, `src/test/assistant/assistantErrors.test.tsx` | `e2e/specs/assistant.spec.ts`, `e2e/design/assistant.design.spec.ts` | Assistant | citations, source cards, downloads and errors |
+| 34b-assistant-no-results.html | `/assistant` no-sources state | `src/test/assistant/assistantConversation.test.tsx` | `e2e/specs/assistant.spec.ts`, `e2e/design/assistant.design.spec.ts` | Assistant | scope-specific no-sources copy and reset |
 | Workspace narrow viewport | workspace routes at 360 px | `src/test/cross-cutting/narrowViewport.test.tsx` | `e2e/specs/workspaceViewport.spec.ts` | F3, G | semantic focusability only in jsdom; layout in G04 |
 | shell (`AppShell`, sidebar, account control) | all protected routes | `src/test/router/guard.test.tsx`, `src/test/cross-cutting/screenLabels.test.tsx` | `e2e/specs/session.spec.ts` | D1, D6 | none (shell exists in scaffold); disabled sidebar entries pass |
 | `/profile` | `ProfilePage` | `src/test/profile/profile.test.tsx`, `src/test/auth/sessionEnd.test.ts` | `e2e/specs/session.spec.ts` | D1 | logout clearing protected cache/return route |
@@ -50,6 +55,7 @@ generated hooks, real store/middleware and MSW at the HTTP boundary.
 | `/` redirects to `/modules`; guard redirects signed-out access to `/login`; validated internal return location | `src/test/router/guard.test.tsx`, `src/test/router/routes.test.ts` | D1 | PP (return-location restore) |
 | Authenticated `/login` visit redirects to modules after session verification | `src/test/router/guard.test.tsx`, `src/test/cross-cutting/focusRoutes.test.tsx` | D1, D6 | PP (focus) |
 | `/profile` shows username/email from `get_me` and «Выйти» | `src/test/profile/profile.test.tsx` | D1 | G |
+| Protected `/assistant` route and enabled sidebar link implement the Assistant screen while Library stays disabled | `src/test/router/guard.test.tsx`, `src/test/router/routes.test.ts`, `src/test/cross-cutting/screenLabels.test.tsx`, `src/test/assistant/assistantWelcome.test.tsx` | Assistant, D1, D6 | Covered |
 | Unknown routes render a local not-found state | `src/test/router/guard.test.tsx` | D1 | G |
 | Copy source must belong to the URL module before the wizard is enabled | `src/test/copy/copySourceGuard.test.tsx` | D4 | PP |
 | View switch is reloadable, responds to Back/Forward, does not refetch on view change | `src/test/launches/launchesViewHistory.test.tsx`, `src/test/cross-cutting/focusRoutes.test.tsx` | D3, D6 | PP (history), G (link semantics) |
@@ -70,7 +76,8 @@ generated hooks, real store/middleware and MSW at the HTTP boundary.
 | Dialogs: labeled modal, focus trap, focus restore to invoker or surviving list control | `src/test/cross-cutting/focusDialogs.test.tsx` | D6 | G (labels), PP (trap/restore) |
 | Destructive confirmation names the resource and cascade scope; «Отмена» makes no request | `src/test/cross-cutting/focusDialogs.test.tsx`, `src/test/modules/moduleDelete.test.tsx`, `src/test/launches/launchesDelete.test.tsx` | D6, D2, D3 | G (copy semantics), PP (cascade content) |
 | View switches use accessible links with current-state semantics; wizard tabs are step links | `src/test/cross-cutting/focusRoutes.test.tsx`, `src/test/cross-cutting/screenLabels.test.tsx` | D6 | G |
-| Workspace routes open the launch overview, form, materials, notes, reflection, create wizard and edit screens; Library and Assistant remain disabled and direct URLs expose neither | `src/test/workspace/launchWorkspace.test.tsx`, `src/test/cross-cutting/workspaceAccessibility.test.tsx`, `src/test/router/guard.test.tsx` | Workspace, accessibility, routing | Covered |
+| Workspace routes open the launch overview, form, materials, notes, reflection, create wizard and edit screens; Library remains disabled while Assistant opens through its enabled protected route | `src/test/workspace/launchWorkspace.test.tsx`, `src/test/cross-cutting/workspaceAccessibility.test.tsx`, `src/test/router/guard.test.tsx` | Workspace, accessibility, routing | Covered |
+| Assistant greeting, prompt suggestions, module/launch scope popovers, follow-up conversation, `[S#]` citations, source cards/downloads, no-sources copy, new-dialog reset and inline error retry use real Redux/generated hooks with HTTP-boundary mocking | `src/test/assistant/assistantWelcome.test.tsx`, `src/test/assistant/assistantScope.test.tsx`, `src/test/assistant/assistantConversation.test.tsx`, `src/test/assistant/assistantErrors.test.tsx` | Assistant | Covered |
 | Workspace headings receive focus after route changes and deferred reads; active tabs expose `aria-current` or selected tab state; workspace menus/dialogs trap and restore focus; pending writes stay open; alerts and toasts do not steal focus | `src/test/cross-cutting/workspaceAccessibility.test.tsx`, `src/test/cross-cutting/focusMenus.test.tsx`, `src/test/cross-cutting/focusDialogs.test.tsx`, `src/test/cross-cutting/announcements.test.tsx` | Accessibility, cross-cutting | Covered |
 | Launch create/edit/year/semester uses canonical `spring-YYYY`/`autumn-YYYY` and matching four-digit calendar year; dates do not rewrite the suffix; server mismatch feedback is inline | `src/test/workspace/launchWorkspace.test.tsx`, `src/test/copy/copyYear.test.tsx`, `src/test/launches/launchesEditForm.test.tsx` | Workspace, copy, launches | Covered |
 | Sections, materials and notes workspace states follow section/material read branches, local upload then JSON attach, material replace via upload + PATCH `stored_file_id`, and preserved notes when links disappear | `src/test/workspace/materialsWorkspace.test.tsx`, `src/test/workspace/notesWorkspace.test.tsx`, `src/test/cross-cutting/workspaceAccessibility.test.tsx` | Content workspace, accessibility | Covered |
@@ -87,6 +94,7 @@ generated hooks, real store/middleware and MSW at the HTTP boundary.
 | Origin label, status labels, date ranges, `—` endpoints, `0` participants | `src/test/launches/launchesCards.test.tsx`, `src/test/launches/launchesTable.test.tsx`, `src/test/cross-cutting/formatting.test.tsx` | D3, D6 | PP (rendered), G (formatters) |
 | Count fan-out bounded to four reads, deduplicated, `—` on failure | `src/test/modules/moduleCounts.test.tsx`, `src/test/launches/launchesCounts.test.tsx` | D2, D3 | PP |
 | Cache tags/invalidation and forced fresh reads for copy reconciliation | `src/test/modules/moduleCache.test.tsx`, `src/test/launches/launchesCache.test.tsx`, `src/test/copy/copyReconciliation.test.tsx` | D2, D3, D4 | PP |
+| `POST /ai/ask` uses generated `useAskAiMutation` with trimmed `module_id`/`question` and optional launch scope; module/launch reads use generated list queries | `src/test/assistant/assistantWelcome.test.tsx`, `src/test/assistant/assistantScope.test.tsx`, `src/test/assistant/assistantConversation.test.tsx`, `src/test/assistant/assistantErrors.test.tsx` | Assistant | Covered |
 
 ### Session, errors and cache (SPEC.md "Session, errors and cache")
 
@@ -218,8 +226,9 @@ ownership is exclusive: a zone writes its own fixture module; only D1 may extend
 The workspace and contract coverage below extends the frozen matrix without changing
 existing guards. Every row names the test file that owns the case; the workspace tests use
 `/modules/:moduleId/launches/:launchId` and its `/new`, `/edit`, `/form`, `/materials`,
-`/notes`, `/reflection` children, while copy paths stay intact. Library and Assistant stay
-disabled; no test expects a Library route, attach modal or AI UI.
+`/notes`, `/reflection` children, while copy paths stay intact. Library remains disabled;
+the Assistant is implemented at `/assistant` with its own unit, real-stack browser and
+design-reference acceptance coverage.
 
 ### Workspace and contract test files
 
@@ -254,11 +263,13 @@ disabled; no test expects a Library route, attach modal or AI UI.
 | F09–F10 | `src/test/workspace/notesWorkspace.test.tsx` | note list/detail/create/edit/delete, only launch materials, explicit null link clearing, status/priority combined filters, detached material/section references, no `cause` |
 | F11 | `src/test/workspace/reflectionWorkspace.test.tsx` | empty reflection view, full replace intent, cancel no write, validation/503 draft retention, launch cascade |
 | F12 | `src/test/cross-cutting/workspaceAccessibility.test.tsx` | deferred route heading focus, tab current semantics/keyboard pattern, workspace action menu names/keys, local upload/kind/file labels, note/stage editor labels, first-invalid focus/described error, dialog trap/restore/pending, urgent alert/retry and toast focus retention, no-results visible focus |
-| F13 | `src/test/router/guard.test.tsx`, `src/test/router/routes.test.ts` | anonymous return route, authenticated deep links, wrong module/launch and unknown view fail safe, `/library` and `/assistant` do not expose functional screens or requests |
+| F13 | `src/test/router/guard.test.tsx`, `src/test/router/routes.test.ts` | anonymous return route, authenticated deep links, wrong module/launch and unknown view fail safe, `/library` stays not found while `/assistant` renders the protected Assistant |
+| A01–A05 | `src/test/assistant/assistantWelcome.test.tsx`, `src/test/assistant/assistantScope.test.tsx`, `src/test/assistant/assistantConversation.test.tsx`, `src/test/assistant/assistantErrors.test.tsx` | welcome/prompt/composer validation, scope popovers and keyboard focus, searching/answer/citations/source download/no-sources/follow-up, new dialog reset and 503/422/network retry |
 | E03 | `src/test/copy/copySubmit.test.tsx` | exactly one server-selected copy POST, exact/empty `material_ids`, feedback disabled, no fallback mutations |
 | E04 | `src/test/copy/copyReconciliation.test.tsx`, `src/test/copy/copyUncertain.test.tsx` | readback retry without replay or pruning, exact known-ID material_ids, stale selection errors prompt reselect, genuine uncertainty preserved |
 | E05 | `src/test/launches/launchesEditForm.test.tsx`, `src/test/copy/copyYear.test.tsx` | canonical semester-only and paired year/semester PATCH, no arbitrary season, dates do not derive suffix, inline server mismatch |
 | G01–G05 | `e2e/specs/launchWorkspace.spec.ts`, `e2e/specs/materialsNotesWorkspace.spec.ts`, `e2e/specs/faults.spec.ts`, `e2e/specs/workspaceViewport.spec.ts`, `e2e/specs/copy.spec.ts` | real API/Garage workspace design/reflection, local upload/replace/download, strict delete and explicit cascade, 360 px layout/focus, empty selection `material_ids: []` |
+| A06 | `e2e/specs/assistant.spec.ts` | real stack Assistant: scope choice, suggestion ask, searching hold, answer citations/sources, no-sources launch scope and new-dialog reset after indexed-material readiness |
 
 These tests cover the workspace routes, generated hooks (`createStoredFile`,
 `listStoredFileReferences`, `createStoredFileDeletion`), removed `replaceMaterialFile`,
@@ -277,6 +288,7 @@ These Playwright specs load the unpacked reference files in `frontend/design-ref
 | Materials and sections | `e2e/design/materials.design.spec.ts` | 13, 14, 15, 16, 17, 17b, 18, 18b, 18c, 19 |
 | Notes | `e2e/design/notes.design.spec.ts` | 20, 21, 22, 23, 24, 24b, 25 |
 | Reflection | `e2e/design/reflection.design.spec.ts` | 26, 26b, 27 |
+| Assistant | `e2e/design/assistant.design.spec.ts` | 32, 32b, 33, 34, 34b |
 | Design system, tokens and responsive shell | `e2e/design/design-system.design.spec.ts` | styles.css, shell/components, breakpoints |
 
 
@@ -286,15 +298,15 @@ Run from `frontend/`.
 
 | Command | Purpose | Result |
 |---|---|---|
-| `npm run test -- --run` | full unit suite | 62 files, 408 tests pass, 0 skipped |
+| `npm run test -- --run` | full unit suite | 66 files, 431 tests pass, 0 skipped |
 | `npm run test -- --run src/test/cross-cutting` | D6 focused suite | passes |
 | `npm run typecheck` | strict TS (`tsc -p tsconfig.json` + node config) | passes |
 | `npm run test:coverage` | v8 coverage over `src/**` | runs the suite and prints coverage |
-| `npx playwright test --list` | E2E discovery | 18 tests in 12 files |
+| `npx playwright test --list` | E2E discovery | 65 tests in 21 files |
 | `npm run lint` | ESLint | 0 errors (2 existing warnings) |
 | `npm run test -- --run src/test/workspace src/test/router src/test/cross-cutting` | workspace/router/cross-cutting | passes |
 | `npm run test -- --run src/test/cross-cutting/testMatrixDoc.test.ts src/test/cross-cutting/testSuiteHygiene.test.ts` | matrix and hygiene guards | passes |
-| `npm run e2e` | real Docker browser suite | 18/18 passed against disposable stack |
+| `npm run e2e` | real Docker browser suite | requires disposable stack; not run in this branch validation |
 
 The pinned gate is the same recipes in the flake shell:
 `nix develop .#frontend --no-update-lock-file --command just fe-install fe-test fe-typecheck
@@ -311,21 +323,23 @@ fe-build fe-lint`, plus `just fe-test-coverage`.
 | `src/test/copy/copyFixtures.tsx` | Copy/workspace | stateful copy server (source reads, POST with server-selected `material_ids`, destination reads), nested file/no-cause fixtures, preflight/post-dispatch candidate helpers, draft/journal fixtures; negative monitors prove no pruning or file cleanup |
 | `src/test/cross-cutting/a11yFixtures.tsx` | Cross-cutting/workspace | module/launch/section/material/note/design/reflection read handlers, nested `MaterialResponse.file`, `StoredFileResponse.usage_count`, workspace route literals, viewport/`matchMedia` stubs, keyboard-reachability helper, focus helper |
 | `src/test/workspace/workspaceFixtures.tsx` | Workspace | self-contained workspace launch/design fixtures and per-route MSW handlers |
+| `src/test/assistant/assistantFixtures.tsx` | Assistant | Assistant module/launch/source fixtures, `/ai/ask` and download MSW boundary with request logging |
 | `src/test/cross-cutting/repositorySources.ts` | D6 | raw Vite glob of `src/**` and `e2e/**` for the hygiene and matrix meta tests |
 | `e2e/seed/api.ts`, `e2e/seed/workspace.ts`, `e2e/seed/assertions.ts`, `e2e/seed/cli.ts`, `e2e/seed/types.ts` | D5 | REST seeding, isolated accounts, API assertions |
 
 ## Expected pre-implementation failures
 
 All tests are implemented and pass. There are no expected failures, skipped or focused
-tests; the current suite has 62 passing files / 408 tests, and Playwright has 18 passing
-tests in 12 files.
+tests; the current suite has 66 passing files / 431 tests, and Playwright discovers 65
+tests in 21 files.
 
 ## Frozen baseline
 
 Measured with `npm run test -- --run` (Vitest 5.1.2, jsdom, MSW at the HTTP boundary):
-62 test files, 408 tests pass, 0 skipped, 0 todo. `npm run typecheck`, `npm run lint`,
-`npm run build` and `npx playwright test --list` (18 tests in 12 files) are clean; the
-real-backend Playwright suite passes 18/18. Paired guards remain intact without weakening.
+66 test files, 431 tests pass, 0 skipped, 0 todo. `npm run typecheck`, `npm run lint`,
+`npm run build` and `npx playwright test --list` (65 tests in 21 files) are clean. Browser
+Playwright execution requires the disposable stack and merged backend AI mock mode, so it is
+left to the supervisor on the merged branch. Paired guards remain intact without weakening.
 
 ## Manual and browser checks
 

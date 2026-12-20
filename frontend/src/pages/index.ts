@@ -1,3 +1,4 @@
+export { AssistantPage } from './AssistantPage';
 export { CopyLaunchPage } from './CopyLaunchPage';
 export {
   LaunchMaterialsPage,
