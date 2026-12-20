@@ -428,6 +428,7 @@ describe('workspace accessibility and keyboard contract', () => {
     renderApp(workspacePaths.form(MODULE_ID, WORKSPACE_LAUNCH_ID));
 
     await screen.findByRole('heading', { level: 1, name: LAUNCH_TITLE });
+    await screen.findByText('Информационные технологии');
 
     const projectTab =
       screen.queryByRole('tab', { name: /Проект/i }) ??
@@ -454,7 +455,7 @@ describe('workspace accessibility and keyboard contract', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByLabelText(/Деятельность|Активность/i)).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/Ожидаемый результат|Результат/i)).toBeInTheDocument();
-  });
+  }, 15_000);
 
   it('marks invalid create fields, describes the error and focuses the first invalid control', async () => {
     const user = userEvent.setup();

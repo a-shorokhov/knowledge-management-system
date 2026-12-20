@@ -232,9 +232,11 @@ test('persists_design_and_reflection_and_deletes_launch_contents', async ({ page
   await expect(page).toHaveURL(new RegExp(`/modules/${String(module.id)}/launches/new$`));
 
   await page.getByLabel('Название запуска').fill(launchTitle);
-  const semester = await chooseSemester(page);
+  await expect(page.getByLabel('Год', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('Семестр', { exact: true })).toHaveValue('');
+  const initialSemester = await chooseSemester(page);
+  const semester = await fillYearIfEditable(page, initialSemester.year + 1);
 
-  await fillYearIfEditable(page, semester.year);
   await page.getByLabel('Статус').selectOption('active');
   await page.getByLabel('Участники').fill('9');
   await fillDesignFieldIfVisible(page, /^Описание запуска$/, 'E2E описание запуска G01.');
@@ -466,7 +468,7 @@ test('persists_design_and_reflection_and_deletes_launch_contents', async ({ page
   await expect(page.getByText(editedFirstStageActivity)).toBeVisible();
   await expect(page.getByText(secondStageResult)).toBeVisible();
   await workspaceTabControl(page, /Паспорт/).click();
-  await expect(page.getByLabel(/^Категория$/)).toHaveValue(passportUpdatedCategory);
+  await expect(page.getByText(passportUpdatedCategory, { exact: true })).toBeVisible();
 
   // Initially empty reflection, then a full save and an edit that keeps siblings.
   await clickWorkspaceTab(page, /^Рефлексия$/);

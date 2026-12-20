@@ -28,7 +28,9 @@ import {
 } from './contentWorkspaceFixtures';
 
 async function expectMaterialsReady(): Promise<void> {
-  expect(await screen.findByRole('heading', { name: /Материал/i })).toBeInTheDocument();
+  expect(
+    await screen.findByRole('heading', { name: 'Разделы и материалы' }),
+  ).toBeInTheDocument();
 }
 
 async function expectTextVisible(text: string | RegExp): Promise<void> {
@@ -157,17 +159,26 @@ describe('materials workspace — reads, sections and filters (F05/F06)', () => 
 
     renderContentWorkspace(materialsRoute);
 
-    expect(await screen.findByText(/Загрузк/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Пока нет материалов|Нет материалов|Материалов пока нет/i)).toBeNull();
+    expect(await within(screen.getByRole('main')).findByRole('status')).toHaveTextContent(
+      /Загрузка разделов и материалов/i,
+    );
+    expect(screen.queryByText(/Разделов и материалов пока нет|Пока нет материалов|Нет материалов|Материалов пока нет/i)).toBeNull();
 
     releaseSections();
 
-    await expectTextVisible('Теория');
-    expect(screen.queryByText(/Пока нет материалов|Нет материалов|Материалов пока нет/i)).toBeNull();
+    await waitFor(() =>
+      expect(within(screen.getByRole('main')).getByRole('status')).toHaveTextContent(
+        /Загрузка разделов и материалов/i,
+      ),
+    );
+    expect(screen.queryByText('Теория')).toBeNull();
+    expect(screen.queryByText(/Разделов и материалов пока нет|Пока нет материалов|Нет материалов|Материалов пока нет/i)).toBeNull();
 
     releaseMaterials();
 
+    await expectTextVisible('Теория');
     await expectTextVisible('Конспект');
+    await waitFor(() => expect(within(screen.getByRole('main')).queryByRole('status')).toBeNull());
   });
 
   it('F05 shows a distinct empty launch state and an empty section state with the upload action', async () => {
@@ -259,7 +270,7 @@ describe('materials workspace — reads, sections and filters (F05/F06)', () => 
     await user.clear(search);
     await user.type(search, 'нет-такого-названия');
     expect(
-      await screen.findByText(/Ничего не найдено|Нет материалов по|Материалы не найдены/i),
+      await screen.findByRole('heading', { name: 'Ничего не найдено' }),
     ).toBeInTheDocument();
     expect(screen.queryByText('Общий конспект')).toBeNull();
 

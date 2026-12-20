@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Библиотека — Пусто — Модуль</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <a class="brand" href="index.html">
+        <img class="brand-logo" src="assets/d464ab7d68f58f93.svg" alt="Модуль" />
+        <span class="brand-name">Модуль</span>
+      </a>
+      <div class="account">
+        <span class="account-name">a_shorokhov</span>
+        <div class="avatar">АШ</div>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <aside class="sidebar">
+        <a class="nav-item" href="03-launch-overview.html">
+          <img src="assets/icon-folder-muted.svg" alt="" />
+          <span>Модули</span>
+        </a>
+        <a class="nav-item is-selected" href="29-library.html">
+          <img src="assets/icon-library-active.svg" alt="" />
+          <span>Библиотека</span>
+        </a>
+        <a class="nav-item" href="32-assistant-welcome.html">
+          <img src="assets/81d7ad90e16f9059.svg" alt="" />
+          <span>Ассистент</span>
+        </a>
+      </aside>
+
+      <main class="main-content">
+        <div class="page-header-block">
+          <h1 class="page-title">Библиотека</h1>
+        </div>
+
+        <div class="toolbar-row">
+          <div class="filter-chips">
+            <button type="button" class="filter-chip is-active">Все</button>
+            <button type="button" class="filter-chip">Используются</button>
+            <button type="button" class="filter-chip">Не используются</button>
+          </div>
+          <div class="search-input-wrap">
+            <img src="assets/icon-search-muted.svg" alt="" />
+            <input type="text" value="" placeholder="Поиск..." />
+            
+          </div>
+        </div>
+
+        <section class="empty-state-box">
+          <div class="empty-state-icon">
+            <img src="assets/3be3ab4a6b8653ad.svg" alt="" />
+          </div>
+          <h2 class="empty-state-title">Файлов в библиотеке пока нет</h2>
+          <p class="empty-state-desc">Загруженные материалы запусков автоматически появляются здесь, чтобы их можно было переиспользовать в других запусках.</p>
+          <a class="btn btn-primary" href="03-launch-overview.html">Перейти к модулям</a>
+        </section>
+      </main>
+    </div>
+
+  </div>
+</body>
+</html>

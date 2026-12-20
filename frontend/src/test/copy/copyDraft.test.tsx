@@ -18,6 +18,7 @@ import {
   otherTeacher,
   renderCopy,
   seasonChoice,
+  selectSeasonChoice,
   serveCopyWizard,
   setFieldValue,
 } from './copyFixtures';
@@ -33,15 +34,17 @@ describe('copy launch — draft persistence', () => {
     const choice = seasonChoice();
 
     await user.type(field(TITLE_LABEL), DRAFT_TITLE);
-    await user.selectOptions(field(SEMESTER_LABEL), choice.value);
+    await selectSeasonChoice(user, choice);
     await user.click(screen.getByRole('link', { name: 'Материалы' }));
     await screen.findByRole('heading', { name: 'Перенос материалов' });
     await user.click(screen.getByRole('link', { name: 'Основные сведения' }));
     await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
 
     await waitFor(() => expect(fieldValue(TITLE_LABEL)).toBe(DRAFT_TITLE));
-    expect(fieldValue(SEMESTER_LABEL)).toBe(choice.value);
+    expect(fieldValue(SEMESTER_LABEL)).toBe(choice.season);
     expect(fieldValue(YEAR_LABEL)).toBe(choice.year);
+    expect(fieldValue(STARTS_LABEL)).toBe('');
+    expect(fieldValue(ENDS_LABEL)).toBe('');
   });
 
   it('restores the draft after a reload of the tab', async () => {
@@ -54,9 +57,9 @@ describe('copy launch — draft persistence', () => {
     const choice = seasonChoice();
 
     await user.type(field(TITLE_LABEL), DRAFT_TITLE);
-    await user.selectOptions(field(SEMESTER_LABEL), choice.value);
-    setFieldValue(STARTS_LABEL, '2026-02-01');
-    setFieldValue(ENDS_LABEL, '2026-03-15');
+    await selectSeasonChoice(user, choice);
+    setFieldValue(STARTS_LABEL, '01-02-2026');
+    setFieldValue(ENDS_LABEL, '15-03-2026');
 
     firstRender.unmount();
 
@@ -64,10 +67,10 @@ describe('copy launch — draft persistence', () => {
     await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
 
     await waitFor(() => expect(fieldValue(TITLE_LABEL)).toBe(DRAFT_TITLE));
-    expect(fieldValue(SEMESTER_LABEL)).toBe(choice.value);
+    expect(fieldValue(SEMESTER_LABEL)).toBe(choice.season);
     expect(fieldValue(YEAR_LABEL)).toBe(choice.year);
-    expect(fieldValue(STARTS_LABEL)).toBe('2026-02-01');
-    expect(fieldValue(ENDS_LABEL)).toBe('2026-03-15');
+    expect(fieldValue(STARTS_LABEL)).toBe('01-02-2026');
+    expect(fieldValue(ENDS_LABEL)).toBe('15-03-2026');
   });
 
   it('never restores a draft for another account, module or source', async () => {
@@ -77,7 +80,7 @@ describe('copy launch — draft persistence', () => {
     const firstRender = renderCopy(fieldsRoute, controller);
     await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
     await user.type(field(TITLE_LABEL), DRAFT_TITLE);
-    await user.selectOptions(field(SEMESTER_LABEL), seasonChoice().value);
+    await selectSeasonChoice(user, seasonChoice());
 
     firstRender.unmount();
 

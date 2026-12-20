@@ -198,8 +198,8 @@ export function ResourceActions({ triggerLabel, visibleLabel, children, testId }
         onClick={() => setOpen((value) => !value)}
         onKeyDown={handleKeyDown}
       >
-        {visibleLabel ? <span className={styles.label}>{visibleLabel}</span> : null}
         <Icon name="more" className={styles.icon} />
+        {visibleLabel ? <span className={styles.label}>{visibleLabel}</span> : null}
       </button>
       {open
         ? createPortal(

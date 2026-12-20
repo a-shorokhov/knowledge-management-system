@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom';
+import type { MouseEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 
 import type { LaunchMap, LaunchResponse } from '../../redux/api/kmsApi.generated';
 import type { CountState } from '../../hooks/useBoundedCounts';
@@ -78,7 +79,22 @@ export function LaunchList({
   onCopy,
   onDelete,
 }: LaunchListProps) {
+  const navigate = useNavigate();
   const ordered = sortLaunchesDescending(launches);
+
+  function handleAreaClick(event: MouseEvent<HTMLElement>, launch: LaunchResponse) {
+    if (event.defaultPrevented) {
+      return;
+    }
+
+    const target = event.target;
+
+    if (target instanceof Element && target.closest('a, button, [role="menu"], [role="menuitem"]')) {
+      return;
+    }
+
+    navigate(paths.launchOverview(launch.module_id, launch.id));
+  }
 
   if (view === 'table') {
     return (
@@ -97,7 +113,12 @@ export function LaunchList({
           </thead>
           <tbody>
             {ordered.map((launch) => (
-              <tr key={launch.id} data-testid={`launch-row-${launch.id}`}>
+              <tr
+                key={launch.id}
+                className={styles.clickableRow}
+                data-testid={`launch-row-${launch.id}`}
+                onClick={(event) => handleAreaClick(event, launch)}
+              >
                 <td>
                   <div className={styles.rowTitle}>
                     <Link to={paths.launchOverview(launch.module_id, launch.id)}>{launch.title}</Link>
@@ -123,15 +144,27 @@ export function LaunchList({
   return (
     <section className={styles.grid} aria-label="Запуски: карточки">
       {ordered.map((launch) => (
-        <article key={launch.id} className={styles.card} data-testid={`launch-card-${launch.id}`}>
+        <article
+          key={launch.id}
+          className={styles.card}
+          data-testid={`launch-card-${launch.id}`}
+          onClick={(event) => handleAreaClick(event, launch)}
+        >
           <div className={styles.cardBody}>
             <div className={styles.cardHeader}>
               <Badge tone={statusTone(launch.status)}>{launchStatusLabel(launch.status)}</Badge>
-              <LaunchActions launch={launch} onEdit={onEdit} onCopy={onCopy} onDelete={onDelete} />
+              <div className={styles.actions}>
+                <LaunchActions launch={launch} onEdit={onEdit} onCopy={onCopy} onDelete={onDelete} />
+              </div>
             </div>
             <div className={styles.metaStack}>
               <h3 className={styles.cardTitle}>
-                <Link to={paths.launchOverview(launch.module_id, launch.id)}>{launch.title}</Link>
+                <Link
+                  className={styles.cardTitleLink}
+                  to={paths.launchOverview(launch.module_id, launch.id)}
+                >
+                  {launch.title}
+                </Link>
               </h3>
               <div className={styles.meta}>
                 {formatDateRange(launch.starts_on, launch.ends_on)} • Участники:{' '}

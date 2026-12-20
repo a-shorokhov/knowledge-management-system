@@ -9,6 +9,47 @@ export const LAUNCH_STATUS_LABELS: Record<LaunchStatus, string> = {
 
 const SEASONAL_SEMESTER_PATTERN = /^(spring|autumn)-(\d{4})$/;
 
+export type LaunchSeason = 'spring' | 'autumn';
+
+export const LAUNCH_SEASON_LABELS: Record<LaunchSeason, string> = {
+  spring: 'Весна',
+  autumn: 'Осень',
+};
+
+/** Season prefix of the canonical `spring-YYYY` / `autumn-YYYY` value. */
+export function seasonFromSemester(semester: string): LaunchSeason | null {
+  if (semester.startsWith('spring-') || semester === 'spring') {
+    return 'spring';
+  }
+
+  if (semester.startsWith('autumn-') || semester === 'autumn') {
+    return 'autumn';
+  }
+
+  return null;
+}
+
+/** Builds the canonical semester value from the independent season + year inputs. */
+export function composeSemester(season: string, year: string): string {
+  if (season !== 'spring' && season !== 'autumn') {
+    return '';
+  }
+
+  return `${season}-${year}`;
+}
+
+export function semesterLabel(semester: string): string {
+  const season = seasonFromSemester(semester);
+
+  if (season === null) {
+    return semester || '—';
+  }
+
+  const year = semesterYear(semester);
+
+  return year === null ? LAUNCH_SEASON_LABELS[season] : `${String(year)} ${LAUNCH_SEASON_LABELS[season]}`;
+}
+
 export function launchStatusLabel(status: LaunchStatus): string {
   return LAUNCH_STATUS_LABELS[status];
 }

@@ -40,9 +40,9 @@ async function openNoteDetail(
   user: ReturnType<typeof userEvent.setup>,
   title: string,
 ): Promise<void> {
-  const titleElement = await screen.findByText(title);
+  const titleElements = await screen.findAllByText(title);
 
-  await user.click(titleElement);
+  await user.click(titleElements[0] as HTMLElement);
 }
 
 async function triggerNoteAction(
@@ -90,9 +90,11 @@ async function openEditNote(
 }
 
 async function openCreateNote(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
-  const button = await screen.findByRole('button', { name: /Создать заметку|Добавить заметку/i });
+  const buttons = await screen.findAllByRole('button', {
+    name: /Новая заметка|Создать заметку|Добавить заметку/i,
+  });
 
-  await user.click(button);
+  await user.click(buttons[0] as HTMLElement);
 
   return screen.findByRole('dialog');
 }
@@ -102,7 +104,11 @@ function noteTitleInput(dialog: HTMLElement): HTMLInputElement {
 }
 
 function noteContentField(dialog: HTMLElement): HTMLTextAreaElement {
-  return labelledControl(dialog, [/Содержание/i, /Текст заметки/i, /Текст/i], 'textbox') as HTMLTextAreaElement;
+  return labelledControl(
+    dialog,
+    [/Что произошло/i, /Содержание/i, /Текст заметки/i, /Текст/i],
+    'textbox',
+  ) as HTMLTextAreaElement;
 }
 
 function noteProblemField(dialog: HTMLElement): HTMLTextAreaElement {
@@ -143,42 +149,44 @@ function noteSubmitButton(dialog: HTMLElement): HTMLButtonElement {
   }) as HTMLButtonElement;
 }
 
-function selectControl(container: HTMLElement, patterns: readonly RegExp[]): HTMLSelectElement {
-  return labelledControl(container, patterns, 'combobox') as HTMLSelectElement;
-}
+async function openFilters(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  const toggle = screen.getByRole('button', { name: 'Фильтры' });
 
-async function applyFiltersIfNeeded(user: ReturnType<typeof userEvent.setup>): Promise<void> {
-  const apply = screen.queryByRole('button', { name: /Применить/i });
-
-  if (apply) {
-    await user.click(apply);
+  if (toggle.getAttribute('aria-expanded') !== 'true') {
+    await user.click(toggle);
   }
+
+  await screen.findByRole('button', { name: 'Применить' });
 }
 
-async function resetFilters(
-  user: ReturnType<typeof userEvent.setup>,
-  status: HTMLSelectElement,
-  priority: HTMLSelectElement,
-): Promise<void> {
-  const reset = screen.queryByRole('button', { name: /Сбросить|Очистить фильтр/i });
+async function applyFilters(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  await user.click(screen.getByRole('button', { name: 'Применить' }));
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Применить' })).toBeNull(),
+  );
+}
 
-  if (reset) {
-    await user.click(reset);
+async function clickFilterChip(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+): Promise<void> {
+  await user.click(screen.getByRole('button', { name }));
+}
+
+async function resetFilters(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  const emptyReset = screen.queryByRole('button', { name: 'Сбросить фильтры' });
+
+  if (emptyReset) {
+    await user.click(emptyReset);
 
     return;
   }
 
-  await user.selectOptions(status, '');
-  await user.selectOptions(priority, '');
-  await applyFiltersIfNeeded(user);
-}
-
-function expectNotesTotal(count: number): void {
-  const pattern = new RegExp(
-    `(?:Всего|Замет[^\\n]*|Показано)[:\\s]*${String(count)}\\b|^${String(count)}$`,
+  await openFilters(user);
+  await user.click(screen.getByRole('button', { name: 'Сбросить' }));
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Применить' })).toBeNull(),
   );
-
-  expect(screen.queryAllByText(pattern).length).toBeGreaterThan(0);
 }
 
 describe('notes workspace — read, create, edit, delete and safety (F09)', () => {
@@ -197,7 +205,9 @@ describe('notes workspace — read, create, edit, delete and safety (F09)', () =
     expect(
       await screen.findByText(/Пока нет заметок|Нет заметок|Заметок пока нет/i),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Создать заметку|Добавить заметку/i })).toBeInTheDocument();
+    expect(
+      screen.getAllByRole('button', { name: /Новая заметка|Создать заметку|Добавить заметку/i }).length,
+    ).toBeGreaterThanOrEqual(2);
 
     loadingView.unmount();
     const user = userEvent.setup();
@@ -327,6 +337,7 @@ describe('notes workspace — read, create, edit, delete and safety (F09)', () =
     expect(controller.log.count('GET', `/launches/${String(OTHER_LAUNCH_ID)}/materials`)).toBe(0);
 
     await expectTextVisible('Заметка с материалом');
+    await user.click(await screen.findByText('Заметка с материалом'));
     await expectTextVisible('Проблема с материалом');
     await expectTextVisible('Решение с материалом');
     await expectTextVisible(material.title);
@@ -523,49 +534,59 @@ describe('notes workspace — combined filters, detached links and launch isolat
     }
     expect(screen.queryByText('Заметка другого запуска')).toBeNull();
 
-    const main = screen.getByRole('main') as HTMLElement;
-    const status = selectControl(main, [/Статус/i]);
-    const priority = selectControl(main, [/Приоритет/i]);
+    const filterToggle = screen.getByRole('button', { name: 'Фильтры' });
 
-    expect(status).toBeEnabled();
-    expect(priority).toBeEnabled();
-    status.focus();
-    expect(status).toHaveFocus();
-    priority.focus();
-    expect(priority).toHaveFocus();
+    expect(filterToggle).toBeEnabled();
+    expect(filterToggle).toHaveAttribute('aria-expanded', 'false');
+    filterToggle.focus();
+    expect(filterToggle).toHaveFocus();
 
-    await user.selectOptions(status, 'open');
-    await user.selectOptions(priority, 'high');
-    await applyFiltersIfNeeded(user);
+    await openFilters(user);
+    const openChip = screen.getByRole('button', { name: 'Открыта' });
+    const highChip = screen.getByRole('button', { name: 'Высокий' });
+
+    expect(openChip).toBeEnabled();
+    expect(highChip).toBeEnabled();
+    openChip.focus();
+    expect(openChip).toHaveFocus();
+    highChip.focus();
+    expect(highChip).toHaveFocus();
+
+    await clickFilterChip(user, 'Открыта');
+    await clickFilterChip(user, 'Высокий');
+    await applyFilters(user);
 
     await expectTextVisible('Высокий открытый');
     expect(screen.queryByText('Низкий открытый')).toBeNull();
     expect(screen.queryByText('Высокий завершённый')).toBeNull();
     expect(screen.queryByText('Средний в работе')).toBeNull();
 
-    await user.selectOptions(status, 'done');
-    await user.selectOptions(priority, 'low');
-    await applyFiltersIfNeeded(user);
+    await openFilters(user);
+    await clickFilterChip(user, 'Решена');
+    await clickFilterChip(user, 'Низкий');
+    await applyFilters(user);
 
     expect(
-      await screen.findByText(/Ничего не найдено|Нет заметок по|Заметки не найдены/i),
+      await screen.findByRole('heading', { name: 'По фильтрам ничего не найдено' }),
     ).toBeInTheDocument();
-    expectNotesTotal(4);
+    expect(screen.queryAllByTestId(/^note-row-/)).toHaveLength(0);
+    expect(controller.state.notes.filter((note) => note.launch_id === LAUNCH_ID)).toHaveLength(4);
     expect(screen.queryByText('Пока нет заметок')).toBeNull();
 
-    await resetFilters(user, status, priority);
+    await resetFilters(user);
 
     for (const title of ['Низкий открытый', 'Высокий открытый', 'Высокий завершённый', 'Средний в работе']) {
       await expectTextVisible(title);
     }
 
-    await user.selectOptions(status, 'open');
-    await user.selectOptions(priority, 'low');
-    await applyFiltersIfNeeded(user);
+    await openFilters(user);
+    await clickFilterChip(user, 'Открыта');
+    await clickFilterChip(user, 'Низкий');
+    await applyFilters(user);
     await expectTextVisible('Низкий открытый');
     expect(screen.queryByText('Высокий открытый')).toBeNull();
 
-    await resetFilters(user, status, priority);
+    await resetFilters(user);
     await expectTextVisible('Высокий открытый');
 
     expect(controller.log.paths('POST')).toEqual([]);

@@ -81,9 +81,8 @@ test('копирует выбранные материалы после обыч
 
   await page.getByLabel('Название запуска').fill(copyTitle);
 
-  const semester = await chooseSemester(page);
-
-  await fillYearIfEditable(page, semester.year);
+  const initialSemester = await chooseSemester(page);
+  const semester = await fillYearIfEditable(page, initialSemester.year + 1);
 
   await page.getByRole('button', { name: 'Создать копию' }).click();
 

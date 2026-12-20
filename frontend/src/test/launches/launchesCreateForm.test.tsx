@@ -32,9 +32,25 @@ function submitCreateButton(): HTMLElement {
 
 function chooseCanonicalSemester(season: 'spring' | 'autumn' = 'autumn'): {
   value: string;
+  season: 'spring' | 'autumn';
   year: string;
 } {
   return canonicalSemester(season);
+}
+
+async function chooseSeasonInForm(
+  user: ReturnType<typeof userEvent.setup>,
+  season: 'spring' | 'autumn' = 'autumn',
+  year: number = Number(chooseCanonicalSemester(season).year),
+): Promise<{ value: string; season: 'spring' | 'autumn'; year: string }> {
+  const choice = canonicalSemester(season, year);
+  const yearInput = screen.getByLabelText('Год') as HTMLInputElement;
+
+  await user.clear(yearInput);
+  await user.type(yearInput, choice.year);
+  await user.selectOptions(screen.getByLabelText('Семестр'), choice.season);
+
+  return choice;
 }
 
 /** Module, launch list, workspace reads and create endpoint for the launch wizard tests. */
@@ -168,7 +184,10 @@ describe('create launch wizard', () => {
     expect(currentLocation()).toBe(launchCreatePath(1));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByLabelText('Название запуска')).toBeRequired();
+    expect(screen.getByLabelText('Год')).toBeRequired();
+    expect(screen.getByLabelText('Год')).toHaveValue('');
     expect(screen.getByLabelText('Семестр')).toBeRequired();
+    expect(screen.getByLabelText('Семестр')).toHaveValue('');
     expect(screen.getByLabelText('Статус')).toHaveValue('draft');
 
     const cancel =
@@ -178,45 +197,42 @@ describe('create launch wizard', () => {
     expect(cancel).toBeInTheDocument();
   });
 
-  it('offers canonical spring and autumn options backed by explicit years without a custom semester', async () => {
+  it('offers a numeric year input and two season options with dynamic year labels and no custom semester', async () => {
     const user = userEvent.setup();
 
     serveCreateEndpoint();
     renderLaunches();
     await openCreateWizard(user);
 
-    const semester = screen.getByLabelText('Семестр');
-    const options = semesterSelectOptions(semester);
+    const yearInput = screen.getByLabelText('Год') as HTMLInputElement;
+    const semester = screen.getByLabelText('Семестр') as HTMLSelectElement;
 
-    expect(options.length).toBeGreaterThanOrEqual(2);
+    expect(yearInput).toBeRequired();
+    expect(yearInput).toHaveValue('');
+    expect(yearInput).toHaveAttribute('inputmode', 'numeric');
+    expect(yearInput).toHaveAttribute('maxlength', '4');
+    expect(yearInput).toHaveAttribute('placeholder', 'ГГГГ');
+    expect(semester).toBeRequired();
+    expect(semester).toHaveValue('');
+    expect(within(semester).getByRole('option', { name: 'Выберите семестр...' })).toHaveAttribute('value', '');
+    expect(semesterSelectOptions(semester)).toEqual([
+      { value: 'spring', label: 'Весна' },
+      { value: 'autumn', label: 'Осень' },
+    ]);
 
-    for (const option of options) {
-      expect(option.value).toMatch(/^(spring|autumn)-\d{4}$/);
-      expect(option.label).toMatch(/^(Весна|Осень) \d{4}$/);
-
-      const [season, year] = option.label.split(' ');
-
-      expect(option.value).toBe(`${season === 'Весна' ? 'spring' : 'autumn'}-${year}`);
-    }
-
-    const years = options.map((option) => Number(option.value.split('-')[1]));
-
-    expect(new Set(years).size).toBeGreaterThan(1);
-    expect(options.some((option) => option.value.startsWith('spring-'))).toBe(true);
-    expect(options.some((option) => option.value.startsWith('autumn-'))).toBe(true);
+    fireEvent.change(yearInput, { target: { value: '2027' } });
+    expect(yearInput).toHaveValue('2027');
+    expect(semesterSelectOptions(semester)).toEqual([
+      { value: 'spring', label: '2027 Весна' },
+      { value: 'autumn', label: '2027 Осень' },
+    ]);
+    expect(semesterSelectOptions(semester).some((option) => option.value === 'custom')).toBe(false);
     expect(within(semester).queryByRole('option', { name: /Другой семестр/i })).toBeNull();
     expect(screen.queryByLabelText('Свой семестр')).toBeNull();
 
-    const autumn = options.find((option) => option.value.startsWith('autumn-'))!;
-    const year = autumn.value.split('-')[1];
-
-    await user.selectOptions(semester, autumn.value);
-
-    const yearInput = screen.queryByLabelText('Год');
-
-    if (yearInput) {
-      expect(yearInput).toHaveValue(year);
-    }
+    await user.selectOptions(semester, 'autumn');
+    expect(semester).toHaveValue('autumn');
+    expect(yearInput).toHaveValue('2027');
   });
 
   it('rejects a blank or whitespace-only title locally without a request', async () => {
@@ -227,10 +243,9 @@ describe('create launch wizard', () => {
     await openCreateWizard(user);
 
     const title = screen.getByLabelText('Название запуска');
-    const season = chooseCanonicalSemester();
 
     await user.type(title, '   ');
-    await user.selectOptions(screen.getByLabelText('Семестр'), season.value);
+    await chooseSeasonInForm(user, 'autumn', 2027);
     await user.click(submitCreateButton());
 
     expect(title).toHaveAttribute('aria-invalid', 'true');
@@ -245,12 +260,11 @@ describe('create launch wizard', () => {
     renderLaunches();
     await openCreateWizard(user);
 
-    const season = chooseCanonicalSemester();
+    const season = await chooseSeasonInForm(user, 'autumn', 2027);
 
     await user.type(screen.getByLabelText('Название запуска'), 'Запуск 13');
-    await user.selectOptions(screen.getByLabelText('Семестр'), season.value);
-    fireEvent.change(screen.getByLabelText('Дата начала'), { target: { value: `${season.year}-09-10` } });
-    fireEvent.change(screen.getByLabelText('Дата окончания'), { target: { value: `${season.year}-09-01` } });
+    fireEvent.change(screen.getByLabelText('Дата начала'), { target: { value: `10-09-${season.year}` } });
+    fireEvent.change(screen.getByLabelText('Дата окончания'), { target: { value: `01-09-${season.year}` } });
     await user.click(submitCreateButton());
 
     expect(screen.getByLabelText('Дата окончания')).toHaveAttribute('aria-invalid', 'true');
@@ -265,10 +279,8 @@ describe('create launch wizard', () => {
     renderLaunches();
     await openCreateWizard(user);
 
-    const season = chooseCanonicalSemester();
-
     await user.type(screen.getByLabelText('Название запуска'), 'Запуск 13');
-    await user.selectOptions(screen.getByLabelText('Семестр'), season.value);
+    await chooseSeasonInForm(user, 'autumn', 2027);
 
     const participants = screen.getByLabelText('Участники');
 
@@ -285,7 +297,7 @@ describe('create launch wizard', () => {
 
   it('posts the canonical create body with its paired year/semester and refreshes the launch list', async () => {
     const user = userEvent.setup();
-    const desiredSeason = chooseCanonicalSemester('autumn');
+    const desiredSeason = canonicalSemester('autumn', 2027);
     const created = makeLaunch(1, 13, {
       title: 'Запуск 13',
       year: Number(desiredSeason.year),
@@ -296,26 +308,26 @@ describe('create launch wizard', () => {
     renderLaunches();
     await openCreateWizard(user);
 
-    const options = semesterSelectOptions(screen.getByLabelText('Семестр'));
-    const spring = options.find((option) => option.value.startsWith('spring-'))!;
-    const autumnSameYear = options.find(
-      (option) =>
-        option.value.startsWith('autumn-') &&
-        option.value.split('-')[1] === spring.value.split('-')[1],
-    )!;
+    const yearInput = screen.getByLabelText('Год') as HTMLInputElement;
+    const semester = screen.getByLabelText('Семестр') as HTMLSelectElement;
 
     await user.type(screen.getByLabelText('Название запуска'), 'Запуск 13');
-    await user.selectOptions(screen.getByLabelText('Семестр'), spring.value);
-    await user.selectOptions(screen.getByLabelText('Семестр'), autumnSameYear.value);
+    await user.type(yearInput, '2026');
+    await user.selectOptions(semester, 'spring');
+    expect(semester).toHaveValue('spring');
+    fireEvent.change(yearInput, { target: { value: desiredSeason.year } });
+    expect(yearInput).toHaveValue(desiredSeason.year);
+    expect(semester).toHaveValue('spring');
+    expect(semesterSelectOptions(semester)).toEqual([
+      { value: 'spring', label: '2027 Весна' },
+      { value: 'autumn', label: '2027 Осень' },
+    ]);
+    await user.selectOptions(semester, desiredSeason.season);
+    expect(semester).toHaveValue('autumn');
+    expect(yearInput).toHaveValue(desiredSeason.year);
 
-    const year = autumnSameYear.value.split('-')[1];
-
-    if (screen.queryByLabelText('Год')) {
-      expect(screen.getByLabelText('Год')).toHaveValue(year);
-    }
-
-    fireEvent.change(screen.getByLabelText('Дата начала'), { target: { value: `${year}-12-20` } });
-    fireEvent.change(screen.getByLabelText('Дата окончания'), { target: { value: `${String(Number(year) + 1)}-01-15` } });
+    fireEvent.change(screen.getByLabelText('Дата начала'), { target: { value: `20-12-${desiredSeason.year}` } });
+    fireEvent.change(screen.getByLabelText('Дата окончания'), { target: { value: `15-01-${String(Number(desiredSeason.year) + 1)}` } });
     fireEvent.change(screen.getByLabelText('Участники'), { target: { value: '0' } });
     await user.click(submitCreateButton());
 
@@ -329,12 +341,12 @@ describe('create launch wizard', () => {
 
     expect(body).toMatchObject({
       title: 'Запуск 13',
-      semester: autumnSameYear.value,
-      year: Number(year),
+      semester: desiredSeason.value,
+      year: Number(desiredSeason.year),
       status: 'draft',
       participant_count: 0,
-      starts_on: `${year}-12-20`,
-      ends_on: `${String(Number(year) + 1)}-01-15`,
+      starts_on: `${desiredSeason.year}-12-20`,
+      ends_on: `${String(Number(desiredSeason.year) + 1)}-01-15`,
     });
 
     for (const forbidden of [
@@ -389,10 +401,8 @@ describe('create launch wizard', () => {
     renderLaunches();
     await openCreateWizard(user);
 
-    const season = chooseCanonicalSemester();
-
     await user.type(screen.getByLabelText('Название запуска'), 'Запуск 13');
-    await user.selectOptions(screen.getByLabelText('Семестр'), season.value);
+    const season = await chooseSeasonInForm(user, 'autumn', 2027);
     await user.click(submitCreateButton());
 
     await waitFor(() => expect(attempts).toBe(1));
@@ -400,6 +410,8 @@ describe('create launch wizard', () => {
       await screen.findByText(/Семестр не соответствует году запуска|семестр.*год запуска/i),
     ).toBeInTheDocument();
     expect(screen.getByLabelText('Семестр')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Семестр')).toHaveValue(season.season);
+    expect(screen.getByLabelText('Год')).toHaveValue(season.year);
     expect(screen.getByLabelText('Название запуска')).toHaveValue('Запуск 13');
     expect(currentLocation()).toBe(launchCreatePath(1));
     expect(bodies[0]).toMatchObject({ semester: season.value, year: Number(season.year) });
@@ -414,7 +426,7 @@ describe('create launch wizard', () => {
     await openCreateWizard(user);
 
     await user.type(screen.getByLabelText('Название запуска'), 'Черновик');
-    await user.selectOptions(screen.getByLabelText('Семестр'), chooseCanonicalSemester().value);
+    await chooseSeasonInForm(user, 'autumn', 2027);
 
     const cancel =
       screen.queryByRole('link', { name: 'Отмена' }) ??
@@ -449,16 +461,15 @@ describe('create launch wizard', () => {
     renderLaunches();
     await openCreateWizard(user);
 
-    const season = chooseCanonicalSemester();
-
     await user.type(screen.getByLabelText('Название запуска'), 'Запуск 13');
-    await user.selectOptions(screen.getByLabelText('Семестр'), season.value);
+    const season = await chooseSeasonInForm(user, 'autumn', 2027);
     await user.click(submitCreateButton());
 
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(attempts).toBe(1);
     expect(currentLocation()).toBe(launchCreatePath(1));
     expect(screen.getByLabelText('Название запуска')).toHaveValue('Запуск 13');
-    expect(screen.getByLabelText('Семестр')).toHaveValue(season.value);
+    expect(screen.getByLabelText('Семестр')).toHaveValue(season.season);
+    expect(screen.getByLabelText('Год')).toHaveValue(season.year);
   });
 });

@@ -62,6 +62,7 @@
   color: var(--color-text-inverse);
   font-size: 14px;
   font-weight: 700;
+  line-height: 16px;
 }
 
 .body {
@@ -185,6 +186,29 @@
 }
 
 @media (max-width: $breakpoint-narrow) {
+  .header {
+    gap: 12px;
+  }
+
+  .brand {
+    flex-shrink: 0;
+  }
+
+  .account {
+    min-width: 0;
+  }
+
+  .accountName {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .avatar {
+    flex-shrink: 0;
+  }
+
   .body {
     flex-direction: column;
   }

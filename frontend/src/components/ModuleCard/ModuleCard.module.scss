@@ -2,10 +2,12 @@
 
 .card {
   @include card-surface;
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 248px;
   overflow: hidden;
+  cursor: pointer;
   transition: border-color 0.15s ease;
 
   &:hover {
@@ -25,6 +27,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.actions {
+  position: relative;
+  z-index: 1;
 }
 
 .iconBox {
@@ -51,8 +58,8 @@
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 12px;
+  line-height: 16px;
   text-align: left;
   color: var(--color-text-primary);
   cursor: pointer;
@@ -78,6 +85,12 @@
 
 .titleLink:hover {
   text-decoration: underline;
+}
+
+.titleLink::after {
+  content: '';
+  position: absolute;
+  inset: 0;
 }
 
 .description {

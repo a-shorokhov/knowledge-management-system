@@ -27,18 +27,31 @@ import {
   serveWorkspace,
 } from './workspaceFixtures';
 
-const MAIN_TAB_NAMES = ['Обзор', 'Форма', 'Материалы', 'Заметки', 'Рефлексия'] as const;
+const MAIN_TAB_NAMES = [
+  'Основные сведения',
+  'Форма запуска',
+  'Разделы и материалы',
+  'Заметки',
+  'Рефлексия',
+] as const;
 
 function main(): HTMLElement {
   return screen.getByRole('main');
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 async function findTab(name: string | RegExp): Promise<HTMLElement> {
+  const matcher =
+    typeof name === 'string' ? new RegExp(`^(?:\\d+\\.\\s*)?${escapeRegExp(name)}$`) : name;
+
   await waitFor(() => {
-    expect(screen.queryByRole('tab', { name }) ?? screen.queryByRole('link', { name })).not.toBeNull();
+    expect(screen.queryByRole('tab', { name: matcher }) ?? screen.queryByRole('link', { name: matcher })).not.toBeNull();
   });
 
-  return screen.queryByRole('tab', { name }) ?? screen.getByRole('link', { name });
+  return screen.queryByRole('tab', { name: matcher }) ?? screen.getByRole('link', { name: matcher });
 }
 
 async function clickMainTab(user: ReturnType<typeof userEvent.setup>, name: string): Promise<void> {
@@ -78,20 +91,17 @@ async function chooseSemester(
   user: ReturnType<typeof userEvent.setup>,
   preferredValue = 'autumn-2027',
 ): Promise<{ value: string; year: number }> {
+  const match = /^(spring|autumn)-(\d{4})$/.exec(preferredValue);
+  const season = match?.[1] === 'spring' ? 'spring' : 'autumn';
+  const year = match?.[2] ?? '2027';
+  const yearInput = fieldByLabel(/^Год/) as HTMLInputElement;
   const select = fieldByLabel(/^Семестр/) as HTMLSelectElement;
-  const options = within(select)
-    .getAllByRole('option')
-    .map((option) => (option as HTMLOptionElement).value)
-    .filter((value) => /^(spring|autumn)-\d{4}$/.test(value));
-  const value = options.includes(preferredValue) ? preferredValue : options[0];
 
-  if (!value) {
-    throw new Error('no canonical semester option was offered');
-  }
+  await user.clear(yearInput);
+  await user.type(yearInput, year);
+  await user.selectOptions(select, season);
 
-  await user.selectOptions(select, value);
-
-  return { value, year: Number(value.slice(-4)) };
+  return { value: `${season}-${year}`, year: Number(year) };
 }
 
 function createSubmitButton(): HTMLButtonElement {
@@ -131,44 +141,6 @@ async function openCreateWizard(
   }
 
   return { moduleTitle: fixtureModule.title, view };
-}
-
-async function addStageInDialog(
-  user: ReturnType<typeof userEvent.setup>,
-  activity: string,
-  result: string,
-): Promise<void> {
-  const addButton = within(main()).getAllByRole('button').find((button) =>
-    /Добавить этап/i.test((button.textContent ?? '').trim()),
-  );
-
-  if (!addButton) {
-    throw new Error('add-stage button is missing');
-  }
-
-  await user.click(addButton);
-
-  const dialog = await screen.findByRole('dialog', { name: /этап/i });
-  const activityField = within(dialog).getByLabelText(/Студенческая активность|Активность/i);
-  const resultField = within(dialog).getByLabelText(/Промежуточный результат/i);
-
-  await user.type(activityField, activity);
-  await user.type(resultField, result);
-
-  const confirm = within(dialog)
-    .getAllByRole('button')
-    .find((button) =>
-      /^(Добавить|Сохранить|Готово|Применить)( этап)?$/i.test(
-        (button.getAttribute('aria-label') ?? button.textContent ?? '').trim(),
-      ),
-    );
-
-  if (!confirm) {
-    throw new Error('stage dialog confirm button is missing');
-  }
-
-  await user.click(confirm);
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 }
 
 function overviewActionsTrigger(): HTMLElement {
@@ -235,9 +207,9 @@ describe('launch workspace overview (F01)', () => {
     expect(await within(main()).findByText(/Материалы[:\s]*2/)).toBeInTheDocument();
     expect(await within(main()).findByText(/Заметки[:\s]*2/)).toBeInTheDocument();
 
-    const overviewLink = await findTab('Обзор');
-    const formLink = await findTab('Форма');
-    const materialsLink = await findTab('Материалы');
+    const overviewLink = await findTab('Основные сведения');
+    const formLink = await findTab('Форма запуска');
+    const materialsLink = await findTab('Разделы и материалы');
     const notesLink = await findTab('Заметки');
     const reflectionLink = await findTab('Рефлексия');
 
@@ -435,11 +407,11 @@ describe('launch workspace overview (F01)', () => {
       expect(tab).not.toHaveAttribute('aria-disabled', 'true');
     }
 
-    const form = await findTab('Форма');
+    const form = await findTab('Форма запуска');
     await user.click(form);
 
     await waitFor(() => expect(currentLocation()).toBe(formRoute()));
-    expect(await findTab('Форма')).toHaveAttribute('href', formRoute());
+    expect(await findTab('Форма запуска')).toHaveAttribute('href', formRoute());
   });
 });
 
@@ -454,8 +426,8 @@ describe('new launch wizard (F02)', () => {
     const semester = await chooseSemester(user, 'autumn-2027');
     await user.selectOptions(fieldByLabel(/^Статус/), 'active');
     await fillField(user, /^Участники/, '0');
-    fireEvent.change(fieldByLabel(/^Дата начала/), { target: { value: '2026-09-01' } });
-    fireEvent.change(fieldByLabel(/^Дата окончания/), { target: { value: '2026-10-15' } });
+    fireEvent.change(fieldByLabel(/^Дата начала/), { target: { value: '01-09-2026' } });
+    fireEvent.change(fieldByLabel(/^Дата окончания/), { target: { value: '15-10-2026' } });
     await fillField(user, /^Описание запуска/, 'Описание нового запуска');
     await fillField(user, /^Что изменилось/, 'Новые изменения');
     await fillField(user, /^Причина изменений/, 'Причина изменений');
@@ -465,15 +437,14 @@ describe('new launch wizard (F02)', () => {
     await fillField(user, /Аннотация/, 'Аннотация нового запуска');
 
     await clickMainTab(user, 'Образовательный замысел');
-    await fillField(user, /^Цель|Цель обучения/, 'Цель нового запуска');
+    await fillField(user, /^(Образовательная цель|Цель обучения)$/, 'Цель нового запуска');
 
     await clickMainTab(user, 'Паспорт');
     expect(await screen.findByLabelText(/Аннотация/)).toHaveValue('Аннотация нового запуска');
     expect(fieldByLabel(/^Категория|Категория/)).toHaveValue('Проектная работа');
 
     await clickMainTab(user, 'Проект');
-    await fillField(user, /^Задача|Задача проекта/, 'Собрать прототип');
-    await addStageInDialog(user, 'Полевое исследование', 'Карта пользователей');
+    await fillField(user, /Проектная задача|^Задача/, 'Собрать прототип');
 
     await clickMainTab(user, 'Основные сведения');
 
@@ -519,7 +490,7 @@ describe('new launch wizard (F02)', () => {
     expect(designPut?.launchId).toBe(CREATED_LAUNCH_ID);
     expect(designPut?.launchId).not.toBe(LAUNCH_ID);
     expect(designPut?.launchId).not.toBe(SOURCE_LAUNCH_ID);
-    expect(designPut?.body).toMatchObject({
+    expect(designPut?.body).toEqual({
       template_version: 1,
       data: {
         passport: {
@@ -527,15 +498,7 @@ describe('new launch wizard (F02)', () => {
           annotation: 'Аннотация нового запуска',
         },
         educational_concept: { goal: 'Цель нового запуска' },
-        project: {
-          task: 'Собрать прототип',
-          stages: expect.arrayContaining([
-            expect.objectContaining({
-              student_activity: 'Полевое исследование',
-              intermediate_result: 'Карта пользователей',
-            }),
-          ]),
-        },
+        project: { task: 'Собрать прототип' },
       },
     });
     expect(controller.log.bodies('PATCH', `/launches/${String(CREATED_LAUNCH_ID)}`)).toEqual([]);
@@ -567,7 +530,7 @@ describe('new launch wizard (F02)', () => {
     fireEvent.change(fieldByLabel(/^Дата начала/), { target: { value: '' } });
     fireEvent.change(fieldByLabel(/^Дата окончания/), { target: { value: '' } });
     await clickMainTab(user, 'Паспорт');
-    await fillField(user, /Аннотация/, 'Сохранённая аннотация');
+    await fillField(user, /^Категория|Категория/, 'Сохранённая категория');
     await user.click(createSubmitButton());
 
     await waitFor(() =>
@@ -599,8 +562,8 @@ describe('new launch wizard (F02)', () => {
     renderWorkspace(formRoute(MODULE_ID, CREATED_LAUNCH_ID));
 
     await screen.findByText('Сохранённый запуск');
-    await screen.findByRole('link', { name: 'Паспорт' });
-    expect(await screen.findByLabelText(/Аннотация/)).toHaveValue('Сохранённая аннотация');
+    expect(await findTab('Паспорт')).toHaveAttribute('aria-selected', 'true');
+    expect(await within(main()).findByText('Сохранённая категория')).toBeInTheDocument();
   });
 
   it('cancel returns from the wizard to the module launch list without POST or PUT', async () => {
@@ -656,30 +619,43 @@ describe('new launch wizard (F02)', () => {
     expect(controller.log.paths('POST')).toEqual([`/modules/${String(MODULE_ID)}/launches`]);
   });
 
-  it('validates required title, dates, participant bounds and semantic year controls locally', async () => {
+  it('validates required title, dates, participant bounds and year/season controls locally', async () => {
     const user = userEvent.setup();
     const controller = serveWorkspace();
 
     await openCreateWizard(user);
 
+    const yearInput = fieldByLabel(/^Год/) as HTMLInputElement;
     const semesterSelect = fieldByLabel(/^Семестр/) as HTMLSelectElement;
-    const optionLabels = within(semesterSelect)
+    const seasonOptions = within(semesterSelect)
       .getAllByRole('option')
-      .map((option) => (option.textContent ?? '').trim());
+      .map((option) => ({
+        value: (option as HTMLOptionElement).value,
+        label: (option.textContent ?? '').trim(),
+      }));
 
-    expect(optionLabels.some((label) => /Другой семестр|Свой семестр/i.test(label))).toBe(false);
-    for (const option of within(semesterSelect).getAllByRole('option')) {
-      const value = (option as HTMLOptionElement).value;
+    expect(yearInput).toBeRequired();
+    expect(yearInput).toHaveValue('');
+    expect(yearInput).toHaveAttribute('inputmode', 'numeric');
+    expect(yearInput).toHaveAttribute('maxlength', '4');
+    expect(yearInput).toHaveAttribute('placeholder', 'ГГГГ');
+    expect(seasonOptions).toEqual([
+      { value: '', label: 'Выберите семестр...' },
+      { value: 'spring', label: 'Весна' },
+      { value: 'autumn', label: 'Осень' },
+    ]);
+    expect(seasonOptions.some((option) => /Другой семестр|Свой семестр/i.test(option.label))).toBe(false);
 
-      if (value !== '') {
-        expect(value).toMatch(/^(spring|autumn)-\d{4}$/);
-        expect((option.textContent ?? '').trim()).toMatch(/^(Весна|Осень) \d{4}$/);
-      }
-    }
+    fireEvent.change(yearInput, { target: { value: '20a27' } });
+    expect(yearInput).toHaveValue('2027');
+    expect(
+      within(semesterSelect)
+        .getAllByRole('option')
+        .map((option) => (option.textContent ?? '').trim()),
+    ).toEqual(['Выберите семестр...', '2027 Весна', '2027 Осень']);
 
-    await chooseSemester(user, 'autumn-2027');
-    fireEvent.change(fieldByLabel(/^Дата начала/), { target: { value: '2026-10-01' } });
-    fireEvent.change(fieldByLabel(/^Дата окончания/), { target: { value: '2026-09-01' } });
+    fireEvent.change(fieldByLabel(/^Дата начала/), { target: { value: '01-10-2026' } });
+    fireEvent.change(fieldByLabel(/^Дата окончания/), { target: { value: '01-09-2026' } });
     await user.click(createSubmitButton());
 
     const title = fieldByLabel(/^Название запуска/);
@@ -689,12 +665,28 @@ describe('new launch wizard (F02)', () => {
     expect(controller.launchPosts).toHaveLength(0);
 
     await fillField(user, /^Название запуска/, 'Запуск с ошибками');
-    fireEvent.change(fieldByLabel(/^Дата окончания/), { target: { value: '2026-11-01' } });
+    fireEvent.change(fieldByLabel(/^Дата окончания/), { target: { value: '01-11-2026' } });
+    await user.click(createSubmitButton());
+
+    expect(semesterSelect).toHaveAttribute('aria-invalid', 'true');
+    expect(yearInput).not.toHaveAttribute('aria-invalid', 'true');
+    expect(controller.launchPosts).toHaveLength(0);
+
+    await user.selectOptions(semesterSelect, 'autumn');
+    fireEvent.change(yearInput, { target: { value: '999' } });
+    await user.click(createSubmitButton());
+
+    expect(yearInput).toHaveAttribute('aria-invalid', 'true');
+    expect(semesterSelect).not.toHaveAttribute('aria-invalid', 'true');
+    expect(controller.launchPosts).toHaveLength(0);
+
+    fireEvent.change(yearInput, { target: { value: '1000' } });
     const participants = fieldByLabel(/^Участники/);
 
     fireEvent.change(participants, { target: { value: '2147483648' } });
     await user.click(createSubmitButton());
     expect(participants).toHaveAttribute('aria-invalid', 'true');
+    expect(yearInput).not.toHaveAttribute('aria-invalid', 'true');
     expect(controller.launchPosts).toHaveLength(0);
 
     fireEvent.change(participants, { target: { value: '-1' } });
@@ -846,11 +838,13 @@ describe('launch overview edit and delete (F03)', () => {
     await user.click(within(menu).getByRole('menuitem', { name: /^Редактировать/ }));
 
     await waitFor(() => expect(currentLocation()).toBe(editRoute()));
-    expect(await screen.findByRole('heading', { level: 1, name: /Редактировать/ })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: fixtureLaunch.title })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Обзор' })).toBeInTheDocument();
     expect(fieldByLabel(/^Название запуска/)).toHaveValue(fixtureLaunch.title);
-    expect(fieldByLabel(/^Семестр/)).toHaveValue(fixtureLaunch.semester);
-    expect(fieldByLabel(/^Дата начала/)).toHaveValue(fixtureLaunch.starts_on);
-    expect(fieldByLabel(/^Дата окончания/)).toHaveValue(fixtureLaunch.ends_on);
+    expect(fieldByLabel(/^Год/)).toHaveValue(String(fixtureLaunch.year));
+    expect(fieldByLabel(/^Семестр/)).toHaveValue('spring');
+    expect(fieldByLabel(/^Дата начала/)).toHaveValue('10-02-2026');
+    expect(fieldByLabel(/^Дата окончания/)).toHaveValue('20-05-2026');
     expect(fieldByLabel(/^Участники/)).toHaveValue(fixtureLaunch.participant_count);
     expect(fieldByLabel(/^Статус/)).toHaveValue(fixtureLaunch.status);
     expect(fieldByLabel(/^Описание запуска/)).toHaveValue(fixtureLaunch.description);
@@ -858,7 +852,8 @@ describe('launch overview edit and delete (F03)', () => {
     expect(fieldByLabel(/^Причина изменений/)).toHaveValue(fixtureLaunch.changes_reason);
 
     await fillField(user, /^Название запуска/, 'Запуск 101 — обновлённый');
-    await user.selectOptions(fieldByLabel(/^Семестр/), 'autumn-2027');
+    await fillField(user, /^Год/, '2027');
+    await user.selectOptions(fieldByLabel(/^Семестр/), 'autumn');
     fireEvent.change(fieldByLabel(/^Дата начала/), { target: { value: '' } });
     await user.click(editSubmitButton());
 

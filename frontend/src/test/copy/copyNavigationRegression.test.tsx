@@ -20,6 +20,7 @@ import {
   nonCopyMutations,
   renderCopy,
   seasonChoice,
+  selectSeasonChoice,
   selectionCount,
   serveCopyWizard,
   sortedMaterialIds,
@@ -108,7 +109,7 @@ describe('copy launch — leaving the wizard', () => {
     const choice = seasonChoice();
 
     await user.type(field(TITLE_LABEL), DRAFT_TITLE);
-    await user.selectOptions(field(SEMESTER_LABEL), choice.value);
+    await selectSeasonChoice(user, choice);
 
     await user.click(screen.getByRole('link', { name: 'Отмена' }));
 
@@ -123,7 +124,7 @@ describe('copy launch — leaving the wizard', () => {
 
     expect(currentLocation()).toBe(fieldsRoute);
     expect(fieldValue(TITLE_LABEL)).toBe(DRAFT_TITLE);
-    expect(fieldValue(SEMESTER_LABEL)).toBe(choice.value);
+    expect(fieldValue(SEMESTER_LABEL)).toBe(choice.season);
     expect(fieldValue(YEAR_LABEL)).toBe(choice.year);
     expect(controller.copyPosts()).toBe(0);
     expect(nonCopyMutations(controller)).toEqual([]);

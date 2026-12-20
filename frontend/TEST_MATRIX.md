@@ -265,6 +265,21 @@ These tests cover the workspace routes, generated hooks (`createStoredFile`,
 nested `MaterialResponse.file`, `StoredFileResponse.usage_count` and
 `LaunchCopyRequest.material_ids`.
 
+### Design-reference contract suite
+
+These Playwright specs load the unpacked reference files in `frontend/design-reference/part2/` and compare elements, computed styles and geometry (no screenshot baselines).
+
+| Area | Spec file | Reference screens |
+|---|---|---|
+| Create wizard | `e2e/design/launch-create.design.spec.ts` | 01, 01b, 01c, 01d |
+| Overview and launch actions | `e2e/design/launch-overview.design.spec.ts` | 02, 03, 04, 05, 06 |
+| Launch form and design | `e2e/design/launch-form.design.spec.ts` | 07, 08, 09, 09b, 10, 11, 12 |
+| Materials and sections | `e2e/design/materials.design.spec.ts` | 13, 14, 15, 16, 17, 17b, 18, 18b, 18c, 19 |
+| Notes | `e2e/design/notes.design.spec.ts` | 20, 21, 22, 23, 24, 24b, 25 |
+| Reflection | `e2e/design/reflection.design.spec.ts` | 26, 26b, 27 |
+| Design system, tokens and responsive shell | `e2e/design/design-system.design.spec.ts` | styles.css, shell/components, breakpoints |
+
+
 ## Commands
 
 Run from `frontend/`.

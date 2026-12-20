@@ -69,6 +69,11 @@ test.describe('модули', () => {
     expect(edited.id).toBe(created.id);
     expect(edited.description).toBe(description);
     await expect(page.getByTestId(`module-card-${created.id}`).getByRole('link', { name: editedTitle })).toBeVisible();
+
+    await page
+      .getByTestId(`module-card-${String(created.id)}`)
+      .click({ position: { x: 40, y: 120 } });
+    await expect(page).toHaveURL(new RegExp(`/modules/${String(created.id)}$`));
   });
 
   test('удаляет модуль только после подтверждения с названием и описанием каскада', async ({ page }) => {

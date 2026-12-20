@@ -47,16 +47,30 @@ function fieldByAnyLabel(patterns: RegExp[]): FormControl {
   throw new Error(`no field matched ${patterns.map((pattern) => pattern.source).join(', ')}`);
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 async function findTab(name: string | RegExp): Promise<HTMLElement> {
+  const matcher =
+    typeof name === 'string' ? new RegExp(`^(?:\\d+\\.\\s*)?${escapeRegExp(name)}$`) : name;
+
   await waitFor(() => {
-    expect(screen.queryByRole('tab', { name }) ?? screen.queryByRole('link', { name })).not.toBeNull();
+    expect(screen.queryByRole('tab', { name: matcher }) ?? screen.queryByRole('link', { name: matcher })).not.toBeNull();
   });
 
-  return screen.queryByRole('tab', { name }) ?? screen.getByRole('link', { name });
+  return screen.queryByRole('tab', { name: matcher }) ?? screen.getByRole('link', { name: matcher });
 }
 
 async function clickMainTab(user: ReturnType<typeof userEvent.setup>, name: string): Promise<void> {
   await user.click(await findTab(name));
+}
+
+async function startEditing(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  await user.click(await within(main()).findByRole('button', { name: 'Редактировать' }));
+  await waitFor(() =>
+    expect(within(main()).getByRole('button', { name: 'Сохранить' })).toBeInTheDocument(),
+  );
 }
 
 async function fillControl(
@@ -134,43 +148,25 @@ async function setLearningOutcomes(
   fireEvent.change(control, { target: { value: values.join('\n') } });
 }
 
-function stageButtons(pattern: RegExp): HTMLElement[] {
-  return within(main())
-    .getAllByRole('button')
-    .filter((button) => pattern.test(button.getAttribute('aria-label') ?? button.textContent ?? ''));
-}
-
 async function addStage(
   user: ReturnType<typeof userEvent.setup>,
   activity: string,
   result: string,
 ): Promise<void> {
-  const addButton = stageButtons(/Добавить этап/i)[0];
-
-  if (!addButton) {
-    throw new Error('add-stage button is missing');
-  }
+  const addButton = within(main()).getByRole('button', { name: /^(Этап|Добавить этап)$/ });
 
   await user.click(addButton);
 
   const dialog = await screen.findByRole('dialog', { name: /этап/i });
-  const activityField = within(dialog).getByLabelText(/Студенческая активность|Активность/i);
-  const resultField = within(dialog).getByLabelText(/Промежуточный результат/i);
+  const activityField = within(dialog).getByLabelText(/Деятельность|Студенческая активность|Активность/i);
+  const resultField = within(dialog).getByLabelText(/Ожидаемый результат|Промежуточный результат/i);
 
   await user.type(activityField, activity);
   await user.type(resultField, result);
 
-  const confirm = within(dialog)
-    .getAllByRole('button')
-    .find((button) =>
-      /^(Добавить|Сохранить|Готово|Применить)( этап)?$/i.test(
-        (button.getAttribute('aria-label') ?? button.textContent ?? '').trim(),
-      ),
-    );
-
-  if (!confirm) {
-    throw new Error('stage dialog confirm button is missing');
-  }
+  const confirm = within(dialog).getByRole('button', {
+    name: /^(Добавить|Сохранить|Готово|Применить)( этап)?$/i,
+  });
 
   await user.click(confirm);
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -193,10 +189,17 @@ describe('launch design document (F04)', () => {
 
     expect(loading.closest('[role="status"]')).not.toBeNull();
 
-    for (const tab of ['Основные сведения', 'Паспорт', 'Образовательный замысел', 'Проект']) {
-      await waitFor(() =>
-        expect(screen.queryByRole('tab', { name: tab }) ?? screen.queryByRole('link', { name: tab })).not.toBeNull(),
-      );
+    for (const tab of [
+      'Основные сведения',
+      'Форма запуска',
+      'Разделы и материалы',
+      'Заметки',
+      'Рефлексия',
+      'Паспорт',
+      'Образовательный замысел',
+      'Проект',
+    ]) {
+      await findTab(tab);
     }
 
     await act(async () => {
@@ -204,8 +207,13 @@ describe('launch design document (F04)', () => {
       await gate.promise;
     });
 
-    await findTab('Паспорт');
-    expect(await screen.findByLabelText(/Аннотация/)).toHaveValue('Аннотация запуска');
+    expect(await findTab('Паспорт')).toHaveAttribute('aria-selected', 'true');
+    expect(await within(main()).findByText('Дополнительное образование')).toBeInTheDocument();
+    expect(within(main()).getByText('Студенты 2 курса')).toBeInTheDocument();
+    expect(within(main()).getByRole('button', { name: 'Редактировать' })).toBeInTheDocument();
+    expect(within(main()).queryByRole('textbox')).toBeNull();
+    expect(within(main()).queryByRole('combobox')).toBeNull();
+    expect(within(main()).queryByRole('spinbutton')).toBeNull();
     expect(controller.log.paths('PATCH')).toEqual([]);
     expect(controller.designPuts).toHaveLength(0);
     expect(controller.log.count('GET', '/launch-design/template')).toBeLessThanOrEqual(1);
@@ -219,13 +227,14 @@ describe('launch design document (F04)', () => {
     const view = renderWorkspace(formRoute());
 
     await findTab('Паспорт');
-    expect(await screen.findByLabelText(/Аннотация/)).toHaveValue('Аннотация запуска');
+    expect(await within(main()).findByText('Дополнительное образование')).toBeInTheDocument();
+    await startEditing(user);
 
     // Save the first tab before ever visiting the other two: their loaded server
     // values must not be replaced by empty, uninitialized tab drafts.
     await user.selectOptions(fieldByAnyLabel([/Тип модуля/]), 'mixed');
-    await fillControl(user, fieldByAnyLabel([/Длительность.*недел|Недель/]), '10');
-    await fillControl(user, fieldByAnyLabel([/Аннотация/]), 'Обновлённая аннотация');
+    await fillControl(user, fieldByAnyLabel([/Продолжительность.*недел|Недель/i]), '10');
+    await fillControl(user, fieldByAnyLabel([/Целевая аудитория/i]), 'Обновлённая аудитория');
     await fillControl(user, fieldByAnyLabel([/Категория/]), '');
     await user.click(saveButton());
 
@@ -236,8 +245,8 @@ describe('launch design document (F04)', () => {
       data: {
         passport: {
           module_type: 'mixed',
-          annotation: 'Обновлённая аннотация',
-          target_audience: BASE_DESIGN.passport?.target_audience,
+          annotation: BASE_DESIGN.passport?.annotation,
+          target_audience: 'Обновлённая аудитория',
           duration_weeks: 10,
           duration_academic_hours: BASE_DESIGN.passport?.duration_academic_hours,
           delivery_format: BASE_DESIGN.passport?.delivery_format,
@@ -262,7 +271,8 @@ describe('launch design document (F04)', () => {
 
     // Concept: edit text and two ordered learning outcomes.
     await clickMainTab(user, 'Образовательный замысел');
-    await fillControl(user, fieldByAnyLabel([/^Цель|Цель обучения/]), 'Новая цель запуска');
+    await startEditing(user);
+    await fillControl(user, fieldByAnyLabel([/^(Образовательная цель|Цель обучения)$/]), 'Новая цель запуска');
     await setLearningOutcomes(user, ['Яблоко — первый результат', 'Абрикос — второй результат']);
     await user.click(saveButton());
 
@@ -272,8 +282,8 @@ describe('launch design document (F04)', () => {
       data: {
         passport: {
           module_type: 'mixed',
-          annotation: 'Обновлённая аннотация',
-          target_audience: BASE_DESIGN.passport?.target_audience,
+          annotation: BASE_DESIGN.passport?.annotation,
+          target_audience: 'Обновлённая аудитория',
           duration_weeks: 10,
           duration_academic_hours: BASE_DESIGN.passport?.duration_academic_hours,
           delivery_format: BASE_DESIGN.passport?.delivery_format,
@@ -295,18 +305,18 @@ describe('launch design document (F04)', () => {
     // Project: nullable partner cleared to null, work format changed, stage modal
     // cancel cancels without changing data, then confirming adds an ordered stage.
     await clickMainTab(user, 'Проект');
-    await fillControl(user, fieldByAnyLabel([/Партн[её]р/]), '');
-    await user.selectOptions(fieldByAnyLabel([/Формат работы/]), 'team');
+    await startEditing(user);
+    await fillControl(user, fieldByAnyLabel([/Партн[её]р/i]), '');
+    await user.selectOptions(fieldByAnyLabel([/Формат работы/i]), 'team');
 
-    const editStage = stageButtons(/Редактировать.*этап|Изменить.*этап/i)[0];
+    await user.click(within(main()).getByRole('button', { name: 'Меню этапа 1' }));
+    const stageMenu = await screen.findByRole('menu');
+    await user.click(
+      within(stageMenu).getByRole('menuitem', { name: 'Редактировать этап' }),
+    );
 
-    if (!editStage) {
-      throw new Error('edit-stage control is missing');
-    }
-
-    await user.click(editStage);
     const cancelDialog = await screen.findByRole('dialog', { name: /этап/i });
-    const activity = within(cancelDialog).getByLabelText(/Студенческая активность|Активность/i);
+    const activity = within(cancelDialog).getByLabelText(/Деятельность|Студенческая активность|Активность/i);
     await user.clear(activity);
     await user.type(activity, 'Отменённое изменение этапа');
     await user.click(within(cancelDialog).getByRole('button', { name: 'Отмена' }));
@@ -323,8 +333,8 @@ describe('launch design document (F04)', () => {
       data: {
         passport: {
           module_type: 'mixed',
-          annotation: 'Обновлённая аннотация',
-          target_audience: BASE_DESIGN.passport?.target_audience,
+          annotation: BASE_DESIGN.passport?.annotation,
+          target_audience: 'Обновлённая аудитория',
           duration_weeks: 10,
           duration_academic_hours: BASE_DESIGN.passport?.duration_academic_hours,
           delivery_format: BASE_DESIGN.passport?.delivery_format,
@@ -371,12 +381,14 @@ describe('launch design document (F04)', () => {
     renderWorkspace(formRoute());
     await findTab('Паспорт');
 
-    expect(await screen.findByLabelText(/Аннотация/)).toHaveValue('Обновлённая аннотация');
-    expect(fieldByAnyLabel([/Тип модуля/])).toHaveValue('mixed');
-    expect(fieldByAnyLabel([/Длительность.*недел|Недель/])).toHaveValue(10);
+    expect(await within(main()).findByText('Обновлённая аудитория')).toBeInTheDocument();
+    await startEditing(user);
+    expect(fieldByAnyLabel([/Тип модуля/i])).toHaveValue('mixed');
+    expect(fieldByAnyLabel([/Продолжительность.*недел|Недель/i])).toHaveValue(10);
+    expect(fieldByAnyLabel([/Целевая аудитория/i])).toHaveValue('Обновлённая аудитория');
 
     await clickMainTab(user, 'Образовательный замысел');
-    expect(fieldByAnyLabel([/^Цель|Цель обучения/])).toHaveValue('Новая цель запуска');
+    expect(fieldByAnyLabel([/^(Образовательная цель|Цель обучения)$/])).toHaveValue('Новая цель запуска');
 
     const reloadedOutcomes = learningOutcomeControls();
 
@@ -384,8 +396,8 @@ describe('launch design document (F04)', () => {
     expect(reloadedOutcomes[1]).toHaveValue('Абрикос — второй результат');
 
     await clickMainTab(user, 'Проект');
-    expect(fieldByAnyLabel([/Партн[её]р/])).toHaveValue('');
-    expect(fieldByAnyLabel([/Формат работы/])).toHaveValue('team');
+    expect(fieldByAnyLabel([/Партн[её]р/i])).toHaveValue('');
+    expect(fieldByAnyLabel([/Формат работы/i])).toHaveValue('team');
     expect(main()).toHaveTextContent('Финальная защита');
     expect(main()).toHaveTextContent('Презентация решения');
   });
@@ -397,17 +409,22 @@ describe('launch design document (F04)', () => {
     renderWorkspace(formRoute());
 
     await findTab('Паспорт');
-    expect(await screen.findByLabelText(/Аннотация/)).toHaveValue('');
-    expect(fieldByAnyLabel([/Категория/])).toHaveValue('');
+    expect(await within(main()).findByRole('button', { name: 'Редактировать' })).toBeInTheDocument();
+    expect(within(main()).queryByRole('textbox')).toBeNull();
     expect(controller.designPuts).toHaveLength(0);
 
-    await fillControl(user, fieldByAnyLabel([/Аннотация/]), 'Только аннотация');
+    await startEditing(user);
+    expect(fieldByAnyLabel([/Категория/])).toHaveValue('');
+    expect(fieldByAnyLabel([/Целевая аудитория/i])).toHaveValue('');
+    expect(controller.designPuts).toHaveLength(0);
+
+    await fillControl(user, fieldByAnyLabel([/Категория/]), 'Только категория');
     await user.click(saveButton());
 
     await waitFor(() => expect(controller.designPuts).toHaveLength(1));
     expect(controller.designPuts[0]?.body).toEqual({
       template_version: 1,
-      data: { passport: { annotation: 'Только аннотация' } },
+      data: { passport: { category: 'Только категория' } },
     });
     expect(controller.log.paths('PATCH')).toEqual([]);
   });
@@ -420,11 +437,11 @@ describe('launch design document (F04)', () => {
 
     renderWorkspace(formRoute());
     await findTab('Паспорт');
-    await screen.findByLabelText(/Аннотация/);
+    await startEditing(user);
 
-    const weeks = fieldByAnyLabel([/Длительность.*недел|Недель/]);
-    const hours = fieldByAnyLabel([/Длительность.*час|Академических часов/]);
-    const capacity = fieldByAnyLabel([/Планируемая вместимость|Вместимость/]);
+    const weeks = fieldByAnyLabel([/Продолжительность.*недел|Недель/i]);
+    const hours = fieldByAnyLabel([/Объём.*час|Длительность.*час/i]);
+    const capacity = fieldByAnyLabel([/Плановая вместимость|Планируемая вместимость|Вместимость/i]);
 
     fireEvent.change(weeks, { target: { value: '0' } });
     fireEvent.change(hours, { target: { value: '0' } });
@@ -483,17 +500,17 @@ describe('launch design document (F04)', () => {
 
     renderWorkspace(formRoute());
     await findTab('Паспорт');
-    await screen.findByLabelText(/Аннотация/);
+    await startEditing(user);
 
-    await fillControl(user, fieldByAnyLabel([/Длительность.*недел|Недель/]), '9');
-    await fillControl(user, fieldByAnyLabel([/Аннотация/]), 'Черновик при ошибке сервера');
+    await fillControl(user, fieldByAnyLabel([/Продолжительность.*недел|Недель/i]), '9');
+    await fillControl(user, fieldByAnyLabel([/Целевая аудитория/i]), 'Черновик при ошибке сервера');
     await user.click(saveButton());
 
     expect(await screen.findByRole('alert')).toBeInTheDocument();
-    expect(fieldByAnyLabel([/Длительность.*недел|Недель/])).toHaveValue(9);
-    expect(fieldByAnyLabel([/Аннотация/])).toHaveValue('Черновик при ошибке сервера');
+    expect(fieldByAnyLabel([/Продолжительность.*недел|Недель/i])).toHaveValue(9);
+    expect(fieldByAnyLabel([/Целевая аудитория/i])).toHaveValue('Черновик при ошибке сервера');
     expect(currentLocation()).toBe(formRoute());
-    expect(controller.design(LAUNCH_ID)?.data.passport?.annotation).toBe('Аннотация запуска');
+    expect(controller.design(LAUNCH_ID)?.data.passport?.target_audience).toBe('Студенты 2 курса');
     expect(controller.log.paths('PATCH')).toEqual([]);
   });
 
@@ -523,15 +540,15 @@ describe('launch design document (F04)', () => {
 
     renderWorkspace(formRoute());
     await findTab('Паспорт');
-    await screen.findByLabelText(/Аннотация/);
+    await startEditing(user);
 
-    await fillControl(user, fieldByAnyLabel([/Аннотация/]), 'Черновик после отказа сохранения');
+    await fillControl(user, fieldByAnyLabel([/Целевая аудитория/i]), 'Черновик после отказа сохранения');
     await user.click(saveButton());
 
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(await screen.findByRole('alert')).toHaveTextContent('Сохранение формы временно недоступно');
-    expect(fieldByAnyLabel([/Аннотация/])).toHaveValue('Черновик после отказа сохранения');
-    expect(controller.design(LAUNCH_ID)?.data.passport?.annotation).toBe('Аннотация запуска');
+    expect(fieldByAnyLabel([/Целевая аудитория/i])).toHaveValue('Черновик после отказа сохранения');
+    expect(controller.design(LAUNCH_ID)?.data.passport?.target_audience).toBe('Студенты 2 курса');
     expect(currentLocation()).toBe(formRoute());
 
     await user.click(retryOrSaveButton());
@@ -540,7 +557,7 @@ describe('launch design document (F04)', () => {
     expect(puts[0]).toEqual(puts[1]);
     expect(puts[1]).toMatchObject({
       template_version: 1,
-      data: { passport: { annotation: 'Черновик после отказа сохранения' } },
+      data: { passport: { target_audience: 'Черновик после отказа сохранения' } },
     });
     expect(controller.log.paths('POST')).toEqual([]);
     expect(controller.log.paths('PATCH')).toEqual([]);
@@ -558,13 +575,16 @@ describe('launch design document (F04)', () => {
 
     renderWorkspace(formRoute());
     await findTab('Паспорт');
-    await screen.findByLabelText(/Аннотация/);
+    await startEditing(user);
 
-    await fillControl(user, fieldByAnyLabel([/Аннотация/]), 'Аннотация для версии шаблона');
+    await fillControl(user, fieldByAnyLabel([/Целевая аудитория/i]), 'Аудитория для версии шаблона');
     await user.click(saveButton());
 
     await waitFor(() => expect(controller.designPuts).toHaveLength(1));
     expect(controller.designPuts[0]?.body.template_version).toBe(1);
+    expect(controller.designPuts[0]?.body).toMatchObject({
+      data: { passport: { target_audience: 'Аудитория для версии шаблона' } },
+    });
     expect(controller.log.paths('PATCH')).toEqual([]);
     expect(controller.log.paths('PUT')).toEqual([`/launches/${String(LAUNCH_ID)}/design`]);
   });

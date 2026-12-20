@@ -193,7 +193,8 @@ describe('route guard', () => {
     await user.type(screen.getByLabelText('Пароль'), 'Secret123');
     await user.click(screen.getByRole('button', { name: 'Войти' }));
 
-    expect(await screen.findByRole('link', { name: 'Паспорт' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Редактировать' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /1\. Паспорт/ })).toBeInTheDocument();
     expect(currentRouterLocation()).toBe(target);
     expect(currentRouterLocation()).toBe(paths.launchForm(MODULE_ID, LAUNCH_ID));
   });

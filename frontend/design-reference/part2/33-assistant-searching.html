@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ассистент — Поиск — Модуль</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <a class="brand" href="index.html">
+        <img class="brand-logo" src="assets/d464ab7d68f58f93.svg" alt="Модуль" />
+        <span class="brand-name">Модуль</span>
+      </a>
+      <div class="account">
+        <span class="account-name">a_shorokhov</span>
+        <div class="avatar">АШ</div>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <aside class="sidebar">
+        <a class="nav-item" href="03-launch-overview.html">
+          <img src="assets/icon-folder-muted.svg" alt="" />
+          <span>Модули</span>
+        </a>
+        <a class="nav-item" href="29-library.html">
+          <img src="assets/3be3ab4a6b8653ad.svg" alt="" />
+          <span>Библиотека</span>
+        </a>
+        <a class="nav-item is-selected" href="32-assistant-welcome.html">
+          <img src="assets/icon-assistant-active.svg" alt="" />
+          <span>Ассистент</span>
+        </a>
+      </aside>
+
+      <main class="main-content assistant-shell">
+        <div class="assistant-top-bar">
+          <a class="btn btn-primary" href="32-assistant-welcome.html">
+            <img src="assets/a53ce8be3ed4a403.svg" alt="" />
+            <span>Новый диалог</span>
+          </a>
+        </div>
+
+        <div class="assistant-center">
+          <div class="assistant-messages">
+            <div class="user-bubble-row">
+              <div class="user-bubble">Какие требования к защите MVP и какие были трудности?</div>
+            </div>
+            <div class="assistant-reply">
+              <div class="assistant-reply-header">
+                <img src="assets/d464ab7d68f58f93.svg" alt="" />
+                <span>Ассистент</span>
+              </div>
+              <a class="assistant-searching-text" href="34-assistant-answer.html">Ищу по материалам...</a>
+            </div>
+          </div>
+        </div>
+        <div class="assistant-composer-wrap">
+          <div class="assistant-composer">
+            <div class="composer-scope-row">
+              <button type="button" class="scope-trigger">
+                <img src="assets/icon-folder-muted.svg" alt="" />
+                <span>Вайб-кодинг и AI-разработка</span>
+                <img src="assets/icon-caret-up.svg" alt="" />
+              </button>
+              <a class="scope-trigger" href="32-assistant-welcome.html">
+                <img src="assets/icon-layers.svg" alt="" />
+                <span>Запуск 2</span>
+                <img src="assets/icon-caret-up.svg" alt="" />
+              </a>
+            </div>
+            <div class="composer-input-card">
+              <textarea rows="2" placeholder="Спросите что-нибудь по содержимому модулей..."></textarea>
+              <div class="composer-send-row">
+                <a class="composer-send-btn" href="34-assistant-answer.html" aria-label="Отправить">
+                  <img src="assets/icon-arrow-right.svg" alt="" />
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+  </div>
+</body>
+</html>

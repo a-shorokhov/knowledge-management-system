@@ -1,5 +1,11 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 
+import closeIcon from '../../assets/icon-close-w4.svg';
+import downloadIcon from '../../assets/icon-download-w4.svg';
+import fileIcon from '../../assets/icon-file-w4.svg';
+import searchMutedIcon from '../../assets/icon-search-muted-w4.svg';
+import uploadDarkIcon from '../../assets/icon-upload-dark-w4.svg';
+import uploadWhiteIcon from '../../assets/icon-upload-white-w4.svg';
 import { useAppDispatch } from '../../hooks';
 import {
   kmsApi,
@@ -19,14 +25,14 @@ import {
   type MaterialUpdateRequest,
   type SectionResponse,
 } from '../../redux/api';
+import { classNames } from '../../utils/classNames';
 import { normalizeApiError } from '../../utils/errors';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { useLaunchWorkspace } from '../LaunchWorkspace';
 import { ResourceActions } from '../ResourceActions';
 import { StatusNotice } from '../StatusNotice';
-import { Button, SelectField, TextAreaField, TextField } from '../ui';
+import { Icon, SelectField, TextAreaField, TextField } from '../ui';
 import {
-  MATERIAL_KIND_LABELS,
   MATERIAL_KIND_OPTIONS,
   MAX_UPLOAD_BYTES,
   formatFileSize,
@@ -38,7 +44,7 @@ import styles from './WorkspaceContent.module.scss';
 
 type SectionFormState = { mode: 'create' } | { mode: 'edit'; section: SectionResponse };
 type MaterialFormState =
-  | { mode: 'create' }
+  | { mode: 'create'; sectionId?: number }
   | { mode: 'edit'; material: MaterialResponse };
 
 function focusTriggerOrDefault(selector: string, fallbackSelector: string): () => HTMLElement | null {
@@ -172,13 +178,22 @@ function SectionFormDialog({ state, launchId, onClose, fallbackFocus }: SectionF
           required
         />
         {errorAlert(formError)}
-        <div className={styles.actions}>
-          <Button variant="ghost" onClick={handleClose} disabled={submitting}>
+        <div className={styles.modalFooter}>
+          <button
+            type="button"
+            className={classNames(styles.button, styles.ghost)}
+            onClick={handleClose}
+            disabled={submitting}
+          >
             Отмена
-          </Button>
-          <Button type="submit" disabled={submitting}>
+          </button>
+          <button
+            type="submit"
+            className={classNames(styles.button, styles.primary)}
+            disabled={submitting}
+          >
             {editing ? 'Сохранить' : 'Создать'}
-          </Button>
+          </button>
         </div>
       </form>
     </WorkspaceDialog>
@@ -188,11 +203,18 @@ function SectionFormDialog({ state, launchId, onClose, fallbackFocus }: SectionF
 interface DeleteSectionDialogProps {
   section: SectionResponse;
   launchId: number;
+  materialCount: number;
   onClose: () => void;
   fallbackFocus?: () => HTMLElement | null;
 }
 
-function DeleteSectionDialog({ section, launchId, onClose, fallbackFocus }: DeleteSectionDialogProps) {
+function DeleteSectionDialog({
+  section,
+  launchId,
+  materialCount,
+  onClose,
+  fallbackFocus,
+}: DeleteSectionDialogProps) {
   const dispatch = useAppDispatch();
   const [deleteSection, deleteState] = useDeleteSectionMutation();
   const [error, setError] = useState<string | null>(null);
@@ -224,30 +246,50 @@ function DeleteSectionDialog({ section, launchId, onClose, fallbackFocus }: Dele
     }
   }
 
+  function handleClose() {
+    if (pending) {
+      return;
+    }
+
+    setError(null);
+    onClose();
+  }
+
   return (
-    <ConfirmDialog
-      open
-      title={`Удалить раздел «${section.title}»?`}
-      description={
-        <>
-          <p>
-            Материалы этого раздела будут удалены. Заметки сохранятся — ссылки на раздел и
-            материалы будут очищены. Файлы останутся в библиотеке и не удалятся.
-          </p>
-          {error ? <p role="alert">{error}</p> : null}
-        </>
-      }
-      confirmLabel="Удалить раздел"
+    <WorkspaceDialog
+      title="Удалить раздел?"
       pending={pending}
-      onConfirm={() => void confirm()}
-      onCancel={() => {
-        if (!pending) {
-          setError(null);
-          onClose();
-        }
-      }}
+      onClose={handleClose}
       fallbackFocus={fallbackFocus}
-    />
+    >
+      <p className={styles.modalDescription}>
+        {`Раздел «${section.title}» и все привязанные к нему материалы (${String(materialCount)}) будут удалены из этого запуска. Заметки сохранятся — ссылки на раздел и материалы будут очищены. Файлы останутся в библиотеке и не удалятся.`}
+      </p>
+      {error ? (
+        <p className={styles.formError} role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className={styles.modalFooter}>
+        <button
+          type="button"
+          className={classNames(styles.button, styles.ghost)}
+          onClick={handleClose}
+          disabled={pending}
+        >
+          Отмена
+        </button>
+        <button
+          type="button"
+          className={classNames(styles.button, styles.dangerOutline)}
+          onClick={() => void confirm()}
+          disabled={pending}
+        >
+          <Icon name="delete" className={styles.buttonIcon} />
+          <span>Удалить раздел</span>
+        </button>
+      </div>
+    </WorkspaceDialog>
   );
 }
 
@@ -268,13 +310,18 @@ function MaterialFormDialog({
 }: MaterialFormDialogProps) {
   const dispatch = useAppDispatch();
   const editing = state.mode === 'edit' ? state.material : null;
-  const validInitialSection =
-    editing && editing.section_id !== null && sections.some((section) => section.id === editing.section_id)
-      ? String(editing.section_id)
-      : '';
+  const initialSectionValue =
+    state.mode === 'edit'
+      ? state.material.section_id !== null &&
+        sections.some((section) => section.id === state.material.section_id)
+        ? String(state.material.section_id)
+        : ''
+      : state.sectionId !== undefined && sections.some((section) => section.id === state.sectionId)
+        ? String(state.sectionId)
+        : '';
   const [title, setTitle] = useState(editing?.title ?? '');
   const [kind, setKind] = useState<MaterialResponse['kind']>(editing?.kind ?? 'plan');
-  const [sectionId, setSectionId] = useState(validInitialSection);
+  const [sectionId, setSectionId] = useState(initialSectionValue);
   const [description, setDescription] = useState(editing?.description ?? '');
   const [file, setFile] = useState<File | null>(null);
   const [stagedUploadId, setStagedUploadId] = useState<number | null>(null);
@@ -284,6 +331,7 @@ function MaterialFormDialog({
   const [invalidAttempt, setInvalidAttempt] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const pendingRef = useRef(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const fileId = useId();
   const fileErrorId = `${fileId}-error`;
   const fileHintId = `${fileId}-hint`;
@@ -451,6 +499,13 @@ function MaterialFormDialog({
     value: String(section.id),
     label: section.title,
   }));
+  const describedBy = [fileError ? fileErrorId : null, fileHintId].filter(Boolean).join(' ');
+
+  function handleFileChange(selected: File | null) {
+    setFile(selected);
+    setStagedUploadId(null);
+    setFileError(undefined);
+  }
 
   return (
     <WorkspaceDialog
@@ -459,8 +514,89 @@ function MaterialFormDialog({
       onClose={handleClose}
       fallbackFocus={fallbackFocus}
       focusInvalidToken={invalidAttempt > 0 ? invalidAttempt : formError}
+      wide
     >
       <form className={styles.form} onSubmit={(event) => void handleSubmit(event)} noValidate>
+        {editing ? null : (
+          <div className={styles.segmentedTabs} role="tablist" aria-label="Способ загрузки">
+            <span className={styles.segmentedTabActive} role="tab" aria-selected="true">
+              <img className={styles.segmentedTabIcon} src={uploadDarkIcon} alt="" aria-hidden="true" />
+              <span>С компьютера</span>
+            </span>
+          </div>
+        )}
+
+        {editing ? (
+          <div className={styles.fileField}>
+            <span className={styles.fieldLabel}>Текущий файл</span>
+            <div className={styles.uploadedFilePill}>
+              <div className={styles.uploadedFileLeft}>
+                <img className={styles.uploadedFileIcon} src={fileIcon} alt="" aria-hidden="true" />
+                <span className={styles.uploadedFileName}>{editing.file.original_filename}</span>
+                <span className={styles.uploadedFileSize}>
+                  {formatFileSize(editing.file.size_bytes)}
+                </span>
+              </div>
+              <button
+                type="button"
+                className={classNames(styles.button, styles.secondary, styles.small)}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                Заменить файл
+              </button>
+            </div>
+            <label className="visually-hidden" htmlFor={fileId}>
+              Файл
+            </label>
+            <input
+              ref={fileInputRef}
+              id={fileId}
+              className="visually-hidden"
+              type="file"
+              aria-invalid={fileError ? true : undefined}
+              aria-describedby={describedBy}
+              onChange={(event) => handleFileChange(event.target.files?.[0] ?? null)}
+            />
+            {file ? <p className={styles.currentFile}>Выбран файл: {file.name}</p> : null}
+            <p id={fileHintId} className="visually-hidden">
+              PDF, DOCX, PPTX, XLSX, TXT, CSV, PNG, JPG • до 25 МБ
+            </p>
+            {fileError ? (
+              <p id={fileErrorId} className={styles.fieldError} role="alert">
+                {fileError}
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <div className={styles.fileField}>
+            <label className={styles.fieldLabel} htmlFor={fileId}>
+              Файл
+            </label>
+            <input
+              ref={fileInputRef}
+              id={fileId}
+              className={styles.fileInput}
+              type="file"
+              aria-invalid={fileError ? true : undefined}
+              aria-describedby={describedBy}
+              onChange={(event) => handleFileChange(event.target.files?.[0] ?? null)}
+            />
+            {file ? (
+              <p className={styles.currentFile}>
+                Выбран файл: {file.name} ({formatFileSize(file.size)})
+              </p>
+            ) : null}
+            <p id={fileHintId} className={styles.hint}>
+              PDF, DOCX, PPTX, XLSX, TXT, CSV, PNG, JPG • до 25 МБ
+            </p>
+            {fileError ? (
+              <p id={fileErrorId} className={styles.fieldError} role="alert">
+                {fileError}
+              </p>
+            ) : null}
+          </div>
+        )}
+
         <TextField
           label="Название материала"
           name="materialTitle"
@@ -472,69 +608,45 @@ function MaterialFormDialog({
           error={titleError}
           required
         />
-        <div className={styles.formGrid}>
-          <SelectField
-            label="Вид материала"
-            name="kind"
-            options={MATERIAL_KIND_OPTIONS}
-            value={kind}
-            onChange={(event) => setKind(event.target.value as MaterialResponse['kind'])}
-          />
-          <SelectField
-            label="Раздел"
-            name="sectionId"
-            options={sectionOptions}
-            placeholder="Без раздела"
-            value={sectionId}
-            onChange={(event) => setSectionId(event.target.value)}
-          />
-        </div>
+        <SelectField
+          label="Раздел"
+          name="sectionId"
+          options={sectionOptions}
+          placeholder="Без раздела"
+          value={sectionId}
+          onChange={(event) => setSectionId(event.target.value)}
+        />
+        <SelectField
+          label="Вид материала"
+          name="kind"
+          options={MATERIAL_KIND_OPTIONS}
+          value={kind}
+          onChange={(event) => setKind(event.target.value as MaterialResponse['kind'])}
+        />
         <TextAreaField
-          label="Описание материала"
+          label="Описание"
           name="description"
           value={description}
+          placeholder="Краткая заметка о материале..."
           onChange={(event) => setDescription(event.target.value)}
         />
-        <div className={styles.fileField}>
-          <label className={styles.label} htmlFor={fileId}>
-            Файл
-          </label>
-          {editing ? (
-            <p className={styles.currentFile}>
-              Текущий файл: {editing.file.original_filename} ({formatFileSize(editing.file.size_bytes)})
-            </p>
-          ) : null}
-          <input
-            id={fileId}
-            className={styles.fileInput}
-            type="file"
-            aria-invalid={fileError ? true : undefined}
-            aria-describedby={[fileError ? fileErrorId : null, fileHintId].filter(Boolean).join(' ')}
-            onChange={(event) => {
-              const selected = event.target.files?.[0] ?? null;
-              setFile(selected);
-              setStagedUploadId(null);
-              setFileError(undefined);
-            }}
-          />
-          {file ? <p className={styles.currentFile}>Выбран файл: {file.name}</p> : null}
-          <p id={fileHintId} className={styles.hint}>
-            Максимум 25 МБ
-          </p>
-          {fileError ? (
-            <p id={fileErrorId} className={styles.fieldError} role="alert">
-              {fileError}
-            </p>
-          ) : null}
-        </div>
         {errorAlert(formError)}
-        <div className={styles.actions}>
-          <Button variant="ghost" onClick={handleClose} disabled={submitting}>
+        <div className={styles.modalFooter}>
+          <button
+            type="button"
+            className={classNames(styles.button, styles.ghost)}
+            onClick={handleClose}
+            disabled={submitting}
+          >
             Отмена
-          </Button>
-          <Button type="submit" disabled={submitting}>
+          </button>
+          <button
+            type="submit"
+            className={classNames(styles.button, styles.primary)}
+            disabled={submitting}
+          >
             {editing ? 'Сохранить' : 'Загрузить'}
-          </Button>
+          </button>
         </div>
       </form>
     </WorkspaceDialog>
@@ -645,20 +757,20 @@ function MaterialRow({
 
   return (
     <li className={styles.materialRow} data-testid={`material-row-${String(material.id)}`}>
-      <div className={styles.rowBody}>
-        <p className={styles.rowTitle}>{material.title}</p>
-        <p className={styles.meta}>
-          <span>{MATERIAL_KIND_LABELS[material.kind]}</span>
+      <div className={styles.materialRowInfo}>
+        <img className={styles.materialRowIcon} src={fileIcon} alt="" aria-hidden="true" />
+        <span className={styles.materialRowName}>{material.title}</span>
+        <span className={styles.materialRowMeta}>
           <span>{material.file.original_filename}</span>
-          <span>{formatFileSize(material.file.size_bytes)}</span>
-        </p>
-        {material.description ? <p className={styles.rowText}>{material.description}</p> : null}
-        {downloadError ? (
-          <p className={styles.formError} role="alert">
-            {downloadError}
-          </p>
-        ) : null}
+          {' • '}
+          {formatFileSize(material.file.size_bytes)}
+        </span>
       </div>
+      {downloadError ? (
+        <p className={styles.formError} role="alert">
+          {downloadError}
+        </p>
+      ) : null}
       <ResourceActions
         triggerLabel={`Меню материала ${material.title}`}
         testId={`material-menu-${String(material.id)}`}
@@ -669,7 +781,8 @@ function MaterialRow({
           className={styles.menuItem}
           onClick={() => void handleDownload()}
         >
-          Скачать
+          <img className={styles.menuIcon} src={downloadIcon} alt="" aria-hidden="true" />
+          <span>Скачать</span>
         </button>
         <button
           type="button"
@@ -677,16 +790,18 @@ function MaterialRow({
           className={styles.menuItem}
           onClick={() => onEdit(material)}
         >
-          Редактировать
+          <Icon name="edit" className={styles.menuIcon} />
+          <span>Редактировать</span>
         </button>
-        <div className={styles.menuItem} role="separator" aria-hidden="true" />
+        <div className={styles.menuDivider} role="separator" />
         <button
           type="button"
           role="menuitem"
           className={styles.menuItemDanger}
           onClick={() => onDelete(material)}
         >
-          Удалить материал
+          <Icon name="delete" className={styles.menuIcon} />
+          <span>Удалить материал</span>
         </button>
       </ResourceActions>
     </li>
@@ -707,6 +822,8 @@ export function MaterialsWorkspace() {
   const [deleteMaterialTarget, setDeleteMaterialTarget] = useState<MaterialResponse | null>(null);
 
   const loading = sectionsQuery.isLoading || materialsQuery.isLoading;
+  const sectionsLoaded = sectionsQuery.data !== undefined;
+  const materialsLoaded = materialsQuery.data !== undefined;
   const sectionsError = sectionsQuery.error ? normalizeApiError(sectionsQuery.error) : null;
   const materialsError = materialsQuery.error ? normalizeApiError(materialsQuery.error) : null;
 
@@ -743,7 +860,26 @@ export function MaterialsWorkspace() {
 
   const hasSearch = search.trim() !== '';
   const noResults = hasSearch && filteredMaterials.length === 0;
-  const totalEmpty = allMaterials.length === 0;
+  const launchEmpty = sections.length === 0 && allMaterials.length === 0;
+  const deleteSectionMaterialCount = deleteSectionTarget
+    ? allMaterials.filter((material) => material.section_id === deleteSectionTarget.id).length
+    : 0;
+  const showEmptyState =
+    !loading &&
+    !sectionsError &&
+    !materialsError &&
+    sectionsLoaded &&
+    materialsLoaded &&
+    launchEmpty &&
+    !hasSearch;
+  const showNoResults =
+    !loading &&
+    !sectionsError &&
+    !materialsError &&
+    sectionsLoaded &&
+    materialsLoaded &&
+    noResults;
+  const showSections = sectionsLoaded && !noResults && !launchEmpty;
 
   function resetSearch() {
     setSearch('');
@@ -752,24 +888,7 @@ export function MaterialsWorkspace() {
 
   return (
     <div className={styles.page} data-testid="launch-materials-page">
-      <div className={styles.pageHeader}>
-        <h2 className={styles.pageTitle}>Разделы и материалы</h2>
-        <div className={styles.toolbarGroup}>
-          <Button
-            variant="secondary"
-            data-testid="add-section"
-            onClick={() => setSectionDialog({ mode: 'create' })}
-          >
-            Добавить раздел
-          </Button>
-          <Button
-            data-testid="upload-material"
-            onClick={() => setMaterialDialog({ mode: 'create' })}
-          >
-            Загрузить материал
-          </Button>
-        </div>
-      </div>
+      <h2 className="visually-hidden">Разделы и материалы</h2>
 
       {loading ? <StatusNotice title="Загрузка разделов и материалов…" /> : null}
 
@@ -797,39 +916,124 @@ export function MaterialsWorkspace() {
         </StatusNotice>
       ) : null}
 
-      <div className={styles.toolbar}>
-        <div className={styles.searchWrap}>
-          <input
-            ref={searchRef}
-            className={styles.searchInput}
-            type="search"
-            aria-label="Поиск материалов"
-            placeholder="Поиск материалов..."
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
+      {loading ? null : (
+        <div className={styles.toolbar}>
+          <div
+            className={classNames(
+              styles.searchWrap,
+              hasSearch && styles.searchWrapFilled,
+              launchEmpty && !hasSearch && styles.searchWrapMuted,
+            )}
+          >
+            <img className={styles.searchIcon} src={searchMutedIcon} alt="" aria-hidden="true" />
+            <input
+              ref={searchRef}
+              className={styles.searchInput}
+              type="search"
+              aria-label="Поиск материалов"
+              placeholder="Поиск..."
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            {hasSearch ? (
+              <button
+                type="button"
+                className={styles.searchClear}
+                aria-label="Очистить"
+                onClick={resetSearch}
+              >
+                <img className={styles.searchClearIcon} src={closeIcon} alt="" aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+          <div className={styles.toolbarActions}>
+            <button
+              type="button"
+              className={classNames(styles.button, styles.secondary)}
+              data-testid="add-section"
+              onClick={() => setSectionDialog({ mode: 'create' })}
+            >
+              <Icon name="plusDark" className={styles.buttonIcon} />
+              <span>Добавить раздел</span>
+            </button>
+            <button
+              type="button"
+              className={classNames(styles.button, styles.primary)}
+              data-testid="upload-material"
+              onClick={() => setMaterialDialog({ mode: 'create' })}
+            >
+              <img className={styles.buttonIcon} src={uploadWhiteIcon} alt="" aria-hidden="true" />
+              <span>Загрузить материал</span>
+            </button>
+          </div>
         </div>
-        {hasSearch ? (
-          <Button variant="ghost" onClick={resetSearch}>
+      )}
+
+      {showEmptyState ? (
+        <section
+          className={styles.emptyStateBox}
+          data-testid="materials-empty-state"
+        >
+          <div className={styles.emptyStateIcon}>
+            <Icon name="folder" className={styles.emptyStateIconAsset} />
+          </div>
+          <h2 className={styles.emptyStateTitle}>Разделов и материалов пока нет</h2>
+          <p className={styles.emptyStateDesc}>
+            Добавьте разделы по неделям или сразу загрузите файлы для запуска.
+          </p>
+          <div className={styles.emptyStateActions}>
+            <a
+              href="#new-section"
+              className={classNames(styles.button, styles.secondary)}
+              onClick={(event) => {
+                event.preventDefault();
+                setSectionDialog({ mode: 'create' });
+              }}
+            >
+              <Icon name="plusDark" className={styles.buttonIcon} />
+              <span>Добавить раздел</span>
+            </a>
+            <a
+              href="#upload-material"
+              className={classNames(styles.button, styles.primary)}
+              onClick={(event) => {
+                event.preventDefault();
+                setMaterialDialog({ mode: 'create' });
+              }}
+            >
+              <img className={styles.buttonIcon} src={uploadWhiteIcon} alt="" aria-hidden="true" />
+              <span>Загрузить материал</span>
+            </a>
+          </div>
+        </section>
+      ) : null}
+
+      {showNoResults ? (
+        <section
+          className={styles.emptyStateBox}
+          data-testid="materials-empty-state"
+        >
+          <div className={styles.emptyStateIcon}>
+            <Icon name="search" className={styles.emptyStateIconAsset} />
+          </div>
+          <h2 className={styles.emptyStateTitle}>Ничего не найдено</h2>
+          <p className={styles.emptyStateDesc}>
+            По запросу «{search.trim()}» материалы не найдены.
+            <br />
+            Попробуйте изменить запрос или сбросить поиск.
+          </p>
+          <button
+            type="button"
+            className={classNames(styles.button, styles.secondary)}
+            onClick={resetSearch}
+          >
             Сбросить поиск
-          </Button>
-        ) : null}
-      </div>
-
-      {!loading && materialsQuery.data !== undefined && totalEmpty && !materialsError ? (
-        <div className={styles.emptyState}>
-          <p className={styles.emptyText}>Пока нет материалов. Загрузите первый материал запуска.</p>
-        </div>
+          </button>
+        </section>
       ) : null}
 
-      {noResults ? (
-        <div className={styles.emptyState}>
-          <p className={styles.emptyText}>Ничего не найдено по запросу «{search.trim()}».</p>
-        </div>
-      ) : null}
-
-      {sectionsQuery.data !== undefined || materialsQuery.data !== undefined ? (
-        <div className={styles.stack}>
+      {showSections ? (
+        <div className={styles.sectionsStack}>
           {sections.map((section) => {
             const sectionMaterials = materialsBySection.get(section.id) ?? [];
 
@@ -840,35 +1044,46 @@ export function MaterialsWorkspace() {
                 data-testid={`section-card-${String(section.id)}`}
               >
                 <div className={styles.sectionHeader}>
-                  <div className={styles.toolbarGroup}>
+                  <div className={styles.sectionGroupTitle}>
+                    <Icon name="folder" className={styles.sectionGroupIcon} />
                     <h3 className={styles.sectionTitle}>{section.title}</h3>
-                    <span className={styles.meta}>Материалов: {sectionMaterials.length}</span>
+                    <span className={styles.sectionGroupCount}>{sectionMaterials.length}</span>
                   </div>
-                  <ResourceActions
-                    triggerLabel={`Меню раздела ${section.title}`}
-                    testId={`section-menu-${String(section.id)}`}
-                  >
+                  <div className={styles.sectionGroupActions}>
                     <button
                       type="button"
-                      role="menuitem"
-                      className={styles.menuItem}
-                      onClick={() => setSectionDialog({ mode: 'edit', section })}
+                      className={classNames(styles.button, styles.secondary, styles.small)}
+                      onClick={() => setMaterialDialog({ mode: 'create', sectionId: section.id })}
                     >
-                      Переименовать раздел
+                      <Icon name="plusDark" className={styles.buttonIcon} />
+                      <span>Материал</span>
                     </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className={styles.menuItemDanger}
-                      onClick={() => setDeleteSectionTarget(section)}
+                    <ResourceActions
+                      triggerLabel={`Меню раздела ${section.title}`}
+                      testId={`section-menu-${String(section.id)}`}
                     >
-                      Удалить раздел
-                    </button>
-                  </ResourceActions>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={styles.menuItem}
+                        onClick={() => setSectionDialog({ mode: 'edit', section })}
+                      >
+                        <Icon name="edit" className={styles.menuIcon} />
+                        <span>Переименовать раздел</span>
+                      </button>
+                      <div className={styles.menuDivider} role="separator" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={styles.menuItemDanger}
+                        onClick={() => setDeleteSectionTarget(section)}
+                      >
+                        <Icon name="delete" className={styles.menuIcon} />
+                        <span>Удалить раздел</span>
+                      </button>
+                    </ResourceActions>
+                  </div>
                 </div>
-                {section.description ? (
-                  <p className={styles.rowText}>{section.description}</p>
-                ) : null}
                 {sectionMaterials.length > 0 ? (
                   <ul className={styles.materialList}>
                     {sectionMaterials.map((material) => (
@@ -880,8 +1095,8 @@ export function MaterialsWorkspace() {
                       />
                     ))}
                   </ul>
-                ) : !totalEmpty && !noResults ? (
-                  <p className={styles.muted}>Раздел пуст</p>
+                ) : !loading && materialsLoaded ? (
+                  <p className={styles.muted}>Материалов пока нет</p>
                 ) : null}
               </section>
             );
@@ -890,9 +1105,10 @@ export function MaterialsWorkspace() {
           {unsectioned.length > 0 ? (
             <section className={styles.sectionCard} data-testid="unsectioned-materials">
               <div className={styles.sectionHeader}>
-                <div className={styles.toolbarGroup}>
+                <div className={styles.sectionGroupTitle}>
+                  <Icon name="folder" className={styles.sectionGroupIcon} />
                   <h3 className={styles.sectionTitle}>Без раздела</h3>
-                  <span className={styles.meta}>Материалов: {unsectioned.length}</span>
+                  <span className={styles.sectionGroupCount}>{unsectioned.length}</span>
                 </div>
               </div>
               <ul className={styles.materialList}>
@@ -941,6 +1157,7 @@ export function MaterialsWorkspace() {
         <DeleteSectionDialog
           section={deleteSectionTarget}
           launchId={launchId}
+          materialCount={deleteSectionMaterialCount}
           onClose={() => setDeleteSectionTarget(null)}
           fallbackFocus={sectionFallback(deleteSectionTarget.id)}
         />

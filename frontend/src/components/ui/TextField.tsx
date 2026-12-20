@@ -5,12 +5,13 @@ import styles from './Field.module.scss';
 
 export interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'id'> {
   label: string;
+  hideLabel?: boolean;
   error?: string;
   hint?: string;
   trailing?: ReactNode;
 }
 
-export function TextField({ label, error, hint, trailing, className, ...rest }: TextFieldProps) {
+export function TextField({ label, hideLabel = false, error, hint, trailing, className, ...rest }: TextFieldProps) {
   const id = useId();
   const errorId = `${id}-error`;
   const hintId = `${id}-hint`;
@@ -18,7 +19,7 @@ export function TextField({ label, error, hint, trailing, className, ...rest }: 
 
   return (
     <div className={styles.field}>
-      <label className={styles.label} htmlFor={id}>
+      <label className={classNames(styles.label, hideLabel ? 'visually-hidden' : undefined)} htmlFor={id}>
         {label}
       </label>
       <div className={classNames(styles.control, error ? styles.invalid : undefined)}>

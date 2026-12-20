@@ -20,6 +20,7 @@ import {
   nonCopyMutations,
   renderCopy,
   seasonChoice,
+  selectSeasonChoice,
   serveCopyWizard,
   submitButton,
 } from './copyFixtures';
@@ -60,7 +61,7 @@ describe('copy launch — fields step (07)', () => {
     }
   });
 
-  it('requires title and semester, keeps the draft default and mirrors the canonical year', async () => {
+  it('requires title, year and semester, keeps the draft default and starts with an empty year', async () => {
     const user = userEvent.setup();
     const controller = serveCopyWizard();
 
@@ -69,7 +70,10 @@ describe('copy launch — fields step (07)', () => {
     await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
 
     expect(field(TITLE_LABEL)).toBeRequired();
+    expect(field(YEAR_LABEL)).toBeRequired();
     expect(field(SEMESTER_LABEL)).toBeRequired();
+    expect(field(YEAR_LABEL)).toHaveValue('');
+    expect(field(SEMESTER_LABEL)).toHaveValue('');
     expect(field('Статус')).toHaveValue('draft');
     expect(screen.getByRole('link', { name: 'Отмена' })).toHaveAttribute(
       'href',
@@ -78,8 +82,9 @@ describe('copy launch — fields step (07)', () => {
 
     const choice = seasonChoice();
 
-    await user.selectOptions(field(SEMESTER_LABEL), choice.value);
+    await selectSeasonChoice(user, choice);
     expect(fieldValue(YEAR_LABEL)).toBe(choice.year);
+    expect(fieldValue(SEMESTER_LABEL)).toBe(choice.season);
   });
 
   it('explains beside the submit action that the next step reviews materials', async () => {
@@ -100,7 +105,7 @@ describe('copy launch — fields step (07)', () => {
     renderCopy(fieldsRoute, controller);
     await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
 
-    await user.selectOptions(field(SEMESTER_LABEL), seasonChoice().value);
+    await selectSeasonChoice(user, seasonChoice());
     await user.click(submitButton());
 
     expect(field(TITLE_LABEL)).toHaveAttribute('aria-invalid', 'true');

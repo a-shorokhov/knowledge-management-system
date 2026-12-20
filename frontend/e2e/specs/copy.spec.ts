@@ -15,7 +15,7 @@ import {
 } from '../seed/assertions';
 import { seedCopyWorkspace, type CopyWorkspace } from '../seed/workspace';
 import type { SeedLaunch } from '../seed/types';
-import { authenticatePage, chooseSemester, fillYearIfEditable } from './support';
+import { authenticatePage, chooseSemester, fillYearIfEditable, selectSeason } from './support';
 
 interface CopyRequestLog {
   copyPosts: number;
@@ -217,10 +217,16 @@ test('копирует выбранное подмножество матери�
   await expect(page.getByLabel('Источник копирования')).toHaveValue(workspace.sourceLaunch.title);
 
   await page.getByLabel('Название запуска').fill(copyTitle);
+  await expect(page.getByLabel('Год', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('Год', { exact: true })).toBeEditable();
+  await expect(page.getByLabel('Семестр', { exact: true })).toHaveValue('');
 
-  const semester = await chooseSemester(page);
+  const initialSemester = await chooseSemester(page);
+  const springSemester = await fillYearIfEditable(page, initialSemester.year + 1);
+  const semester = await selectSeason(page, 'autumn');
 
-  await fillYearIfEditable(page, semester.year);
+  expect(semester.year).toBe(springSemester.year);
+  expect(semester.value).toBe(`autumn-${String(springSemester.year)}`);
   await expect(page.getByLabel('Статус')).toHaveValue('draft');
 
   await page.getByRole('button', { name: 'Создать копию' }).click();
@@ -389,9 +395,9 @@ test('empty_selection_is_an_explicit_empty_array', async ({ page }) => {
 
   await page.getByLabel('Название запуска').fill(copyTitle);
 
-  const semester = await chooseSemester(page);
+  const initialSemester = await chooseSemester(page);
+  const semester = await fillYearIfEditable(page, initialSemester.year + 1);
 
-  await fillYearIfEditable(page, semester.year);
   await page.getByRole('button', { name: 'Создать копию' }).click();
 
   await expect(page).toHaveURL(

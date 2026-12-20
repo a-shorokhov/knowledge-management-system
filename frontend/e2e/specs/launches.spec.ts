@@ -11,8 +11,11 @@ import {
   chooseSemester,
   dialogCancel,
   dialogDelete,
+  displayDateToIso,
   fillYearIfEditable,
+  isoDateToDisplay,
   openActionsMenu,
+  selectSeason,
   waitForLaunchByTitle,
 } from './support';
 
@@ -116,6 +119,11 @@ test.describe('запуски модуля', () => {
     await expect(page).toHaveURL(new RegExp(`/modules/${String(module.id)}\\?view=cards$`));
     await expect(page.getByTestId(`launch-card-${newer.id}`)).toBeVisible();
     await expect(page.getByRole('link', { name: 'Карточки' })).toHaveAttribute('aria-current', 'true');
+
+    await page.getByTestId(`launch-card-${newer.id}`).click({ position: { x: 40, y: 140 } });
+    await expect(page).toHaveURL(
+      new RegExp(`/modules/${String(module.id)}/launches/${String(newer.id)}$`),
+    );
   });
 
   test('создаёт и редактирует запуск через мастер и обзор с проверкой API', async ({ page }) => {
@@ -134,11 +142,99 @@ test.describe('запуски модуля', () => {
       .click();
     await expect(page).toHaveURL(new RegExp(`/modules/${String(module.id)}/launches/new$`));
 
+    const createRequests: Record<string, unknown>[] = [];
+
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+
+      if (
+        request.method() === 'POST' &&
+        url.pathname === `/modules/${String(module.id)}/launches`
+      ) {
+        createRequests.push(request.postDataJSON() as Record<string, unknown>);
+      }
+    });
+
+    const startsInput = page.getByLabel('Дата начала', { exact: true });
+    const endsInput = page.getByLabel('Дата окончания', { exact: true });
+
+    await expect(startsInput).toHaveAttribute('type', 'text');
+    await expect(startsInput).toHaveAttribute('placeholder', 'ДД-ММ-ГГГГ');
+    await expect(startsInput).toHaveValue('');
+    await expect(endsInput).toHaveAttribute('type', 'text');
+    await expect(endsInput).toHaveAttribute('placeholder', 'ДД-ММ-ГГГГ');
+    await expect(endsInput).toHaveValue('');
+
+    const calendarButton = page
+      .getByRole('button', { name: 'Открыть календарь', exact: true })
+      .first();
+
+    await expect(calendarButton).toBeVisible();
+
+    const calendarDialog = page.getByRole('dialog', {
+      name: 'Календарь: Дата начала',
+      exact: true,
+    });
+
+    await startsInput.click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    await calendarButton.click();
+    await expect(calendarDialog).toBeVisible();
+
+    const dayButton = calendarDialog
+      .getByRole('button', { name: /^\d{2}-\d{2}-\d{4}$/ })
+      .first();
+
+    await expect(dayButton).toBeVisible();
+    const selectedDisplay = await dayButton.getAttribute('aria-label');
+
+    if (selectedDisplay === null) {
+      throw new Error('Кнопка дня календаря не содержит дату в формате ДД-ММ-ГГГГ');
+    }
+
+    await dayButton.click();
+    await expect(calendarDialog).toBeHidden();
+    await expect(startsInput).toHaveValue(selectedDisplay);
+
+    const startsOnIso = displayDateToIso(selectedDisplay);
+    const endsOnIso = `${String(Number(selectedDisplay.slice(6)) + 1)}-12-31`;
+    const endsDisplay = isoDateToDisplay(endsOnIso);
+
+    await endsInput.fill(endsDisplay);
+    await expect(endsInput).toHaveValue(endsDisplay);
+
     await page.getByLabel('Название запуска').fill(title);
+    await expect(page.getByLabel('Год', { exact: true })).toHaveValue('');
+    await expect(page.getByLabel('Год', { exact: true })).toBeEditable();
+    await expect(page.getByLabel('Семестр', { exact: true })).toHaveValue('');
 
-    const semester = await chooseSemester(page);
+    await page.getByRole('button', { name: 'Создать запуск' }).click();
+    await expect(page).toHaveURL(new RegExp(`/modules/${String(module.id)}/launches/new$`));
+    await expect(page.getByLabel('Год', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByLabel('Семестр', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+    await expect(
+      page.getByText('Год должен быть целым числом от 1000 до 9999', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText('Выберите семестр', { exact: true })).toBeVisible();
+    expect(createRequests).toHaveLength(0);
 
-    await fillYearIfEditable(page, semester.year);
+    const yearInput = page.getByLabel('Год', { exact: true });
+
+    await yearInput.fill('999');
+    await expect(yearInput).toHaveValue('999');
+    await page.getByLabel('Семестр', { exact: true }).selectOption('spring');
+    await page.getByRole('button', { name: 'Создать запуск' }).click();
+    await expect(yearInput).toHaveAttribute('aria-invalid', 'true');
+    expect(createRequests).toHaveLength(0);
+
+    const initialSemester = await chooseSemester(page);
+    const yearSemester = await fillYearIfEditable(page, initialSemester.year + 1);
+    const semester = await selectSeason(page, 'autumn');
+
+    expect(semester.year).toBe(yearSemester.year);
+    expect(semester.value).toBe(`autumn-${String(yearSemester.year)}`);
+
     await page.getByLabel('Участники').fill('7');
 
     const createResponsePromise = page.waitForResponse((response) => {
@@ -151,9 +247,17 @@ test.describe('запуски модуля', () => {
     const createResponse = await createResponsePromise;
 
     expect(createResponse.status()).toBe(201);
+    expect(createRequests).toHaveLength(1);
+    expect(createRequests[0]).toMatchObject({ starts_on: startsOnIso, ends_on: endsOnIso });
     const createBody = createResponse.request().postDataJSON() as Record<string, unknown>;
 
-    expect(createBody).toMatchObject({ title, semester: semester.value, year: semester.year });
+    expect(createBody).toMatchObject({
+      title,
+      semester: semester.value,
+      year: semester.year,
+      starts_on: startsOnIso,
+      ends_on: endsOnIso,
+    });
     expect(createBody).not.toHaveProperty('passport');
     expect(createBody).not.toHaveProperty('module_id');
 
@@ -168,6 +272,8 @@ test.describe('запуски модуля', () => {
     expect(created.semester).toBe(semester.value);
     expect(created.status).toBe('draft');
     expect(created.participant_count).toBe(7);
+    expect(created.starts_on).toBe(startsOnIso);
+    expect(created.ends_on).toBe(endsOnIso);
 
     await page.goto(`/modules/${String(module.id)}?view=cards`);
 
@@ -184,6 +290,14 @@ test.describe('запуски модуля', () => {
     );
     await expect(page.getByLabel('Название запуска')).toHaveValue(title);
     await expect(page.getByLabel('Участники')).toHaveValue('7');
+    await expect(page.getByLabel('Дата начала', { exact: true })).toHaveValue(
+      isoDateToDisplay(startsOnIso),
+    );
+    await expect(page.getByLabel('Дата окончания', { exact: true })).toHaveValue(
+      isoDateToDisplay(endsOnIso),
+    );
+    await expect(page.getByLabel('Год', { exact: true })).toHaveValue(String(semester.year));
+    await expect(page.getByLabel('Семестр', { exact: true })).toHaveValue('autumn');
 
     await page.getByLabel('Название запуска').fill(editedTitle);
     await page.getByLabel('Статус').selectOption('active');
@@ -204,12 +318,17 @@ test.describe('запуски модуля', () => {
 
     expect(patchBody).toMatchObject({ title: editedTitle, status: 'active' });
     expect(patchBody).not.toHaveProperty('module_id');
+    expect(patchBody).not.toHaveProperty('starts_on');
+    expect(patchBody).not.toHaveProperty('ends_on');
 
     const edited = await waitForLaunchByTitle(account, module.id, editedTitle);
 
     expect(edited.id).toBe(created.id);
     expect(edited.status).toBe('active');
     expect(edited.year).toBe(semester.year);
+    expect(edited.semester).toBe(semester.value);
+    expect(edited.starts_on).toBe(startsOnIso);
+    expect(edited.ends_on).toBe(endsOnIso);
     expect(edited.participant_count).toBe(7);
 
     await expect(page).toHaveURL(

@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Модуль — Часть 2 (47 экранов MVP)</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="index-page">
+    <div class="brand" style="margin-bottom: 16px;">
+      <img class="brand-logo" src="assets/d464ab7d68f58f93.svg" alt="Модуль" />
+      <span class="brand-name">Модуль — HTML + CSS макеты (Часть 2)</span>
+    </div>
+    <p class="page-description">
+      47 экранов MVP (включая все вкладки создания запуска, редактирование образовательного замысла, загрузку из библиотеки, редактирование материала, переименование/удаление раздела, пустые состояния и выбор модуля в Ассистенте) с общими стилями в <code>styles.css</code>, шрифтом Inter, локальными SVG-иконками в <code>assets/</code> и рабочими переходами.
+    </p>
+
+    <h2 class="index-section-heading">Создание и обзор запуска <span class="index-section-count">9</span></h2>
+    <div class="index-grid">
+      <a class="index-card" href="01-launch-create.html">
+        <span class="index-num">Экран 01</span>
+        <span class="index-title">Новый запуск</span>
+        <span class="index-file">01-launch-create.html</span>
+      </a>
+      <a class="index-card" href="01b-launch-create-passport.html">
+        <span class="index-num">Экран 02</span>
+        <span class="index-title">Новый запуск — Паспорт</span>
+        <span class="index-file">01b-launch-create-passport.html</span>
+      </a>
+      <a class="index-card" href="01c-launch-create-concept.html">
+        <span class="index-num">Экран 03</span>
+        <span class="index-title">Новый запуск — Образовательный замысел</span>
+        <span class="index-file">01c-launch-create-concept.html</span>
+      </a>
+      <a class="index-card" href="01d-launch-create-project.html">
+        <span class="index-num">Экран 04</span>
+        <span class="index-title">Новый запуск — Проект</span>
+        <span class="index-file">01d-launch-create-project.html</span>
+      </a>
+      <a class="index-card" href="02-launch-overview-loading.html">
+        <span class="index-num">Экран 05</span>
+        <span class="index-title">Обзор запуска (загрузка)</span>
+        <span class="index-file">02-launch-overview-loading.html</span>
+      </a>
+      <a class="index-card" href="03-launch-overview.html">
+        <span class="index-num">Экран 06</span>
+        <span class="index-title">Обзор запуска</span>
+        <span class="index-file">03-launch-overview.html</span>
+      </a>
+      <a class="index-card" href="04-launch-actions-menu.html">
+        <span class="index-num">Экран 07</span>
+        <span class="index-title">Меню действий запуска</span>
+        <span class="index-file">04-launch-actions-menu.html</span>
+      </a>
+      <a class="index-card" href="05-launch-edit.html">
+        <span class="index-num">Экран 08</span>
+        <span class="index-title">Редактирование основных сведений</span>
+        <span class="index-file">05-launch-edit.html</span>
+      </a>
+      <a class="index-card" href="06-launch-delete-confirmation.html">
+        <span class="index-num">Экран 09</span>
+        <span class="index-title">Удалить запуск (подтверждение)</span>
+        <span class="index-file">06-launch-delete-confirmation.html</span>
+      </a>
+    </div>
+    <h2 class="index-section-heading">Форма запуска <span class="index-section-count">7</span></h2>
+    <div class="index-grid">
+      <a class="index-card" href="07-launch-form-passport.html">
+        <span class="index-num">Экран 10</span>
+        <span class="index-title">1. Паспорт</span>
+        <span class="index-file">07-launch-form-passport.html</span>
+      </a>
+      <a class="index-card" href="08-launch-form-edit-passport.html">
+        <span class="index-num">Экран 11</span>
+        <span class="index-title">Редактирование паспорта</span>
+        <span class="index-file">08-launch-form-edit-passport.html</span>
+      </a>
+      <a class="index-card" href="09-launch-form-learning-concept.html">
+        <span class="index-num">Экран 12</span>
+        <span class="index-title">2. Образовательный замысел</span>
+        <span class="index-file">09-launch-form-learning-concept.html</span>
+      </a>
+      <a class="index-card" href="09b-launch-form-edit-concept.html">
+        <span class="index-num">Экран 13</span>
+        <span class="index-title">Редактирование образовательного замысла</span>
+        <span class="index-file">09b-launch-form-edit-concept.html</span>
+      </a>
+      <a class="index-card" href="10-launch-form-project.html">
+        <span class="index-num">Экран 14</span>
+        <span class="index-title">3. Проект</span>
+        <span class="index-file">10-launch-form-project.html</span>
+      </a>
+      <a class="index-card" href="11-launch-form-edit-project.html">
+        <span class="index-num">Экран 15</span>
+        <span class="index-title">Редактирование проекта и меню этапа</span>
+        <span class="index-file">11-launch-form-edit-project.html</span>
+      </a>
+      <a class="index-card" href="12-launch-form-create-stage.html">
+        <span class="index-num">Экран 16</span>
+        <span class="index-title">Новый этап (модалка)</span>
+        <span class="index-file">12-launch-form-create-stage.html</span>
+      </a>
+    </div>
+    <h2 class="index-section-heading">Разделы и материалы <span class="index-section-count">11</span></h2>
+    <div class="index-grid">
+      <a class="index-card" href="13-materials-loading.html">
+        <span class="index-num">Экран 17</span>
+        <span class="index-title">Материалы (загрузка)</span>
+        <span class="index-file">13-materials-loading.html</span>
+      </a>
+      <a class="index-card" href="14-materials-empty.html">
+        <span class="index-num">Экран 18</span>
+        <span class="index-title">Материалы (пустое состояние)</span>
+        <span class="index-file">14-materials-empty.html</span>
+      </a>
+      <a class="index-card" href="15-materials-create-section.html">
+        <span class="index-num">Экран 19</span>
+        <span class="index-title">Новый раздел (модалка)</span>
+        <span class="index-file">15-materials-create-section.html</span>
+      </a>
+      <a class="index-card" href="16-materials-upload.html">
+        <span class="index-num">Экран 20</span>
+        <span class="index-title">Загрузить материал (модалка)</span>
+        <span class="index-file">16-materials-upload.html</span>
+      </a>
+      <a class="index-card" href="16b-materials-upload-library.html">
+        <span class="index-num">Экран 21</span>
+        <span class="index-title">Загрузить материал — Из библиотеки</span>
+        <span class="index-file">16b-materials-upload-library.html</span>
+      </a>
+      <a class="index-card" href="17b-materials-edit.html">
+        <span class="index-num">Экран 22</span>
+        <span class="index-title">Редактировать материал (модалка)</span>
+        <span class="index-file">17b-materials-edit.html</span>
+      </a>
+      <a class="index-card" href="18b-materials-rename-section.html">
+        <span class="index-num">Экран 23</span>
+        <span class="index-title">Переименовать раздел (модалка)</span>
+        <span class="index-file">18b-materials-rename-section.html</span>
+      </a>
+      <a class="index-card" href="18c-materials-delete-section.html">
+        <span class="index-num">Экран 24</span>
+        <span class="index-title">Удалить раздел (подтверждение)</span>
+        <span class="index-file">18c-materials-delete-section.html</span>
+      </a>
+      <a class="index-card" href="17-materials-material-menu.html">
+        <span class="index-num">Экран 25</span>
+        <span class="index-title">Материалы: меню материала</span>
+        <span class="index-file">17-materials-material-menu.html</span>
+      </a>
+      <a class="index-card" href="18-materials-section-menu.html">
+        <span class="index-num">Экран 26</span>
+        <span class="index-title">Материалы: меню раздела</span>
+        <span class="index-file">18-materials-section-menu.html</span>
+      </a>
+      <a class="index-card" href="19-materials-no-results.html">
+        <span class="index-num">Экран 27</span>
+        <span class="index-title">Материалы (ничего не найдено)</span>
+        <span class="index-file">19-materials-no-results.html</span>
+      </a>
+    </div>
+    <h2 class="index-section-heading">Заметки <span class="index-section-count">7</span></h2>
+    <div class="index-grid">
+      <a class="index-card" href="20-notes-loading.html">
+        <span class="index-num">Экран 28</span>
+        <span class="index-title">Заметки (загрузка)</span>
+        <span class="index-file">20-notes-loading.html</span>
+      </a>
+      <a class="index-card" href="21-notes-empty.html">
+        <span class="index-num">Экран 29</span>
+        <span class="index-title">Заметки (пустое состояние)</span>
+        <span class="index-file">21-notes-empty.html</span>
+      </a>
+      <a class="index-card" href="22-notes-create.html">
+        <span class="index-num">Экран 30</span>
+        <span class="index-title">Создать заметку (модалка)</span>
+        <span class="index-file">22-notes-create.html</span>
+      </a>
+      <a class="index-card" href="23-notes.html">
+        <span class="index-num">Экран 31</span>
+        <span class="index-title">Заметки (список и карточка)</span>
+        <span class="index-file">23-notes.html</span>
+      </a>
+      <a class="index-card" href="24-notes-filters.html">
+        <span class="index-num">Экран 32</span>
+        <span class="index-title">Заметки: фильтры</span>
+        <span class="index-file">24-notes-filters.html</span>
+      </a>
+      <a class="index-card" href="24b-notes-no-results.html">
+        <span class="index-num">Экран 33</span>
+        <span class="index-title">Заметки: ничего не найдено по фильтрам</span>
+        <span class="index-file">24b-notes-no-results.html</span>
+      </a>
+      <a class="index-card" href="25-notes-edit.html">
+        <span class="index-num">Экран 34</span>
+        <span class="index-title">Редактировать заметку (модалка)</span>
+        <span class="index-file">25-notes-edit.html</span>
+      </a>
+    </div>
+    <h2 class="index-section-heading">Рефлексия <span class="index-section-count">3</span></h2>
+    <div class="index-grid">
+      <a class="index-card" href="26-reflection.html">
+        <span class="index-num">Экран 35</span>
+        <span class="index-title">Итоговая рефлексия</span>
+        <span class="index-file">26-reflection.html</span>
+      </a>
+      <a class="index-card" href="26b-reflection-empty.html">
+        <span class="index-num">Экран 36</span>
+        <span class="index-title">Рефлексия (пустое состояние)</span>
+        <span class="index-file">26b-reflection-empty.html</span>
+      </a>
+      <a class="index-card" href="27-reflection-edit.html">
+        <span class="index-num">Экран 37</span>
+        <span class="index-title">Редактирование рефлексии</span>
+        <span class="index-file">27-reflection-edit.html</span>
+      </a>
+    </div>
+    <h2 class="index-section-heading">Библиотека <span class="index-section-count">5</span></h2>
+    <div class="index-grid">
+      <a class="index-card" href="28-library-loading.html">
+        <span class="index-num">Экран 38</span>
+        <span class="index-title">Библиотека (загрузка)</span>
+        <span class="index-file">28-library-loading.html</span>
+      </a>
+      <a class="index-card" href="29-library.html">
+        <span class="index-num">Экран 39</span>
+        <span class="index-title">Библиотека файлов</span>
+        <span class="index-file">29-library.html</span>
+      </a>
+      <a class="index-card" href="29b-library-empty.html">
+        <span class="index-num">Экран 40</span>
+        <span class="index-title">Библиотека (пустое состояние)</span>
+        <span class="index-file">29b-library-empty.html</span>
+      </a>
+      <a class="index-card" href="30-library-no-results.html">
+        <span class="index-num">Экран 41</span>
+        <span class="index-title">Библиотека (ничего не найдено)</span>
+        <span class="index-file">30-library-no-results.html</span>
+      </a>
+      <a class="index-card" href="31-library-delete-confirmation.html">
+        <span class="index-num">Экран 42</span>
+        <span class="index-title">Удалить файл (подтверждение)</span>
+        <span class="index-file">31-library-delete-confirmation.html</span>
+      </a>
+    </div>
+    <h2 class="index-section-heading">Ассистент (RAG) <span class="index-section-count">5</span></h2>
+    <div class="index-grid">
+      <a class="index-card" href="32-assistant-welcome.html">
+        <span class="index-num">Экран 43</span>
+        <span class="index-title">Стартовый экран и выбор запуска</span>
+        <span class="index-file">32-assistant-welcome.html</span>
+      </a>
+      <a class="index-card" href="32b-assistant-module-scope.html">
+        <span class="index-num">Экран 44</span>
+        <span class="index-title">Выбор модуля для поиска</span>
+        <span class="index-file">32b-assistant-module-scope.html</span>
+      </a>
+      <a class="index-card" href="33-assistant-searching.html">
+        <span class="index-num">Экран 45</span>
+        <span class="index-title">Поиск по материалам</span>
+        <span class="index-file">33-assistant-searching.html</span>
+      </a>
+      <a class="index-card" href="34-assistant-answer.html">
+        <span class="index-num">Экран 46</span>
+        <span class="index-title">Ответ с источниками</span>
+        <span class="index-file">34-assistant-answer.html</span>
+      </a>
+      <a class="index-card" href="34b-assistant-no-results.html">
+        <span class="index-num">Экран 47</span>
+        <span class="index-title">Ответ: материалы не найдены</span>
+        <span class="index-file">34b-assistant-no-results.html</span>
+      </a>
+    </div>
+  </div>
+</body>
+</html>

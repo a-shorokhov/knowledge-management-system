@@ -1,15 +1,15 @@
 import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
-import {
-  useDeleteLaunchMutation,
-} from '../../redux/api';
+import { useDeleteLaunchMutation, useGetModuleQuery } from '../../redux/api';
 import { paths } from '../../routes/routes';
+import { classNames } from '../../utils/classNames';
 import { normalizeApiError } from '../../utils/errors';
+import { launchStatusLabel } from '../../utils/launch';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { ResourceActions } from '../ResourceActions';
 import { StatusNotice } from '../StatusNotice';
-import { Icon } from '../ui';
+import { Badge, Icon } from '../ui';
 import { useLaunchWorkspace } from './context';
 import type { WorkspaceTab } from './LaunchWorkspaceChrome.types';
 import styles from './LaunchWorkspace.module.scss';
@@ -88,14 +88,30 @@ export function WorkspaceTabs({ moduleId, launchId, active }: WorkspaceTabsProps
   );
 }
 
+function statusTone(status: 'draft' | 'active' | 'completed'): 'draft' | 'active' | 'completed' {
+  if (status === 'active') {
+    return 'active';
+  }
+
+  return status === 'completed' ? 'completed' : 'draft';
+}
+
 export function WorkspaceHeader() {
   const { moduleId, launch } = useLaunchWorkspace();
+  const moduleQuery = useGetModuleQuery({ moduleId });
   const navigate = useNavigate();
   const [deleteLaunch] = useDeleteLaunchMutation();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletePending, setDeletePending] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const pendingRef = useRef(false);
+
+  const statusClass =
+    launch.status === 'active'
+      ? styles.statusActive
+      : launch.status === 'completed'
+        ? styles.statusCompleted
+        : styles.statusDraft;
 
   function openDelete() {
     setDeleteError(null);
@@ -129,12 +145,17 @@ export function WorkspaceHeader() {
     <div className={styles.header}>
       <Link className={styles.backLink} to={paths.launches(moduleId, 'cards')}>
         <Icon name="arrowLeft" className={styles.backIcon} />
-        <span>Запуски модуля</span>
+        <span>{moduleQuery.data?.title ?? ''}</span>
       </Link>
       <div className={styles.headerRow}>
-        <div className={styles.titleStack}>
+        <div className={styles.titleGroup}>
           <h1 className={styles.title}>{launch.title}</h1>
-          {launch.description ? <p className={styles.subtitle}>{launch.description}</p> : null}
+          <Badge
+            tone={statusTone(launch.status)}
+            className={classNames(styles.statusBadge, statusClass)}
+          >
+            {launchStatusLabel(launch.status)}
+          </Badge>
         </div>
         <ResourceActions
           triggerLabel="Действия"
@@ -176,12 +197,12 @@ export function WorkspaceHeader() {
 
       <ConfirmDialog
         open={deleteOpen}
-        title={`Удалить запуск «${launch.title}»?`}
+        title="Удалить запуск?"
         description={
           <>
             <p>
-              Запуск, его материалы, заметки и рефлексия будут удалены без возможности
-              восстановления. Файлы останутся в библиотеке и не удаляются.
+              «{launch.title}» и все его разделы, материалы и заметки будут удалены без
+              возможности восстановления. Файлы останутся в библиотеке и не удаляются.
             </p>
             {deleteError ? <p role="alert">{deleteError}</p> : null}
           </>

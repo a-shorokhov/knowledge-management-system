@@ -1,5 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 
+import addIcon from '../../assets/icon-add.svg';
+import checkIcon from '../../assets/icon-check.svg';
+import editIcon from '../../assets/icon-edit.svg';
 import { useAppDispatch } from '../../hooks';
 import {
   kmsApi,
@@ -11,8 +14,7 @@ import {
 import { normalizeApiError } from '../../utils/errors';
 import { useLaunchWorkspace } from '../LaunchWorkspace';
 import { StatusNotice } from '../StatusNotice';
-import { Button, TextAreaField } from '../ui';
-import styles from './WorkspaceContent.module.scss';
+import styles from './ReflectionWorkspace.module.scss';
 
 interface ReflectionDraft {
   whatWentWell: string;
@@ -20,6 +22,20 @@ interface ReflectionDraft {
   materialsToUpdate: string;
   decisionsToKeep: string;
 }
+
+const REFLECTION_FIELDS: ReadonlyArray<{
+  key: keyof ReflectionDraft;
+  responseKey: keyof LaunchReflectionResponse;
+  label: string;
+}> = [
+  { key: 'whatWentWell', responseKey: 'what_went_well', label: 'Что прошло хорошо' },
+  { key: 'recurringProblems', responseKey: 'recurring_problems', label: 'Проблемы и сложности' },
+  { key: 'materialsToUpdate', responseKey: 'materials_to_update', label: 'Материалы для обновления' },
+  { key: 'decisionsToKeep', responseKey: 'decisions_to_keep', label: 'Решения для сохранения' },
+];
+
+const EMPTY_REFLECTION_DESCRIPTION =
+  'Подведите итоги проведения запуска: что прошло хорошо, какие сложности возникли и что стоит изменить в следующий раз.';
 
 function draftFromReflection(reflection: LaunchReflectionResponse): ReflectionDraft {
   return {
@@ -31,9 +47,12 @@ function draftFromReflection(reflection: LaunchReflectionResponse): ReflectionDr
 }
 
 function reflectionHasValues(reflection: LaunchReflectionResponse): boolean {
-  return [reflection.what_went_well, reflection.recurring_problems, reflection.materials_to_update, reflection.decisions_to_keep].some(
-    (value) => value !== null && value.trim() !== '',
-  );
+  return [
+    reflection.what_went_well,
+    reflection.recurring_problems,
+    reflection.materials_to_update,
+    reflection.decisions_to_keep,
+  ].some((value) => value !== null && value.trim() !== '');
 }
 
 function nullableValue(value: string): string | null {
@@ -44,6 +63,7 @@ function nullableValue(value: string): string | null {
 export function ReflectionWorkspace() {
   const { launch } = useLaunchWorkspace();
   const launchId = launch.id;
+  const idBase = useId();
   const dispatch = useAppDispatch();
   const query = useGetLaunchReflectionQuery({ launchId });
   const [replaceReflection, replaceState] = useReplaceLaunchReflectionMutation();
@@ -115,13 +135,6 @@ export function ReflectionWorkspace() {
 
   return (
     <div className={styles.page} data-testid="launch-reflection-page">
-      <div className={styles.pageHeader}>
-        <h2 className={styles.pageTitle}>Рефлексия</h2>
-        {reflection && !editing ? (
-          <Button onClick={startEditing}>Редактировать</Button>
-        ) : null}
-      </div>
-
       {query.isLoading ? <StatusNotice title="Загрузка рефлексии…" /> : null}
 
       {error ? (
@@ -138,92 +151,109 @@ export function ReflectionWorkspace() {
 
       {reflection && !editing ? (
         reflectionHasValues(reflection) ? (
-          <div className={styles.reflectionView}>
-            <div className={styles.reflectionGrid}>
-              <article className={styles.reflectionCard}>
-                <h3>Что прошло хорошо</h3>
-                <p>{reflection.what_went_well ?? '—'}</p>
-              </article>
-              <article className={styles.reflectionCard}>
-                <h3>Проблемы и сложности</h3>
-                <p>{reflection.recurring_problems ?? '—'}</p>
-              </article>
-              <article className={styles.reflectionCard}>
-                <h3>Материалы для обновления</h3>
-                <p>{reflection.materials_to_update ?? '—'}</p>
-              </article>
-              <article className={styles.reflectionCard}>
-                <h3>Решения для сохранения</h3>
-                <p>{reflection.decisions_to_keep ?? '—'}</p>
-              </article>
+          <section className={styles.panelCard}>
+            <div className={styles.panelHeader}>
+              <h2 className={styles.panelTitle}>Итоговая рефлексия</h2>
+              <button
+                type="button"
+                className={`${styles.btn} ${styles.btnSecondary} ${styles.btnSm}`}
+                onClick={startEditing}
+              >
+                <img src={editIcon} alt="" />
+                <span>Редактировать</span>
+              </button>
             </div>
-          </div>
+            <div className={styles.reflectionGrid}>
+              {REFLECTION_FIELDS.map((field) => {
+                const rawValue = reflection[field.responseKey];
+
+                return (
+                  <div key={field.key}>
+                    <div className={styles.infoFieldLabel}>{field.label}</div>
+                    <p className={styles.infoFieldValue}>
+                      {typeof rawValue === 'string' && rawValue.trim() !== '' ? rawValue : '—'}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
         ) : (
-          <div className={styles.emptyState}>
-            <p className={styles.emptyText}>
-              Пока нет рефлексии — заполните её после завершения запуска.
-            </p>
-          </div>
+          <section className={styles.emptyStateBox}>
+            <div className={styles.emptyStateIcon}>
+              <img src={editIcon} alt="" />
+            </div>
+            <h2 className={styles.emptyStateTitle}>Рефлексия ещё не заполнена</h2>
+            <p className={styles.emptyStateDesc}>{EMPTY_REFLECTION_DESCRIPTION}</p>
+            <button
+              type="button"
+              className={`${styles.btn} ${styles.btnPrimary}`}
+              onClick={startEditing}
+            >
+              <img src={addIcon} alt="" />
+              <span>Заполнить рефлексию</span>
+            </button>
+          </section>
         )
       ) : null}
 
       {reflection && editing ? (
         <form
-          className={`${styles.reflectionView} ${styles.form}`}
+          className={`${styles.panelCard} ${styles.panelCardEditing}`}
           onSubmit={(event) => void handleSubmit(event)}
           noValidate
         >
-          <TextAreaField
-            label="Что прошло хорошо"
-            name="whatWentWell"
-            rows={4}
-            value={draft.whatWentWell}
-            onChange={(event) =>
-              setDraft((previous) => ({ ...previous, whatWentWell: event.target.value }))
-            }
-          />
-          <TextAreaField
-            label="Проблемы и сложности"
-            name="recurringProblems"
-            rows={4}
-            value={draft.recurringProblems}
-            onChange={(event) =>
-              setDraft((previous) => ({ ...previous, recurringProblems: event.target.value }))
-            }
-          />
-          <TextAreaField
-            label="Материалы для обновления"
-            name="materialsToUpdate"
-            rows={4}
-            value={draft.materialsToUpdate}
-            onChange={(event) =>
-              setDraft((previous) => ({ ...previous, materialsToUpdate: event.target.value }))
-            }
-          />
-          <TextAreaField
-            label="Решения для сохранения"
-            name="decisionsToKeep"
-            rows={4}
-            value={draft.decisionsToKeep}
-            onChange={(event) =>
-              setDraft((previous) => ({ ...previous, decisionsToKeep: event.target.value }))
-            }
-          />
+          <div className={styles.panelHeader}>
+            <h2 className={styles.panelTitle}>Итоговая рефлексия</h2>
+            <div className={styles.panelActions}>
+              <button
+                type="button"
+                className={`${styles.btn} ${styles.btnGhost} ${styles.btnSm}`}
+                onClick={cancelEditing}
+                disabled={pending}
+              >
+                Отмена
+              </button>
+              <button
+                type="submit"
+                className={`${styles.btn} ${styles.btnPrimary} ${styles.btnSm}`}
+                disabled={pending}
+              >
+                <img src={checkIcon} alt="" />
+                <span>Сохранить</span>
+              </button>
+            </div>
+          </div>
+
+          <div className={styles.reflectionGrid}>
+            {REFLECTION_FIELDS.map((field) => {
+              const id = `${idBase}-${field.key}`;
+
+              return (
+                <div key={field.key} className={styles.field}>
+                  <label className={styles.fieldLabel} htmlFor={id}>
+                    {field.label}
+                  </label>
+                  <textarea
+                    id={id}
+                    name={field.key}
+                    rows={3}
+                    className={styles.textarea}
+                    value={draft[field.key]}
+                    onChange={(event) =>
+                      setDraft((previous) => ({ ...previous, [field.key]: event.target.value }))
+                    }
+                  />
+                </div>
+              );
+            })}
+          </div>
 
           {formError ? (
             <StatusNotice tone="error" title="Не удалось сохранить рефлексию">
               {formError}
             </StatusNotice>
           ) : null}
-
-          <div className={styles.actions}>
-            <Button variant="ghost" onClick={cancelEditing} disabled={pending}>
-              Отмена
-            </Button>
-            <Button type="submit" disabled={pending}>
-              Сохранить
-            </Button>
-          </div>
         </form>
       ) : null}
     </div>

@@ -155,10 +155,10 @@ describe('edit launch form', () => {
     expect(currentLocation()).toBe(launchEditPath(1, 10));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByLabelText('Название запуска')).toHaveValue('Запуск 10');
-    expect(screen.getByLabelText('Семестр')).toHaveValue('spring-2026');
     expect(screen.getByLabelText('Год')).toHaveValue('2026');
-    expect(screen.getByLabelText('Дата начала')).toHaveValue('2026-02-01');
-    expect(screen.getByLabelText('Дата окончания')).toHaveValue('2026-03-15');
+    expect(screen.getByLabelText('Семестр')).toHaveValue('spring');
+    expect(screen.getByLabelText('Дата начала')).toHaveValue('01-02-2026');
+    expect(screen.getByLabelText('Дата окончания')).toHaveValue('15-03-2026');
     expect(screen.getByLabelText('Участники')).toHaveValue(0);
     expect(screen.getByLabelText('Статус')).toHaveValue('active');
     expect(screen.getByLabelText('Что изменилось')).toHaveValue('Добавили проектную работу');
@@ -273,7 +273,7 @@ describe('edit launch form', () => {
     const startsOn = screen.getByLabelText('Дата начала');
     const endsOn = screen.getByLabelText('Дата окончания');
 
-    fireEvent.change(startsOn, { target: { value: '2026-04-01' } });
+    fireEvent.change(startsOn, { target: { value: '01-04-2026' } });
     await saveEdit(user);
 
     expect([startsOn, endsOn].some((input) => input.getAttribute('aria-invalid') === 'true')).toBe(true);
@@ -305,7 +305,7 @@ describe('edit launch form', () => {
 
     renderLaunches();
     await openLaunchEdit(user, 10);
-    fireEvent.change(screen.getByLabelText('Дата окончания'), { target: { value: '2026-02-20' } });
+    fireEvent.change(screen.getByLabelText('Дата окончания'), { target: { value: '20-02-2026' } });
     await saveEdit(user);
 
     expect(
@@ -345,22 +345,14 @@ describe('edit launch form', () => {
     await openLaunchEdit(user, 10);
 
     const semester = screen.getByLabelText('Семестр') as HTMLSelectElement;
-    const autumnSameYear = semesterSelectOptions(semester).find(
-      (option) =>
-        option.value.startsWith('autumn-') &&
-        option.value.split('-')[1] === String(launch.year),
-    );
 
-    if (!autumnSameYear) {
-      throw new Error('no autumn option for the launch year');
-    }
-
-    await user.selectOptions(semester, autumnSameYear.value);
+    await user.selectOptions(semester, 'autumn');
+    expect(semester).toHaveValue('autumn');
     expect(screen.getByLabelText('Год')).toHaveValue(String(launch.year));
     await saveEdit(user);
 
     await waitFor(() => expect(patches).toHaveLength(1));
-    expect(patches[0]).toEqual({ semester: autumnSameYear.value });
+    expect(patches[0]).toEqual({ semester: `autumn-${String(launch.year)}` });
   });
 
   it('patches a paired semester and year without extraneous fields when changing year', async () => {
@@ -371,51 +363,56 @@ describe('edit launch form', () => {
     renderLaunches();
     await openLaunchEdit(user, 10);
 
+    const yearInput = screen.getByLabelText('Год') as HTMLInputElement;
     const semester = screen.getByLabelText('Семестр') as HTMLSelectElement;
-    const anotherYearAutumn = semesterSelectOptions(semester).find(
-      (option) => option.value.startsWith('autumn-') && option.value.split('-')[1] !== String(launch.year),
-    );
+    const targetYear = String(launch.year + 1);
 
-    if (!anotherYearAutumn) {
-      throw new Error('no autumn option for another year');
-    }
-
-    const targetYear = anotherYearAutumn.value.split('-')[1];
-
-    await user.selectOptions(semester, anotherYearAutumn.value);
-    expect(screen.getByLabelText('Год')).toHaveValue(targetYear);
+    await user.clear(yearInput);
+    await user.type(yearInput, targetYear);
+    expect(yearInput).toHaveValue(targetYear);
+    expect(semester).toHaveValue('spring');
+    expect(semesterSelectOptions(semester)).toEqual([
+      { value: 'spring', label: `${targetYear} Весна` },
+      { value: 'autumn', label: `${targetYear} Осень` },
+    ]);
     await saveEdit(user);
 
     await waitFor(() => expect(patches).toHaveLength(1));
     expect(patches[0]).toEqual({
-      semester: anotherYearAutumn.value,
+      semester: `spring-${targetYear}`,
       year: Number(targetYear),
     });
   });
 
-  it('does not allow arbitrary legacy semesters and offers only canonical options', async () => {
+  it('does not allow arbitrary legacy semesters and offers only two season options for the year', async () => {
     const user = userEvent.setup();
 
     serveEditEndpoint(fixtureLaunch(10));
     renderLaunches();
     await openLaunchEdit(user, 10);
 
+    const yearInput = screen.getByLabelText('Год') as HTMLInputElement;
     const semester = screen.getByLabelText('Семестр') as HTMLSelectElement;
-    const options = semesterSelectOptions(semester);
 
-    expect(options.length).toBeGreaterThanOrEqual(2);
-
-    for (const option of options) {
-      expect(option.value).toMatch(/^(spring|autumn)-\d{4}$/);
-      expect(option.label).toMatch(/^(Весна|Осень) \d{4}$/);
-    }
-
-    expect(options.some((option) => option.value === 'custom')).toBe(false);
+    expect(yearInput).toHaveValue('2026');
+    expect(semesterSelectOptions(semester)).toEqual([
+      { value: 'spring', label: '2026 Весна' },
+      { value: 'autumn', label: '2026 Осень' },
+    ]);
+    expect(semesterSelectOptions(semester).some((option) => option.value === 'custom')).toBe(false);
     expect(screen.queryByRole('option', { name: /Другой семестр/i })).toBeNull();
     expect(screen.queryByLabelText('Свой семестр')).toBeNull();
+
+    fireEvent.change(yearInput, { target: { value: '2027' } });
+    expect(yearInput).toHaveValue('2027');
+    expect(semester).toHaveValue('spring');
+    expect(semesterSelectOptions(semester)).toEqual([
+      { value: 'spring', label: '2027 Весна' },
+      { value: 'autumn', label: '2027 Осень' },
+    ]);
   });
 
-  it('keeps the year fixed when cross-year dates are entered', async () => {
+  it('keeps the year and semester fixed when cross-year dates are entered', async () => {
     const user = userEvent.setup();
     const launch = fixtureLaunch(10);
     const { patches } = serveEditEndpoint(launch);
@@ -426,10 +423,13 @@ describe('edit launch form', () => {
     const startsOn = `${String(launch.year)}-12-20`;
     const endsOn = `${String(launch.year + 1)}-01-15`;
 
-    fireEvent.change(screen.getByLabelText('Дата начала'), { target: { value: startsOn } });
-    fireEvent.change(screen.getByLabelText('Дата окончания'), { target: { value: endsOn } });
+    fireEvent.change(screen.getByLabelText('Дата начала'), { target: { value: '20-12-2026' } });
+    fireEvent.change(screen.getByLabelText('Дата окончания'), { target: { value: '15-01-2027' } });
 
+    expect(screen.getByLabelText('Дата начала')).toHaveValue('20-12-2026');
+    expect(screen.getByLabelText('Дата окончания')).toHaveValue('15-01-2027');
     expect(screen.getByLabelText('Год')).toHaveValue(String(launch.year));
+    expect(screen.getByLabelText('Семестр')).toHaveValue('spring');
     await saveEdit(user);
 
     await waitFor(() => expect(patches).toHaveLength(1));
@@ -464,17 +464,8 @@ describe('edit launch form', () => {
     await openLaunchEdit(user, 10);
 
     const semester = screen.getByLabelText('Семестр') as HTMLSelectElement;
-    const autumnSameYear = semesterSelectOptions(semester).find(
-      (option) =>
-        option.value.startsWith('autumn-') &&
-        option.value.split('-')[1] === String(launch.year),
-    );
 
-    if (!autumnSameYear) {
-      throw new Error('no autumn option for the launch year');
-    }
-
-    await user.selectOptions(semester, autumnSameYear.value);
+    await user.selectOptions(semester, 'autumn');
     await saveEdit(user);
 
     await waitFor(() => expect(attempts).toBe(1));
@@ -484,6 +475,7 @@ describe('edit launch form', () => {
     expect(screen.getByLabelText('Семестр')).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByLabelText('Название запуска')).toHaveValue('Запуск 10');
     expect(screen.getByLabelText('Год')).toHaveValue(String(launch.year));
+    expect(screen.getByLabelText('Семестр')).toHaveValue('autumn');
     expect(currentLocation()).toBe(launchEditPath(1, 10));
   });
 });

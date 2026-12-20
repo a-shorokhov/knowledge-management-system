@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Удалить файл? — Модуль</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <a class="brand" href="index.html">
+        <img class="brand-logo" src="assets/d464ab7d68f58f93.svg" alt="Модуль" />
+        <span class="brand-name">Модуль</span>
+      </a>
+      <div class="account">
+        <span class="account-name">a_shorokhov</span>
+        <div class="avatar">АШ</div>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <aside class="sidebar">
+        <a class="nav-item" href="03-launch-overview.html">
+          <img src="assets/icon-folder-muted.svg" alt="" />
+          <span>Модули</span>
+        </a>
+        <a class="nav-item is-selected" href="29-library.html">
+          <img src="assets/icon-library-active.svg" alt="" />
+          <span>Библиотека</span>
+        </a>
+        <a class="nav-item" href="32-assistant-welcome.html">
+          <img src="assets/81d7ad90e16f9059.svg" alt="" />
+          <span>Ассистент</span>
+        </a>
+      </aside>
+
+      <main class="main-content">
+        <div class="page-header-block">
+          <h1 class="page-title">Библиотека</h1>
+        </div>
+
+        <div class="toolbar-row">
+          <div class="filter-chips">
+            <button type="button" class="filter-chip is-active">Все</button>
+            <button type="button" class="filter-chip">Используются</button>
+            <button type="button" class="filter-chip">Не используются</button>
+          </div>
+          <div class="search-input-wrap">
+            <img src="assets/icon-search-muted.svg" alt="" />
+            <input type="text" value="" placeholder="Поиск..." />
+            
+          </div>
+        </div>
+
+        <div class="library-table-wrap">
+          <table class="library-table">
+            <thead>
+              <tr>
+                <th>Файл</th>
+                <th>Использование</th>
+                <th>Загружен</th>
+                <th>Действия</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <div class="file-cell-name">draft_rubric_v1.csv</div>
+                  <div class="file-cell-meta">CSV • 18 КБ</div>
+                </td>
+                <td>Не используется</td>
+                <td>12.02.2027</td>
+                <td>
+                  <div class="table-actions-cell">
+                    <button type="button" class="icon-btn-bordered" aria-label="Скачать draft_rubric_v1.csv">
+                      <img src="assets/icon-download.svg" alt="" />
+                    </button>
+                    <a class="icon-btn-bordered" href="31-library-delete-confirmation.html" aria-label="Удалить draft_rubric_v1.csv">
+                      <img src="assets/icon-trash-dark.svg" alt="" />
+                    </a>
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <div class="file-cell-name">scan_prototypes.pdf</div>
+                  <div class="file-cell-meta">PDF • 4.8 МБ</div>
+                </td>
+                <td>1 запуск</td>
+                <td>14.09.2026</td>
+                <td>
+                  <div class="table-actions-cell">
+                    <button type="button" class="icon-btn-bordered" aria-label="Скачать scan_prototypes.pdf">
+                      <img src="assets/icon-download.svg" alt="" />
+                    </button>
+                    <a class="icon-btn-bordered" href="31-library-delete-confirmation.html" aria-label="Удалить scan_prototypes.pdf">
+                      <img src="assets/icon-trash-dark.svg" alt="" />
+                    </a>
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <div class="file-cell-name">security_checklist.txt</div>
+                  <div class="file-cell-meta">TXT • 48 КБ</div>
+                </td>
+                <td>1 запуск</td>
+                <td>10.09.2026</td>
+                <td>
+                  <div class="table-actions-cell">
+                    <button type="button" class="icon-btn-bordered" aria-label="Скачать security_checklist.txt">
+                      <img src="assets/icon-download.svg" alt="" />
+                    </button>
+                    <a class="icon-btn-bordered" href="31-library-delete-confirmation.html" aria-label="Удалить security_checklist.txt">
+                      <img src="assets/icon-trash-dark.svg" alt="" />
+                    </a>
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <div class="file-cell-name">lab_02_api_task.docx</div>
+                  <div class="file-cell-meta">DOCX • 640 КБ</div>
+                </td>
+                <td>2 запуска</td>
+                <td>05.09.2026</td>
+                <td>
+                  <div class="table-actions-cell">
+                    <button type="button" class="icon-btn-bordered" aria-label="Скачать lab_02_api_task.docx">
+                      <img src="assets/icon-download.svg" alt="" />
+                    </button>
+                    <a class="icon-btn-bordered" href="31-library-delete-confirmation.html" aria-label="Удалить lab_02_api_task.docx">
+                      <img src="assets/icon-trash-dark.svg" alt="" />
+                    </a>
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <div class="file-cell-name">syllabus_ai_2026.pdf</div>
+                  <div class="file-cell-meta">PDF • 1.4 МБ</div>
+                </td>
+                <td>2 запуска</td>
+                <td>01.09.2026</td>
+                <td>
+                  <div class="table-actions-cell">
+                    <button type="button" class="icon-btn-bordered" aria-label="Скачать syllabus_ai_2026.pdf">
+                      <img src="assets/icon-download.svg" alt="" />
+                    </button>
+                    <a class="icon-btn-bordered" href="31-library-delete-confirmation.html" aria-label="Удалить syllabus_ai_2026.pdf">
+                      <img src="assets/icon-trash-dark.svg" alt="" />
+                    </a>
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td>
+                  <div class="file-cell-name">lecture_01_spec.pptx</div>
+                  <div class="file-cell-meta">PPTX • 4.2 МБ</div>
+                </td>
+                <td>3 запуска</td>
+                <td>01.09.2025</td>
+                <td>
+                  <div class="table-actions-cell">
+                    <button type="button" class="icon-btn-bordered" aria-label="Скачать lecture_01_spec.pptx">
+                      <img src="assets/icon-download.svg" alt="" />
+                    </button>
+                    <a class="icon-btn-bordered" href="31-library-delete-confirmation.html" aria-label="Удалить lecture_01_spec.pptx">
+                      <img src="assets/icon-trash-dark.svg" alt="" />
+                    </a>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </main>
+    </div>
+    <div class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-del-file">
+      <div class="modal-dialog">
+        <div class="modal-header">
+          <h2 class="modal-title" id="modal-del-file">Удалить файл?</h2>
+          <a class="modal-close" href="29-library.html" aria-label="Закрыть">
+            <img src="assets/icon-close.svg" alt="" />
+          </a>
+        </div>
+        <p class="modal-desc">Файл <strong>lecture_01_spec.pptx</strong> будет удалён из библиотеки и из материалов следующих запусков:</p>
+        <div class="affected-launches-box">
+          <div>Вайб-кодинг и AI-разработка • Запуск 1</div>
+          <div>Вайб-кодинг и AI-разработка • Запуск 2</div>
+          <div>Вайб-кодинг и AI-разработка • Запуск 3</div>
+        </div>
+        <div class="modal-footer">
+          <a class="btn btn-ghost" href="29-library.html">Отмена</a>
+          <a class="btn btn-danger-outline" href="29-library.html">
+            <img src="assets/24e1d3aa934db6be.svg" alt="" />
+            <span>Удалить файл</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

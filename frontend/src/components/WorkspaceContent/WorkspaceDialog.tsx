@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 
+import closeIcon from '../../assets/icon-close-w4.svg';
 import styles from './WorkspaceDialog.module.scss';
 
 interface WorkspaceDialogProps {
@@ -17,6 +18,8 @@ interface WorkspaceDialogProps {
   fallbackFocus?: () => HTMLElement | null;
   /** Changes to this value move focus to the first invalid control inside the dialog. */
   focusInvalidToken?: unknown;
+  /** Reference `.modal-dialog.is-wide` width (580px) for wide forms. */
+  wide?: boolean;
   children: ReactNode;
 }
 
@@ -38,8 +41,9 @@ function focusableElements(container: HTMLElement | null): HTMLElement[] {
 }
 
 /**
- * Shared modal shell for the content workspace: labelled dialog, first-control
- * focus, Tab trap, Escape dismissal only when no mutation is pending, and focus
+ * Shared modal shell for the content workspace: labelled dialog, header close
+ * control, initial focus inside the dialog without highlighting a form field,
+ * Tab trap, Escape dismissal only when no mutation is pending, and focus
  * restoration to the invoker or a surviving fallback control.
  */
 export function WorkspaceDialog({
@@ -48,6 +52,7 @@ export function WorkspaceDialog({
   onClose,
   fallbackFocus,
   focusInvalidToken,
+  wide = false,
   children,
 }: WorkspaceDialogProps) {
   const titleId = useId();
@@ -83,7 +88,9 @@ export function WorkspaceDialog({
 
     const target =
       dialogRef.current?.querySelector<HTMLElement>('[data-autofocus="true"]') ??
-      dialogRef.current?.querySelector<HTMLElement>('input:not([type="hidden"]), select, textarea') ??
+      dialogRef.current?.querySelector<HTMLElement>(
+        'button:not([disabled]), a[href], input:not([type="hidden"]), select, textarea',
+      ) ??
       dialogRef.current;
 
     target?.focus();
@@ -142,16 +149,26 @@ export function WorkspaceDialog({
     <div className={styles.backdrop}>
       <div
         ref={dialogRef}
-        className={styles.dialog}
+        className={wide ? `${styles.dialog} ${styles.wide}` : styles.dialog}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
         onKeyDown={handleKeyDown}
       >
-        <h2 id={titleId} className={styles.title}>
-          {title}
-        </h2>
+        <div className={styles.header}>
+          <h2 id={titleId} className={styles.title}>
+            {title}
+          </h2>
+          <button
+            type="button"
+            className={styles.close}
+            aria-label="Закрыть"
+            onClick={onClose}
+          >
+            <img className={styles.closeIcon} src={closeIcon} alt="" aria-hidden="true" />
+          </button>
+        </div>
         {children}
       </div>
     </div>

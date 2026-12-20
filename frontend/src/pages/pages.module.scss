@@ -44,6 +44,7 @@
   align-items: center;
   gap: 8px;
   width: fit-content;
+  height: 24px;
   font-size: 14px;
   font-weight: 500;
   line-height: 20px;
@@ -238,6 +239,19 @@
   justify-content: flex-end;
   gap: 12px;
   padding-top: 8px;
+}
+
+.overviewGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 316px;
+  gap: 24px;
+  align-items: start;
+}
+
+@media (max-width: $breakpoint-compact) {
+  .overviewGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .cancelLink {

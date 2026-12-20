@@ -9,7 +9,6 @@ import { StatusNotice } from '../components/StatusNotice';
 import { Button, Icon } from '../components/ui';
 import {
   EMPTY_LAUNCH_FORM_VALUES,
-  semesterOptions,
   validateLaunchForm,
   type LaunchFormErrors,
   type LaunchFormValues,
@@ -102,7 +101,6 @@ function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
    */
   const [attemptStarted, setAttemptStarted] = useState(false);
 
-  const seasons = useMemo(() => semesterOptions(), []);
   const source = sourceQuery.data;
   const sourceError = sourceQuery.error ? normalizeApiError(sourceQuery.error) : null;
   const materials = materialsQuery.data;
@@ -318,7 +316,6 @@ function CopyWizard({ moduleId, sourceLaunchId, step }: CopyWizardProps) {
           <CopyFields
             values={draft.fields}
             onChange={copyDraft.changeFields}
-            semesterOptions={seasons}
             errors={errors}
             sourceTitle={source.title}
           />

@@ -489,8 +489,8 @@ export function semesterSelectOptions(select: HTMLElement): SemesterOption[] {
 export function canonicalSemester(
   season: 'spring' | 'autumn' = 'autumn',
   year: number = new Date().getFullYear(),
-): { value: string; year: string } {
-  return { value: `${season}-${String(year)}`, year: String(year) };
+): { value: string; season: 'spring' | 'autumn'; year: string } {
+  return { value: `${season}-${String(year)}`, season, year: String(year) };
 }
 
 /** Submit labels are the spec's dialog actions; both dialogs share the launch form. */

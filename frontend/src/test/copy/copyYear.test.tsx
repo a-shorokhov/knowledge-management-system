@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
@@ -17,7 +17,6 @@ import {
   materialsRoute,
   nonCopyMutations,
   renderCopy,
-  seasonChoice,
   serveCopyWizard,
   setFieldValue,
   submitButton,
@@ -38,165 +37,29 @@ function allSeasonOptions(): SeasonOption[] {
     }));
 }
 
-function canonicalSeasonOptions(): SeasonOption[] {
-  return allSeasonOptions().filter((option) => option.value !== '');
-}
-
-function encodedYear(option: SeasonOption): string {
-  return option.value.split('-')[1] ?? '';
-}
-
 describe('copy launch — canonical year derivation', () => {
-  it('fills the year encoded by the selected canonical semester', async () => {
+  it('keeps year and season independent and updates the canonical semester suffix automatically', async () => {
     const user = userEvent.setup();
     const controller = serveCopyWizard();
 
     renderCopy(fieldsRoute, controller);
     await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
 
-    const options = canonicalSeasonOptions();
-    const distinctYears = options.filter(
-      (option, index) => options.findIndex((other) => encodedYear(other) === encodedYear(option)) === index,
-    );
-
-    expect(distinctYears.length).toBeGreaterThanOrEqual(2);
-
-    for (const option of distinctYears.slice(0, 2)) {
-      await user.selectOptions(field(SEMESTER_LABEL), option.value);
-      expect(fieldValue(YEAR_LABEL)).toBe(encodedYear(option));
-    }
-  });
-
-  it('offers spring and autumn canonical codes without a custom semester option', async () => {
-    const controller = serveCopyWizard();
-
-    renderCopy(fieldsRoute, controller);
-    await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
-
-    const options = canonicalSeasonOptions();
-
-    expect(options.length).toBeGreaterThanOrEqual(2);
-
-    for (const option of options) {
-      expect(option.value).toMatch(/^(spring|autumn)-\d{4}$/);
-      expect(option.label).toMatch(/^(Весна|Осень) \d{4}$/);
-
-      const [season, year] = option.label.split(' ');
-
-      expect(option.value).toBe(`${season === 'Весна' ? 'spring' : 'autumn'}-${year}`);
-    }
-
-    expect(options.some((option) => option.value.startsWith('spring-'))).toBe(true);
-    expect(options.some((option) => option.value.startsWith('autumn-'))).toBe(true);
-    expect(new Set(options.map(encodedYear)).size).toBeGreaterThan(1);
-
-    expect(allSeasonOptions().some((option) => option.value === 'custom')).toBe(false);
-    expect(screen.queryByRole('option', { name: /Другой семестр/i })).toBeNull();
-    expect(screen.queryByLabelText('Свой семестр')).toBeNull();
-  });
-
-  it('does not override the semester suffix with date years, including cross-year dates', async () => {
-    const user = userEvent.setup();
-    const controller = serveCopyWizard();
-
-    renderCopy(fieldsRoute, controller);
-    await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
-
-    const choice = seasonChoice();
-
-    await user.type(field(TITLE_LABEL), 'Копия Запуска 10');
-    await user.selectOptions(field(SEMESTER_LABEL), choice.value);
-    setFieldValue(STARTS_LABEL, `${choice.year}-12-20`);
-    setFieldValue(ENDS_LABEL, `${String(Number(choice.year) + 1)}-01-15`);
-
-    expect(fieldValue(YEAR_LABEL)).toBe(choice.year);
-    expect(field(YEAR_LABEL)).not.toHaveAttribute('aria-invalid', 'true');
-
-    await user.click(submitButton());
-
-    await screen.findByRole('heading', { name: 'Перенос материалов' });
-    expect(currentLocation()).toBe(materialsRoute);
-    expect(controller.copyPosts()).toBe(0);
-  });
-
-  it('cannot submit a semester/year mismatch', async () => {
-    const user = userEvent.setup();
-    const controller = serveCopyWizard();
-
-    renderCopy(fieldsRoute, controller);
-    await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
-
-    const choice = seasonChoice();
     const yearInput = field(YEAR_LABEL) as HTMLInputElement;
+    const semester = field(SEMESTER_LABEL) as HTMLSelectElement;
+
+    expect(yearInput).toHaveValue('');
+    expect(semester).toHaveValue('');
 
     await user.type(field(TITLE_LABEL), 'Копия Запуска 10');
-    await user.selectOptions(field(SEMESTER_LABEL), choice.value);
-    expect(fieldValue(YEAR_LABEL)).toBe(choice.year);
+    await user.selectOptions(semester, 'spring');
+    await user.type(yearInput, '2026');
+    expect(yearInput).toHaveValue('2026');
+    expect(semester).toHaveValue('spring');
 
-    const editable = !yearInput.readOnly && !yearInput.disabled;
-
-    if (editable) {
-      setFieldValue(YEAR_LABEL, String(Number(choice.year) + 1));
-    }
-
-    await user.click(submitButton());
-
-    if (currentLocation() === fieldsRoute) {
-      expect(controller.copyPosts()).toBe(0);
-      expect(fieldValue(YEAR_LABEL)).not.toBe('');
-
-      const currentYear = fieldValue(YEAR_LABEL);
-
-      if (currentYear !== choice.year) {
-        expect(field(YEAR_LABEL)).toHaveAttribute('aria-invalid', 'true');
-      }
-
-      return;
-    }
-
-    expect(currentLocation()).toBe(materialsRoute);
-
-    await user.click(submitButton());
-    await waitFor(() => expect(controller.copyPosts()).toBe(1));
-
-    const body = controller.log.bodies('POST', '/launches/10/copy')[0]!;
-
-    expect(body.semester).toBe(choice.value);
-    expect(body.year).toBe(Number(choice.year));
-    expect(nonCopyMutations(controller)).toEqual([]);
-  });
-
-  it('reconciles a changed and reloaded canonical semester with its year on the wire', async () => {
-    const user = userEvent.setup();
-    const controller = serveCopyWizard();
-
-    const first = renderCopy(fieldsRoute, controller);
-    await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
-
-    const initial = seasonChoice();
-    const changed =
-      canonicalSeasonOptions().find(
-        (option) => option.value.startsWith('autumn-') && encodedYear(option) !== initial.year,
-      ) ?? canonicalSeasonOptions().find((option) => option.value.startsWith('autumn-'));
-
-    if (!changed) {
-      throw new Error('no autumn semester option is available');
-    }
-
-    await user.type(field(TITLE_LABEL), 'Копия Запуска 10');
-    await user.selectOptions(field(SEMESTER_LABEL), changed.value);
-
-    expect(fieldValue(SEMESTER_LABEL)).toBe(changed.value);
-    expect(fieldValue(YEAR_LABEL)).toBe(encodedYear(changed));
-
-    first.unmount();
-
-    renderCopy(fieldsRoute, controller);
-    await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
-
-    await waitFor(() => expect(fieldValue(TITLE_LABEL)).toBe('Копия Запуска 10'));
-    expect(fieldValue(SEMESTER_LABEL)).toBe(changed.value);
-    expect(fieldValue(YEAR_LABEL)).toBe(encodedYear(changed));
+    fireEvent.change(yearInput, { target: { value: '2027' } });
+    expect(yearInput).toHaveValue('2027');
+    expect(semester).toHaveValue('spring');
 
     await user.click(submitButton());
     await screen.findByRole('heading', { name: 'Перенос материалов' });
@@ -208,8 +71,161 @@ describe('copy launch — canonical year derivation', () => {
 
     expect(body).toMatchObject({
       title: 'Копия Запуска 10',
-      semester: changed.value,
-      year: Number(encodedYear(changed)),
+      semester: 'spring-2027',
+      year: 2027,
+      status: 'draft',
+    });
+    expect(nonCopyMutations(controller)).toEqual([]);
+  });
+
+  it('offers placeholder, spring and autumn season options with year-aware labels and no custom semester', async () => {
+    const user = userEvent.setup();
+    const controller = serveCopyWizard();
+
+    renderCopy(fieldsRoute, controller);
+    await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
+
+    const yearInput = field(YEAR_LABEL) as HTMLInputElement;
+
+    expect(yearInput).toBeRequired();
+    expect(yearInput).toHaveValue('');
+    expect(yearInput).toHaveAttribute('inputmode', 'numeric');
+    expect(yearInput).toHaveAttribute('maxlength', '4');
+    expect(yearInput).toHaveAttribute('placeholder', 'ГГГГ');
+    expect(field(SEMESTER_LABEL)).toBeRequired();
+
+    expect(allSeasonOptions()).toEqual([
+      { value: '', label: 'Выберите семестр...' },
+      { value: 'spring', label: 'Весна' },
+      { value: 'autumn', label: 'Осень' },
+    ]);
+
+    await user.selectOptions(field(SEMESTER_LABEL), 'spring');
+    fireEvent.change(yearInput, { target: { value: '20a27' } });
+    expect(yearInput).toHaveValue('2027');
+    expect(allSeasonOptions()).toEqual([
+      { value: '', label: 'Выберите семестр...' },
+      { value: 'spring', label: '2027 Весна' },
+      { value: 'autumn', label: '2027 Осень' },
+    ]);
+
+    expect(allSeasonOptions().some((option) => !['', 'spring', 'autumn'].includes(option.value))).toBe(false);
+    expect(screen.queryByRole('option', { name: /Другой семестр/i })).toBeNull();
+    expect(screen.queryByLabelText('Свой семестр')).toBeNull();
+  });
+
+  it('does not override the semester suffix with date years, including cross-year dates', async () => {
+    const user = userEvent.setup();
+    const controller = serveCopyWizard();
+
+    renderCopy(fieldsRoute, controller);
+    await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
+
+    const year = '2026';
+
+    await user.type(field(TITLE_LABEL), 'Копия Запуска 10');
+    await user.selectOptions(field(SEMESTER_LABEL), 'autumn');
+    fireEvent.change(field(YEAR_LABEL), { target: { value: year } });
+    setFieldValue(STARTS_LABEL, `20-12-${year}`);
+    setFieldValue(ENDS_LABEL, `15-01-${String(Number(year) + 1)}`);
+
+    expect(fieldValue(YEAR_LABEL)).toBe(year);
+    expect(fieldValue(SEMESTER_LABEL)).toBe('autumn');
+    expect(fieldValue(STARTS_LABEL)).toBe(`20-12-${year}`);
+    expect(fieldValue(ENDS_LABEL)).toBe(`15-01-${String(Number(year) + 1)}`);
+    expect(field(YEAR_LABEL)).not.toHaveAttribute('aria-invalid', 'true');
+    expect(field(SEMESTER_LABEL)).not.toHaveAttribute('aria-invalid', 'true');
+
+    await user.click(submitButton());
+
+    await screen.findByRole('heading', { name: 'Перенос материалов' });
+    expect(currentLocation()).toBe(materialsRoute);
+    expect(controller.copyPosts()).toBe(0);
+  });
+
+  it('requires a season and validates the year range locally before submitting', async () => {
+    const user = userEvent.setup();
+    const controller = serveCopyWizard();
+
+    renderCopy(fieldsRoute, controller);
+    await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
+
+    const yearInput = field(YEAR_LABEL) as HTMLInputElement;
+    const semester = field(SEMESTER_LABEL) as HTMLSelectElement;
+
+    await user.type(field(TITLE_LABEL), 'Копия Запуска 10');
+    await user.click(submitButton());
+
+    expect(currentLocation()).toBe(fieldsRoute);
+    expect(controller.copyPosts()).toBe(0);
+    expect(controller.log.paths('POST')).toHaveLength(0);
+    expect(semester).toHaveAttribute('aria-invalid', 'true');
+    expect(yearInput).toHaveAttribute('aria-invalid', 'true');
+
+    await user.selectOptions(semester, 'autumn');
+    await user.click(submitButton());
+    expect(currentLocation()).toBe(fieldsRoute);
+    expect(yearInput).toHaveAttribute('aria-invalid', 'true');
+    expect(semester).not.toHaveAttribute('aria-invalid', 'true');
+
+    fireEvent.change(yearInput, { target: { value: '999' } });
+    expect(fieldValue(YEAR_LABEL)).toBe('999');
+    await user.click(submitButton());
+
+    expect(currentLocation()).toBe(fieldsRoute);
+    expect(yearInput).toHaveAttribute('aria-invalid', 'true');
+    expect(semester).not.toHaveAttribute('aria-invalid', 'true');
+    expect(controller.copyPosts()).toBe(0);
+
+    fireEvent.change(yearInput, { target: { value: '1000' } });
+    expect(fieldValue(YEAR_LABEL)).toBe('1000');
+    await user.click(submitButton());
+
+    await screen.findByRole('heading', { name: 'Перенос материалов' });
+    expect(currentLocation()).toBe(materialsRoute);
+    expect(controller.copyPosts()).toBe(0);
+  });
+
+  it('reconciles a changed and reloaded canonical semester with its year on the wire', async () => {
+    const user = userEvent.setup();
+    const controller = serveCopyWizard();
+
+    const first = renderCopy(fieldsRoute, controller);
+    await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
+
+    const yearInput = field(YEAR_LABEL) as HTMLInputElement;
+    const semester = field(SEMESTER_LABEL) as HTMLSelectElement;
+
+    await user.type(field(TITLE_LABEL), 'Копия Запуска 10');
+    await user.selectOptions(semester, 'spring');
+    await user.type(yearInput, '2026');
+    fireEvent.change(yearInput, { target: { value: '2027' } });
+    await user.selectOptions(semester, 'autumn');
+
+    expect(semester).toHaveValue('autumn');
+    expect(yearInput).toHaveValue('2027');
+
+    first.unmount();
+
+    renderCopy(fieldsRoute, controller);
+    await screen.findByRole('heading', { level: 1, name: 'Скопировать запуск' });
+
+    await waitFor(() => expect(fieldValue(TITLE_LABEL)).toBe('Копия Запуска 10'));
+    expect(fieldValue(SEMESTER_LABEL)).toBe('autumn');
+    expect(fieldValue(YEAR_LABEL)).toBe('2027');
+
+    await user.click(submitButton());
+    await screen.findByRole('heading', { name: 'Перенос материалов' });
+    await user.click(submitButton());
+
+    await waitFor(() => expect(controller.copyPosts()).toBe(1));
+
+    const body = controller.log.bodies('POST', '/launches/10/copy')[0]!;
+
+    expect(body).toMatchObject({
+      title: 'Копия Запуска 10',
+      semester: 'autumn-2027',
+      year: 2027,
       status: 'draft',
     });
     expect(nonCopyMutations(controller)).toEqual([]);

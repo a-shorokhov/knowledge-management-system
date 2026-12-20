@@ -105,7 +105,9 @@ test('на 360 px страница помещается в экран, а таб
   await expect(page).toHaveURL(
     new RegExp(`/modules/${String(module.id)}/launches/${String(secondLaunch.id)}/edit$`),
   );
-  await expect(page.getByRole('heading', { level: 1, name: 'Редактировать запуск' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'E2E запуск: второй поток с длинным названием' }),
+  ).toBeVisible();
   await expect(page.getByLabel('Название запуска')).toHaveValue(
     'E2E запуск: второй поток с длинным названием',
   );

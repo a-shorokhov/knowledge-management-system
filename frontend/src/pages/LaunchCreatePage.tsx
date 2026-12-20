@@ -12,22 +12,23 @@ import {
   validateDesignData,
   type DesignFieldErrors,
 } from '../components/LaunchDesign';
+import { LaunchCreateTabs } from '../components/LaunchDesign/DesignTabs';
+import designStyles from '../components/LaunchDesign/LaunchDesign.module.scss';
 import { LaunchForm } from '../components/LaunchForm';
 import {
   EMPTY_LAUNCH_FORM_VALUES,
   launchCreateRequest,
   launchFieldErrors,
-  semesterOptions,
   validateLaunchForm,
   type LaunchFormErrors,
   type LaunchFormValues,
 } from '../components/LaunchForm';
-import { LaunchDesignSubTabs, type DesignTab } from '../components/LaunchDesign/DesignTabs';
+import type { DesignTab } from '../components/LaunchDesign/DesignTabs';
 import { StatusNotice } from '../components/StatusNotice';
 import { WorkspaceNotFound } from '../components/LaunchWorkspace';
-import { Button } from '../components/ui';
 import {
   useCreateLaunchMutation,
+  useGetModuleQuery,
   useReplaceLaunchDesignMutation,
   type DesignPassport,
   type EducationalConcept,
@@ -36,6 +37,7 @@ import {
 } from '../redux/api';
 import { parseRouteId, paths } from '../routes/routes';
 import { normalizeApiError } from '../utils/errors';
+import arrowLeftIcon from '../assets/icon-arrow-left.svg';
 import styles from './pages.module.scss';
 
 function focusFirstInvalid() {
@@ -50,6 +52,7 @@ interface CreateWizardProps {
 
 function CreateWizard({ moduleId }: CreateWizardProps) {
   const navigate = useNavigate();
+  const moduleQuery = useGetModuleQuery({ moduleId });
   const [activeTab, setActiveTab] = useState<DesignTab>('basic');
   const [values, setValues] = useState<LaunchFormValues>(EMPTY_LAUNCH_FORM_VALUES);
   const [designData, setDesignData] = useState<LaunchDesignData>(() => cloneDesignData({}));
@@ -166,21 +169,21 @@ function CreateWizard({ moduleId }: CreateWizardProps) {
     }
   }
 
+  const moduleTitle = moduleQuery.data?.title ?? '';
+
   return (
     <div className={styles.page} data-testid="launch-create-page">
       <div className={styles.pageHeader}>
+        <Link className={styles.backLink} to={paths.module(moduleId)}>
+          <img src={arrowLeftIcon} alt="" aria-hidden="true" className={styles.backIcon} />
+          <span>{moduleTitle}</span>
+        </Link>
         <div className={styles.titleStack}>
           <h1 className={styles.title}>Новый запуск</h1>
-          <p className={styles.subtitle}>Заполните сведения о запуске и его форму</p>
         </div>
       </div>
 
-      <LaunchDesignSubTabs
-        active={activeTab}
-        onChange={setActiveTab}
-        includeBasic
-        headingLevel="h2"
-      />
+      <LaunchCreateTabs active={activeTab} onChange={setActiveTab} />
 
       <form
         className={styles.formSection}
@@ -190,35 +193,37 @@ function CreateWizard({ moduleId }: CreateWizardProps) {
           void handleSubmit();
         }}
       >
-        <div hidden={activeTab !== 'basic'}>
+        {activeTab === 'basic' ? (
           <LaunchForm
             values={values}
             onChange={changeValues}
-            semesterOptions={semesterOptions()}
             errors={errors}
           />
-        </div>
-        <div hidden={activeTab !== 'passport'}>
+        ) : null}
+        {activeTab === 'passport' ? (
           <DesignPassportFields
+            variant="create"
             value={designData.passport ?? {}}
             onChange={setPassport}
             errors={designErrors}
           />
-        </div>
-        <div hidden={activeTab !== 'concept'}>
+        ) : null}
+        {activeTab === 'concept' ? (
           <DesignConceptFields
+            variant="create"
             value={designData.educational_concept ?? {}}
             onChange={setConcept}
             errors={designErrors}
           />
-        </div>
-        <div hidden={activeTab !== 'project'}>
+        ) : null}
+        {activeTab === 'project' ? (
           <DesignProjectFields
+            variant="create"
             value={designData.project ?? {}}
             onChange={setProject}
             errors={designErrors}
           />
-        </div>
+        ) : null}
 
         {formError ? (
           <StatusNotice tone="error" title="Не удалось сохранить запуск">
@@ -227,12 +232,19 @@ function CreateWizard({ moduleId }: CreateWizardProps) {
         ) : null}
 
         <div className={styles.formActions}>
-          <Link className={styles.cancelLink} to={paths.launches(moduleId, 'cards')}>
+          <Link
+            className={`${designStyles.btn} ${designStyles.btnGhost}`}
+            to={paths.launches(moduleId, 'cards')}
+          >
             Отмена
           </Link>
-          <Button type="submit" disabled={submitting}>
+          <button
+            type="submit"
+            className={`${designStyles.btn} ${designStyles.btnPrimary}`}
+            disabled={submitting}
+          >
             Создать запуск
-          </Button>
+          </button>
         </div>
       </form>
     </div>

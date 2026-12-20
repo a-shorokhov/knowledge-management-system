@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Создать заметку — Модуль</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <a class="brand" href="index.html">
+        <img class="brand-logo" src="assets/d464ab7d68f58f93.svg" alt="Модуль" />
+        <span class="brand-name">Модуль</span>
+      </a>
+      <div class="account">
+        <span class="account-name">a_shorokhov</span>
+        <div class="avatar">АШ</div>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <aside class="sidebar">
+        <a class="nav-item is-selected" href="03-launch-overview.html">
+          <img src="assets/ba9b98fe779a0950.svg" alt="" />
+          <span>Модули</span>
+        </a>
+        <a class="nav-item" href="29-library.html">
+          <img src="assets/3be3ab4a6b8653ad.svg" alt="" />
+          <span>Библиотека</span>
+        </a>
+        <a class="nav-item" href="32-assistant-welcome.html">
+          <img src="assets/81d7ad90e16f9059.svg" alt="" />
+          <span>Ассистент</span>
+        </a>
+      </aside>
+
+      <main class="main-content">
+        <div class="page-header-block">
+          <a class="back-link" href="index.html">
+            <img src="assets/18ae97b6e5457903.svg" alt="" />
+            <span>Вайб-кодинг и AI-разработка</span>
+          </a>
+          <div class="launch-header-row">
+            <div class="launch-title-group">
+              <h1 class="page-title">Запуск 3</h1>
+              <span class="badge badge-draft">Черновик</span>
+            </div>
+            <div class="action-menu-anchor">
+              <a class="btn btn-secondary" href="04-launch-actions-menu.html">
+                <img src="assets/20b764c573e7cd85.svg" alt="" />
+                <span>Действия</span>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <nav class="tabs" aria-label="Разделы запуска">
+          <a class="tab" href="03-launch-overview.html">Основные сведения</a>
+          <a class="tab" href="07-launch-form-passport.html">Форма запуска</a>
+          <a class="tab" href="17-materials-material-menu.html">Разделы и материалы</a>
+          <a class="tab is-active" href="23-notes.html">Заметки</a>
+          <a class="tab" href="26-reflection.html">Рефлексия</a>
+        </nav>
+        <div class="toolbar-row">
+          <a class="btn btn-secondary" href="24-notes-filters.html">
+            <img src="assets/icon-filter.svg" alt="" />
+            <span>Фильтры</span>
+          </a>
+          <a class="btn btn-primary" href="22-notes-create.html">
+            <img src="assets/a53ce8be3ed4a403.svg" alt="" />
+            <span>Новая заметка</span>
+          </a>
+        </div>
+
+        <section class="empty-state-box">
+          <div class="empty-state-icon">
+            <img src="assets/0a92f9e47a791322.svg" alt="" />
+          </div>
+          <h2 class="empty-state-title">Заметок пока нет</h2>
+          <p class="empty-state-desc">Фиксируйте наблюдения по ходу запуска, сложности студентов и идеи для доработки материалов.</p>
+          <a class="btn btn-primary" href="22-notes-create.html">
+            <img src="assets/a53ce8be3ed4a403.svg" alt="" />
+            <span>Новая заметка</span>
+          </a>
+        </section>
+      </main>
+    </div>
+    <div class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-note-title">
+      <form class="modal-dialog is-wide" action="23-notes.html" method="get">
+        <div class="modal-header">
+          <h2 class="modal-title" id="modal-note-title">Создать заметку</h2>
+          <a class="modal-close" href="21-notes-empty.html" aria-label="Закрыть">
+            <img src="assets/icon-close.svg" alt="" />
+          </a>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="n-title">Заголовок</label>
+          <div class="input-box"><input id="n-title" type="text" value="" placeholder="Введите заголовок..." /></div>
+        </div>
+
+        <div class="two-col-row">
+          <div class="field">
+            <label class="field-label" for="n-prio">Приоритет</label>
+            <div class="input-box">
+              <select id="n-prio">
+                <option value="high" selected>Высокий</option>
+                <option value="medium">Средний</option>
+                <option value="low">Низкий</option>
+              </select>
+              <img src="assets/8203067b4d780313.svg" alt="" />
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="n-stat">Статус</label>
+            <div class="input-box">
+              <select id="n-stat">
+                <option value="open">Открыта</option>
+                <option value="in_progress" selected>В работе</option>
+                <option value="done">Решена</option>
+              </select>
+              <img src="assets/8203067b4d780313.svg" alt="" />
+            </div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="n-mat">Материал</label>
+          <div class="input-box">
+            <select id="n-mat">
+              <option value="m1" selected>Практическое задание №2: REST API</option>
+              <option value="m2">Чек-лист безопасности кода</option>
+              <option value="m3">Тематический план модуля</option>
+            </select>
+            <img src="assets/8203067b4d780313.svg" alt="" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="n-what">Что произошло</label>
+          <textarea id="n-what" class="textarea" rows="2">У 7 из 24 студентов не запустился Docker Compose локально, потеряли 40 минут пары.</textarea>
+        </div>
+
+        <div class="two-col-row">
+          <div class="field">
+            <label class="field-label" for="n-prob">Проблема</label>
+            <textarea id="n-prob" class="textarea" rows="3">Устаревшая инструкция и образ Docker под macOS ARM64 в файле задания.</textarea>
+          </div>
+          <div class="field">
+            <label class="field-label" for="n-sol">Предлагаемое решение</label>
+            <textarea id="n-sol" class="textarea" rows="3">Добавить devcontainer и проверить образ за неделю до старта «Запуска 3».</textarea>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <a class="btn btn-ghost" href="21-notes-empty.html">Отмена</a>
+          <button type="submit" class="btn btn-primary">Сохранить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</body>
+</html>

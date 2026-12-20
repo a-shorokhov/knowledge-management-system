@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 
-import { Button } from '../ui';
+import { Button, Icon } from '../ui';
 import styles from './ConfirmDialog.module.scss';
 
 interface ConfirmDialogProps {
@@ -160,7 +160,10 @@ export function ConfirmDialog({
       return;
     }
 
-    const inside = active instanceof Node ? dialogRef.current?.contains(active) === true : false;
+    const inside =
+      active instanceof Node && active !== dialogRef.current
+        ? dialogRef.current?.contains(active) === true
+        : false;
 
     if (event.shiftKey && (!inside || active === first)) {
       event.preventDefault();
@@ -187,9 +190,26 @@ export function ConfirmDialog({
         tabIndex={-1}
         onKeyDown={handleKeyDown}
       >
-        <h2 id={titleId} className={styles.title}>
-          {title}
-        </h2>
+        <div className={styles.header}>
+          <h2 id={titleId} className={styles.title}>
+            {title}
+          </h2>
+          <a
+            className={styles.close}
+            href="#close"
+            aria-label="Закрыть"
+            aria-disabled={pending || undefined}
+            onClick={(event) => {
+              event.preventDefault();
+
+              if (!pending) {
+                onCancel();
+              }
+            }}
+          >
+            <Icon name="close" className={styles.closeIcon} />
+          </a>
+        </div>
         <div id={descriptionId} className={styles.description}>
           {description}
         </div>
@@ -198,6 +218,8 @@ export function ConfirmDialog({
             {cancelLabel}
           </Button>
           <Button
+            variant="dangerOutline"
+            icon="delete"
             onClick={() => {
               confirmedRef.current = true;
               onConfirm();

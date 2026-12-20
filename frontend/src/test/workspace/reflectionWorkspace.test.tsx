@@ -90,7 +90,7 @@ describe('reflection workspace — read, full replace, cancel, retry and header 
     await expectReflectionReady();
 
     expect(
-      await screen.findByText(/Пока нет рефлексии|Рефлексия не заполнена|Нет записей|Заполните рефлексию/i),
+      await screen.findByText(/Пока нет рефлексии|Рефлексия ещё не заполнена|Рефлексия не заполнена|Нет записей|Заполните рефлексию/i),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: /Редактировать|Заполнить/i }),

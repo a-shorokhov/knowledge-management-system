@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 import { EMPTY_LAUNCH_FORM_VALUES, isCanonicalSemester } from '../components/LaunchForm';
-import { semesterYear } from '../utils/launch';
+import { seasonFromSemester, semesterYear } from '../utils/launch';
 import { useAppDispatch, useAppSelector } from './reduxHooks';
 import { selectCopyWizardDraft, selectCurrentUser } from '../redux/selectors';
 import {
@@ -112,16 +112,24 @@ export function useCopyDraft({ moduleId, sourceLaunchId, originView }: UseCopyDr
 
       if (patch.year !== undefined) {
         yearSource = 'manual';
+
+        if (patch.semester === undefined) {
+          const season = seasonFromSemester(fields.semester);
+
+          if (season !== null) {
+            fields.semester = `${season}-${patch.year}`;
+          }
+        }
       }
 
       if (patch.semester !== undefined) {
-        // The canonical semester suffix owns the paired calendar year. Dates never
-        // override the reviewed year, including cross-year date ranges.
         const year = semesterYear(patch.semester);
 
         if (isCanonicalSemester(patch.semester) && year !== null) {
-          fields.year = String(year);
-          yearSource = 'derived';
+          if (patch.year === undefined) {
+            fields.year = String(year);
+            yearSource = 'derived';
+          }
         } else if (patch.semester.trim() === '') {
           fields.year = '';
           yearSource = null;

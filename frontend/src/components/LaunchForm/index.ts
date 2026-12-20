@@ -7,7 +7,10 @@ export {
   launchFieldErrors,
   launchFormValuesFromLaunch,
   launchUpdateRequest,
-  semesterOptions,
+  seasonOptions,
+  selectedSeason,
+  nextSemesterForYear,
+  nextSemesterForSeason,
   validateLaunchForm,
 } from './launchFormValues';
 export type { LaunchFormErrors, LaunchFormValues } from './launchFormValues';

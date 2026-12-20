@@ -8,7 +8,7 @@
 .header {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 .backLink {
@@ -16,6 +16,7 @@
   align-items: center;
   gap: 8px;
   width: fit-content;
+  height: 24px;
   font-size: 14px;
   font-weight: 500;
   line-height: 20px;
@@ -29,59 +30,67 @@
 .backIcon {
   width: 16px;
   height: 16px;
+  flex-shrink: 0;
 }
 
 .headerRow {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
+  position: relative;
 }
 
-.titleStack {
+.titleGroup {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: center;
+  gap: 12px;
   min-width: 0;
-  max-width: 760px;
 }
 
 .title {
   @include page-title;
-  margin: 0;
   overflow-wrap: anywhere;
 }
 
-.subtitle {
-  margin: 0;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
+.statusBadge {
+  flex-shrink: 0;
+}
+
+.statusBadge.statusDraft {
+  background: #e5e5e5;
+  color: #404040;
+}
+
+.statusBadge.statusActive {
+  background: var(--color-text-secondary);
+  color: var(--color-text-inverse);
+}
+
+.statusBadge.statusCompleted {
+  background: var(--color-surface-selected);
+  color: var(--color-text-primary);
 }
 
 .tabs {
   display: flex;
-  flex-wrap: nowrap;
-  gap: 8px;
-  max-width: 100%;
+  align-items: flex-end;
+  gap: 16px;
+  height: 44px;
+  border-bottom: 1px solid var(--color-border);
   overflow-x: auto;
-  padding-bottom: 4px;
 }
 
 .tab {
   display: inline-flex;
-  flex-shrink: 0;
   align-items: center;
-  min-height: 36px;
-  padding: 6px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  font-size: 13px;
+  height: 42px;
+  padding: 0 8px;
+  border-bottom: 2px solid transparent;
+  font-size: 14px;
   font-weight: 500;
-  line-height: 18px;
-  color: var(--color-text-secondary);
+  line-height: 20px;
+  color: var(--color-text-muted);
   white-space: nowrap;
 
   &:hover {
@@ -90,23 +99,24 @@
 }
 
 .tabActive {
-  border-color: var(--color-text-primary);
-  background: var(--color-surface-subtle);
+  border-bottom-color: var(--color-text-primary);
   color: var(--color-text-primary);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .menuItem,
 .menuItemDanger {
   display: flex;
-  width: 100%;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: 10px;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 500;
   line-height: 20px;
   text-align: left;
   color: var(--color-text-primary);
@@ -114,7 +124,7 @@
 
   &:hover,
   &:focus-visible {
-    background: var(--color-surface-muted);
+    background: var(--color-surface-subtle);
   }
 }
 
@@ -123,13 +133,22 @@
 }
 
 .menuIcon {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   flex-shrink: 0;
 }
 
 .menuDivider {
-  height: 2px;
-  margin: 2px 0;
+  width: 100%;
+  height: 1px;
+  margin: 4px 0;
   background: var(--color-row-divider);
+}
+
+.routeTitle {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 28px;
+  color: var(--color-text-primary);
 }

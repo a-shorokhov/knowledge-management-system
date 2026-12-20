@@ -65,72 +65,168 @@ export interface SemesterChoice {
   year: number;
 }
 
-/**
- * Picks a canonical semester option and derives the matching calendar year from
- * the settled control value (falling back to the visible label for season-year
- * select shapes), never hard-coding a year or creating a mismatched pair.
- */
-export async function chooseSemester(page: Page): Promise<SemesterChoice> {
-  const select = page.getByLabel('Семестр');
+type Season = 'spring' | 'autumn';
 
-  await expect(select).toBeVisible();
+interface SeasonOption {
+  value: string;
+  label: string;
+  disabled: boolean;
+}
 
-  const options = await select.locator('option').evaluateAll((nodes) =>
+function yearField(page: Page): Locator {
+  return page.getByLabel(/^Год( запуска)?$/).first();
+}
+
+function seasonSelect(page: Page): Locator {
+  return page.getByLabel('Семестр');
+}
+
+function seasonOptionLabel(season: Season, yearValue: string): string {
+  const prefix = /^\d{4}$/.test(yearValue) ? `${yearValue} ` : '';
+
+  return `${prefix}${season === 'spring' ? 'Весна' : 'Осень'}`;
+}
+
+async function readSeasonOptions(select: Locator): Promise<SeasonOption[]> {
+  return select.locator('option').evaluateAll((nodes) =>
     nodes.map((node) => {
       const option = node as unknown as { value: string; textContent: string | null; disabled: boolean };
 
       return { value: option.value, label: option.textContent?.trim() ?? '', disabled: option.disabled };
     }),
   );
-  const choice =
-    options.find((option) => !option.disabled && /^(spring|autumn)-\d{4}$/.test(option.value)) ??
-    options.find((option) => !option.disabled && option.value !== '');
+}
 
-  if (choice === undefined) {
-    throw new Error('В форме запуска нет доступного варианта семестра');
-  }
-
-  await select.selectOption(choice.value);
-
-  const rawValue = await select.inputValue();
-  const rawLabel = await select.evaluate((element) => {
+async function readSelectedOptionLabel(select: Locator): Promise<string> {
+  return select.evaluate((element) => {
     const selectElement = element as unknown as {
       selectedOptions: ArrayLike<{ textContent: string | null }>;
     };
-    const option = selectElement.selectedOptions[0];
 
-    return option?.textContent?.trim() ?? '';
+    return selectElement.selectedOptions[0]?.textContent?.trim() ?? '';
   });
-  const canonical = /^(spring|autumn)-(\d{4})$/.exec(rawValue);
-  const labelYear = /(\d{4})/.exec(rawLabel)?.[1];
-  const labelSeason = /весн/i.test(rawLabel) ? 'spring' : /осен/i.test(rawLabel) ? 'autumn' : null;
-
-  if (canonical !== null) {
-    return { value: canonical[0], year: Number(canonical[2]) };
-  }
-
-  if (labelYear !== undefined && labelSeason !== null) {
-    return { value: `${labelSeason}-${labelYear}`, year: Number(labelYear) };
-  }
-
-  throw new Error(`Не удалось определить канонический семестр и год из варианта «${rawLabel}»`);
 }
 
-/** Mirrors the contract rule: canonical year/semester must be consistent before commit. */
-export async function fillYearIfEditable(page: Page, year: number): Promise<void> {
-  const field = page.getByLabel(/^Год( запуска)?$/);
+async function expectSeasonOptions(select: Locator, yearValue: string): Promise<void> {
+  await expect
+    .poll(async () =>
+      (await readSeasonOptions(select)).map(({ value, label, disabled }) => ({ value, label, disabled })),
+    )
+    .toEqual([
+      { value: '', label: 'Выберите семестр...', disabled: false },
+      { value: 'spring', label: seasonOptionLabel('spring', yearValue), disabled: false },
+      { value: 'autumn', label: seasonOptionLabel('autumn', yearValue), disabled: false },
+    ]);
+}
 
-  if ((await field.count()) === 0) {
-    return;
+/**
+ * Fills the independent numeric year input and season select, verifying the
+ * placeholder plus two dynamic season labels and returning the canonical
+ * `spring-YYYY`/`autumn-YYYY` pair. The season is chosen first so the year input
+ * composes its suffix in both the create/edit state and the copy draft.
+ */
+export async function chooseSemester(page: Page): Promise<SemesterChoice> {
+  const yearInput = yearField(page);
+  const select = seasonSelect(page);
+
+  await expect(yearInput).toBeVisible();
+  await expect(yearInput).toBeEditable();
+  await expect(yearInput).toHaveAttribute('inputmode', 'numeric');
+  await expect(yearInput).toHaveAttribute('maxlength', '4');
+  await expect(yearInput).toHaveAttribute('placeholder', 'ГГГГ');
+  await expect(select).toBeVisible();
+
+  const currentYearValue = await yearInput.inputValue();
+
+  await expectSeasonOptions(select, currentYearValue);
+
+  const season: Season = 'spring';
+
+  await select.selectOption(season);
+  await expect(select).toHaveValue(season);
+  await expect.poll(() => readSelectedOptionLabel(select)).toBe(
+    seasonOptionLabel(season, currentYearValue),
+  );
+
+  const year = new Date().getFullYear();
+
+  await yearInput.fill(String(year));
+  await expect(yearInput).toHaveValue(String(year));
+  await expectSeasonOptions(select, String(year));
+  await expect.poll(() => readSelectedOptionLabel(select)).toBe(
+    seasonOptionLabel(season, String(year)),
+  );
+
+  return { value: `${season}-${String(year)}`, year };
+}
+
+/** Selects a season for the current four-digit year and checks its dynamic label. */
+export async function selectSeason(page: Page, season: Season): Promise<SemesterChoice> {
+  const yearInput = yearField(page);
+  const select = seasonSelect(page);
+  const yearValue = await yearInput.inputValue();
+
+  if (!/^\d{4}$/.test(yearValue)) {
+    throw new Error(`Перед выбором семестра нужен четырёхзначный год, получено «${yearValue}»`);
   }
 
-  const first = field.first();
+  await expect(select).toBeVisible();
+  await select.selectOption(season);
+  await expect(select).toHaveValue(season);
 
-  if (await first.isEditable()) {
-    await first.fill(String(year));
+  const year = Number(yearValue);
+
+  await expect.poll(() => readSelectedOptionLabel(select)).toBe(seasonOptionLabel(season, yearValue));
+
+  return { value: `${season}-${yearValue}`, year };
+}
+
+/**
+ * Updates the explicit year input after a season is selected and returns the
+ * automatically recomposed canonical semester so callers assert the API pair.
+ */
+export async function fillYearIfEditable(page: Page, year: number): Promise<SemesterChoice> {
+  const field = yearField(page);
+
+  await expect(field).toBeVisible();
+  await expect(field).toBeEditable();
+  await field.fill(String(year));
+  await expect(field).toHaveValue(String(year));
+
+  const select = seasonSelect(page);
+  const season = await select.inputValue();
+
+  if (season !== 'spring' && season !== 'autumn') {
+    throw new Error(`После ввода года ${String(year)} семестр не выбран`);
   }
 
-  await expect(first).toHaveValue(String(year));
+  await expect.poll(() => readSelectedOptionLabel(select)).toBe(
+    seasonOptionLabel(season, String(year)),
+  );
+
+  return { value: `${season}-${String(year)}`, year };
+}
+
+/** Converts a contract ISO date (`YYYY-MM-DD`) to the DD-MM-YYYY input display. */
+export function isoDateToDisplay(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+
+  if (match === null) {
+    throw new Error(`Ожидалась дата ISO YYYY-MM-DD, получено «${iso}»`);
+  }
+
+  return `${match[3]}-${match[2]}-${match[1]}`;
+}
+
+/** Converts a DD-MM-YYYY date input display to the ISO API value. */
+export function displayDateToIso(display: string): string {
+  const match = /^(\d{2})-(\d{2})-(\d{4})$/.exec(display);
+
+  if (match === null) {
+    throw new Error(`Ожидалась дата ДД-ММ-ГГГГ, получено «${display}»`);
+  }
+
+  return `${match[3]}-${match[2]}-${match[1]}`;
 }
 
 export async function openActionsMenu(page: Page, triggerTestId: string): Promise<Locator> {

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ассистент — Выбор модуля — Модуль</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <a class="brand" href="index.html">
+        <img class="brand-logo" src="assets/d464ab7d68f58f93.svg" alt="Модуль" />
+        <span class="brand-name">Модуль</span>
+      </a>
+      <div class="account">
+        <span class="account-name">a_shorokhov</span>
+        <div class="avatar">АШ</div>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <aside class="sidebar">
+        <a class="nav-item" href="03-launch-overview.html">
+          <img src="assets/icon-folder-muted.svg" alt="" />
+          <span>Модули</span>
+        </a>
+        <a class="nav-item" href="29-library.html">
+          <img src="assets/3be3ab4a6b8653ad.svg" alt="" />
+          <span>Библиотека</span>
+        </a>
+        <a class="nav-item is-selected" href="32-assistant-welcome.html">
+          <img src="assets/icon-assistant-active.svg" alt="" />
+          <span>Ассистент</span>
+        </a>
+      </aside>
+
+      <main class="main-content assistant-shell">
+        <div class="assistant-center">
+          <div class="assistant-welcome-box">
+            <img class="assistant-welcome-logo" src="assets/b5e4cd6f25d7ef5f.svg" alt="Модуль" />
+            <h1 class="assistant-welcome-title">Чем могу помочь, a_shorokhov?</h1>
+            <div class="assistant-prompts">
+              <a class="assistant-prompt-link" href="33-assistant-searching.html">
+                <img src="assets/81d7ad90e16f9059.svg" alt="" />
+                <span>Какие требования к защите MVP и что вызывало трудности у студентов?</span>
+              </a>
+              <a class="assistant-prompt-link" href="33-assistant-searching.html">
+                <img src="assets/81d7ad90e16f9059.svg" alt="" />
+                <span>Какие материалы нужно обновить к «Запуску 3»?</span>
+              </a>
+              <a class="assistant-prompt-link" href="33-assistant-searching.html">
+                <img src="assets/81d7ad90e16f9059.svg" alt="" />
+                <span>Что повторялось в проблемах прошлых запусков модуля?</span>
+              </a>
+            </div>
+          </div>
+        </div>
+        <div class="assistant-composer-wrap">
+          <div class="scope-popover is-module">
+            <div class="scope-popover-title">Модуль</div>
+            <a class="scope-option is-selected" href="32-assistant-welcome.html"><span>Вайб-кодинг и AI-разработка</span><img src="assets/icon-check-dark.svg" alt="" /></a>
+            <a class="scope-option" href="32-assistant-welcome.html"><span>UX/UI</span></a>
+            <a class="scope-option" href="32-assistant-welcome.html"><span>Backend-разработка</span></a>
+            <a class="scope-option" href="32-assistant-welcome.html"><span>Веб-разработка</span></a>
+            <a class="scope-option" href="32-assistant-welcome.html"><span>Базы данных</span></a>
+            <a class="scope-option" href="32-assistant-welcome.html"><span>Frontend-разработка</span></a>
+          </div>
+          <div class="assistant-composer">
+            <div class="composer-scope-row">
+              <a class="scope-trigger is-open" href="32-assistant-welcome.html">
+                <img src="assets/ba9b98fe779a0950.svg" alt="" />
+                <span>Вайб-кодинг и AI-разработка</span>
+                <img src="assets/8203067b4d780313.svg" alt="" />
+              </a>
+              <a class="scope-trigger" href="32-assistant-welcome.html">
+                <img src="assets/icon-layers.svg" alt="" />
+                <span>Запуск 2</span>
+                <img src="assets/icon-caret-up.svg" alt="" />
+              </a>
+            </div>
+            <div class="composer-input-card">
+              <textarea rows="2" placeholder="Спросите что-нибудь по содержимому модулей..."></textarea>
+              <div class="composer-send-row">
+                <a class="composer-send-btn" href="33-assistant-searching.html" aria-label="Отправить">
+                  <img src="assets/icon-arrow-right.svg" alt="" />
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+  </div>
+</body>
+</html>

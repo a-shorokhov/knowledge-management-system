@@ -1,134 +1,161 @@
 import { LAUNCH_STATUS_LABELS } from '../../utils/launch';
-import { semesterYear } from '../../utils/launch';
-import { SelectField, TextAreaField, TextField, type SelectOption } from '../ui';
-import type { LaunchFormErrors, LaunchFormValues } from './launchFormValues';
+import {
+  DesignDateField,
+  DesignSelectField,
+  DesignTextAreaField,
+  DesignTextField,
+  type DesignSelectOption,
+} from '../LaunchDesign/DesignFields';
+import chevronIcon from '../../assets/icon-chevron-down.svg';
+import {
+  nextSemesterForSeason,
+  nextSemesterForYear,
+  seasonOptions,
+  selectedSeason,
+  type LaunchFormErrors,
+  type LaunchFormValues,
+} from './launchFormValues';
 import styles from './LaunchForm.module.scss';
 
-const STATUS_OPTIONS: SelectOption[] = Object.entries(LAUNCH_STATUS_LABELS).map(([value, label]) => ({
-  value,
-  label,
-}));
+const STATUS_OPTIONS: DesignSelectOption[] = Object.entries(LAUNCH_STATUS_LABELS).map(
+  ([value, label]) => ({
+    value,
+    label,
+  }),
+);
 
 interface LaunchFormProps {
   values: LaunchFormValues;
   onChange: (patch: Partial<LaunchFormValues>) => void;
-  semesterOptions: SelectOption[];
   errors?: LaunchFormErrors;
   /** Read-only source label shown on the copy screen (07). */
   sourceTitle?: string;
-  /** Kept for callers that always show the paired year control. */
-  showYear?: boolean;
 }
 
 /**
- * Shared launch form used by the create/edit routes and the copy wizard:
- * canonical season codes, a paired read-only year and the contract's field
- * labels/error wiring. No custom semester escape hatch is offered.
+ * Shared launch form used by the create, edit and copy flows. Year and season
+ * are independent inputs; the canonical `spring-YYYY` / `autumn-YYYY` value is
+ * composed automatically.
  */
-export function LaunchForm({
-  values,
-  onChange,
-  semesterOptions,
-  errors,
-  sourceTitle,
-}: LaunchFormProps) {
-  function handleSemesterChange(value: string) {
-    const year = semesterYear(value);
+export function LaunchForm({ values, onChange, errors, sourceTitle }: LaunchFormProps) {
+  function handleYearChange(raw: string) {
+    const year = raw.replace(/\D/g, '').slice(0, 4);
 
-    onChange(year === null ? { semester: value } : { semester: value, year: String(year) });
+    onChange({ year, semester: nextSemesterForYear(values.semester, year) });
+  }
+
+  function handleSemesterChange(season: string) {
+    onChange({ semester: nextSemesterForSeason(values.semester, season, values.year) });
   }
 
   return (
-    <div className={styles.columns}>
-      <div className={styles.column}>
-        <TextField
+    <div className={styles.formColumns}>
+      <div className={styles.formCol}>
+        <DesignTextField
           label="Название запуска"
           name="title"
+          placeholder="Введите название запуска..."
           value={values.title}
           onChange={(event) => onChange({ title: event.target.value })}
           error={errors?.title}
           maxLength={255}
           required
         />
-        <SelectField
-          label="Семестр"
-          name="semester"
-          options={semesterOptions}
-          placeholder="Выберите семестр"
-          value={values.semester}
-          onChange={(event) => handleSemesterChange(event.target.value)}
-          error={errors?.semester}
-          required
-        />
-        <TextField
-          label="Год"
-          name="year"
-          inputMode="numeric"
-          value={values.year}
-          readOnly
-          error={errors?.year}
-          required
-        />
-        <div className={styles.dateRow}>
-          <TextField
+        <div className={styles.twoColRow}>
+          <DesignTextField
+            label="Год"
+            name="year"
+            inputMode="numeric"
+            placeholder="ГГГГ"
+            maxLength={4}
+            value={values.year}
+            onChange={(event) => handleYearChange(event.target.value)}
+            error={errors?.year}
+            required
+          />
+          <DesignSelectField
+            label="Семестр"
+            name="semester"
+            options={seasonOptions(values.year)}
+            placeholder="Выберите семестр..."
+            trailingIcon={chevronIcon}
+            value={selectedSeason(values.semester)}
+            onChange={(event) => handleSemesterChange(event.target.value)}
+            error={errors?.semester}
+            required
+          />
+        </div>
+        <div className={styles.twoColRow}>
+          <DesignDateField
             label="Дата начала"
             name="startsOn"
-            type="date"
             value={values.startsOn}
-            onChange={(event) => onChange({ startsOn: event.target.value })}
+            onValueChange={(next) => onChange({ startsOn: next })}
             error={errors?.startsOn}
           />
-          <TextField
+          <DesignDateField
             label="Дата окончания"
             name="endsOn"
-            type="date"
             value={values.endsOn}
-            onChange={(event) => onChange({ endsOn: event.target.value })}
+            onValueChange={(next) => onChange({ endsOn: next })}
             error={errors?.endsOn}
           />
         </div>
-        <SelectField
+        <DesignSelectField
           label="Статус"
           name="status"
           options={STATUS_OPTIONS}
           value={values.status}
-          onChange={(event) => onChange({ status: event.target.value as LaunchFormValues['status'] })}
+          onChange={(event) =>
+            onChange({ status: event.target.value as LaunchFormValues['status'] })
+          }
           error={errors?.status}
         />
-        <TextField
+        <DesignTextField
           label="Участники"
           name="participantCount"
           type="number"
           min={0}
           step={1}
+          placeholder="Введите число участников..."
           value={values.participantCount}
           onChange={(event) => onChange({ participantCount: event.target.value })}
           error={errors?.participantCount}
         />
       </div>
 
-      <div className={styles.column}>
+      <div className={styles.formCol}>
         {sourceTitle === undefined ? null : (
-          <TextField label="Источник копирования" name="sourceTitle" value={sourceTitle} readOnly disabled />
+          <DesignTextField
+            label="Источник копирования"
+            name="sourceTitle"
+            value={sourceTitle}
+            readOnly
+            disabled
+          />
         )}
-        <TextAreaField
+        <DesignTextAreaField
           label="Описание запуска"
           name="description"
+          rows={3}
+          placeholder="Краткое описание особенностей запуска..."
           value={values.description}
           onChange={(event) => onChange({ description: event.target.value })}
           error={errors?.description}
         />
-        <TextAreaField
+        <DesignTextAreaField
           label="Что изменилось"
           name="changesSummary"
-          placeholder="Опишите отличия от предыдущего запуска..."
+          rows={3}
+          placeholder="Какие темы или задания обновляются..."
           value={values.changesSummary}
           onChange={(event) => onChange({ changesSummary: event.target.value })}
           error={errors?.changesSummary}
         />
-        <TextAreaField
+        <DesignTextAreaField
           label="Причина изменений"
           name="changesReason"
+          rows={3}
           placeholder="На основе каких наблюдений внесены правки..."
           value={values.changesReason}
           onChange={(event) => onChange({ changesReason: event.target.value })}

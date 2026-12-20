@@ -1,0 +1,1849 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Модуль — Кликабельный прототип (без API)</title>
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    .proto-toast {
+      position: fixed;
+      right: 24px;
+      bottom: 24px;
+      background: #141414;
+      color: #ffffff;
+      padding: 12px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 500;
+      box-shadow: 0 10px 28px rgba(20, 20, 20, 0.22);
+      z-index: 200;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .clickable-row { cursor: pointer; }
+    .clickable-row:hover { background: #fafafa; }
+    .launch-card.is-clickable { cursor: pointer; transition: border-color .15s ease; }
+    .launch-card.is-clickable:hover { border-color: #737373; }
+    .account-btn {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      padding: 4px 6px;
+      border-radius: 8px;
+    }
+    .account-btn:hover { background: #e5e5e5; }
+    .proto-badge {
+      font-size: 11px;
+      font-weight: 600;
+      color: #525252;
+      background: #e5e5e5;
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-left: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <script>
+    const A = {
+      logo: "assets/d464ab7d68f58f93.svg",
+      logo_lg: "assets/b5e4cd6f25d7ef5f.svg",
+      folder: "assets/ba9b98fe779a0950.svg",
+      folder_muted: "assets/icon-folder-muted.svg",
+      library: "assets/3be3ab4a6b8653ad.svg",
+      library_active: "assets/icon-library-active.svg",
+      assistant: "assets/81d7ad90e16f9059.svg",
+      assistant_active: "assets/icon-assistant-active.svg",
+      back: "assets/18ae97b6e5457903.svg",
+      more: "assets/20b764c573e7cd85.svg",
+      more_btn: "assets/f71db72ca2470c73.svg",
+      edit: "assets/0a92f9e47a791322.svg",
+      copy: "assets/f6e98b32ac2daf11.svg",
+      trash_red: "assets/24e1d3aa934db6be.svg",
+      trash_dark: "assets/icon-trash-dark.svg",
+      plus_white: "assets/a53ce8be3ed4a403.svg",
+      plus_dark: "assets/icon-plus-dark.svg",
+      check_white: "assets/4bb4ae576807a06e.svg",
+      check_dark: "assets/icon-check-dark.svg",
+      close: "assets/icon-close.svg",
+      calendar: "assets/34683e5d7c296d80.svg",
+      caret_down: "assets/8203067b4d780313.svg",
+      caret_up: "assets/icon-caret-up.svg",
+      search: "assets/2362fbf59fef1f7e.svg",
+      search_muted: "assets/icon-search-muted.svg",
+      upload_white: "assets/icon-upload-white.svg",
+      upload_dark: "assets/icon-upload-dark.svg",
+      download: "assets/icon-download.svg",
+      file: "assets/icon-file.svg",
+      filter: "assets/icon-filter.svg",
+      layers: "assets/icon-layers.svg",
+      arrow_right: "assets/icon-arrow-right.svg",
+      table_muted: "assets/3d6b0d79d019fee2.svg",
+      table_active: "assets/f8d097bf700af97e.svg",
+      cards_muted: "assets/843fec12b9d0482d.svg",
+      cards_active: "assets/b1f5b5f5305f7bc5.svg",
+      eye: "assets/4866e4222bc253f6.svg",
+      mod_icon: "assets/d3abe7eef08ffdde.svg"
+    };
+
+    const state = {
+      // Top-level route: login | modules | launches | launch-create | launch-copy | launch-workspace | library | assistant
+      route: "modules",
+      moduleSearch: "",
+      launchesView: "cards", // cards | table
+      openMenuId: null, // launch-menu-<id> | launch-actions | stage-<idx> | sec-<id> | mat-<id> | account-menu
+      copyTab: "main", // main | passport | concept | project | materials
+      copyDraft: {
+        name: "Запуск 3",
+        semester: "Весна",
+        start: "01.04.2027",
+        end: "31.05.2027",
+        status: "Черновик",
+        participants: "30",
+        desc: "Обновлённый поток модуля с упором на верификацию сгенерированного кода, работу с локальными моделями и парное код-ревью.",
+        changes: "Добавлен блок по локальным LLM и проверке безопасности кода; обновлена инструкция Docker в задании недели 3.",
+        reason: "В «Запуске 2» студенты тратили до 40 минут на настройку Docker под macOS ARM64 и пропускали проверку сгенерированного кода."
+      },
+      copyMaterials: [
+        { id: 101, label: "Тематический план модуля (syllabus_ai_2026.pdf)", checked: true },
+        { id: 102, label: "Презентация: От идеи к спецификации (lecture_01_spec.pptx)", checked: true },
+        { id: 103, label: "Практическое задание №2: REST API (lab_02_api_task.docx)", checked: true },
+        { id: 104, label: "Архив сканов прототипов (scan_prototypes.pdf)", checked: false }
+      ],
+      createTab: "main",
+      activeLaunchId: 2,
+      workspaceTab: "overview", // overview | form | materials | notes | reflection
+      overviewEditing: false,
+      formSubtab: "passport", // passport | concept | project
+      formEditing: false,
+      materialsSearch: "",
+      uploadTab: "computer", // computer | library
+      selectedLibraryFileId: 4,
+      notesFilterOpen: false,
+      notesFilterStatus: "Все",
+      notesFilterPriority: "Все",
+      selectedNoteId: 1,
+      reflectionEditing: false,
+      libraryFilter: "Все", // Все | Используются | Не используются
+      librarySearch: "",
+      assistantMode: "welcome", // welcome | searching | answer
+      assistantModuleOpen: false,
+      assistantModule: "Вайб-кодинг и AI-разработка",
+      assistantScopeOpen: false,
+      assistantScope: "Запуск 2",
+      assistantQuestion: "Какие требования к защите MVP и какие были трудности?",
+      modal: null, // null | { type, ... }
+      toast: null,
+
+      concept: {
+        relevance: "AI-инструменты стали стандартом индустрии, но студенты часто принимают код без проверки архитектуры и безопасности.",
+        goal: "Сформировать навык осознанной разработки ПО с ИИ: спецификация, декомпозиция, код-ревью и автотесты.",
+        prerequisites: "Базовый Python/JS, Git, понимание HTTP и БД",
+        outcomes: [
+          "Формулировать спецификации и декомпозировать задачи",
+          "Проводить код-ревью и проверять безопасность кода",
+          "Разворачивать рабочий MVP с автотестами"
+        ],
+        criteria: "Собран работающий MVP, пройдены автотесты (покрытие ≥70%), защищены архитектурные решения на демо."
+      },
+
+      // Mock data
+      modules: [
+        { id: 1, title: "Вайб-кодинг и AI-разработка", desc: "Создание приложений с ИИ: постановка задач, проверка кода и архитектура.", launches: 3 },
+        { id: 2, title: "UX/UI", desc: "Проектирование удобных интерфейсов: исследование пользователей и прототипирование.", launches: 1 },
+        { id: 3, title: "Backend-разработка", desc: "Серверная часть веб-приложений, проектирование API и работа с базами данных.", launches: 2 },
+        { id: 4, title: "Веб-разработка", desc: "Полный цикл веб-разработки: интерфейс, серверная часть и публикация проекта.", launches: 3 },
+        { id: 5, title: "Базы данных", desc: "Устройство реляционных баз данных, нормализация схем и оптимизация запросов.", launches: 2 },
+        { id: 6, title: "Frontend-разработка", desc: "Интерфейсы веб-приложений, адаптивная вёрстка и управление состоянием.", launches: 2 }
+      ],
+
+      launches: [
+        {
+          id: 2, name: "Запуск 2", status: "В процессе", badgeCls: "badge-in-progress-dark",
+          semester: "Осень", start: "01.09.2026", end: "31.10.2026", participants: 24,
+          source: "Запуск 1", materialsCount: 4, notesCount: 3,
+          desc: "Введено парное код-ревью и чек-лист безопасности перед защитой MVP.",
+          changes: "Добавлены чек-листы безопасности и парное ревью.",
+          reason: "По итогам пилотного запуска требовалось повысить качество кода."
+        },
+        {
+          id: 1, name: "Запуск 1", status: "Завершён", badgeCls: "badge-completed",
+          semester: "Осень", start: "01.09.2025", end: "31.10.2025", participants: 28,
+          source: null, materialsCount: 4, notesCount: 2,
+          desc: "Пилотный запуск модуля. Сформирован базовый набор материалов и рубрикатор.",
+          changes: "Первичный запуск модуля.",
+          reason: "Старт программы."
+        }
+      ],
+
+      passport: {
+        category: "Информационные технологии и ИИ",
+        moduleType: "Проектный",
+        format: "Смешанный",
+        weeks: "8",
+        hours: "72",
+        capacity: "30",
+        language: "Русский",
+        audience: "Студенты 2–3 курса ИТ-направлений с базовым опытом Python / JS"
+      },
+
+      project: {
+        task: "Спроектировать и реализовать MVP веб-сервиса для автоматизации процессов кампуса.",
+        context: "Реальные кейсы от кафедр и лабораторий",
+        partner: "Лаборатория продуктов",
+        workFormat: "Командная",
+        output: "Репозиторий, CI-тесты и презентация защиты",
+        stages: [
+          { id: 1, activity: "Брифинг, спецификация и архитектура", result: "согласованное ТЗ и прототип" },
+          { id: 2, activity: "Генерация кода, ревью и автотесты", result: "рабочий MVP и промежуточное демо" },
+          { id: 3, activity: "Доработка, деплой и финальная защита", result: "релиз и презентация" }
+        ]
+      },
+
+      sections: [
+        {
+          id: 1,
+          title: "Неделя 1–2. Основы промпт-инжиниринга и постановка задач",
+          materials: [
+            { id: 101, title: "Тематический план модуля", file: "syllabus_ai_2026.pdf", size: "1.4 МБ" },
+            { id: 102, title: "Презентация: От идеи к спецификации", file: "lecture_01_spec.pptx", size: "4.2 МБ" }
+          ]
+        },
+        {
+          id: 2,
+          title: "Неделя 3–5. Вайб-кодинг, отладка и код-ревью",
+          materials: [
+            { id: 103, title: "Практическое задание №2: REST API", file: "lab_02_api_task.docx", size: "640 КБ" },
+            { id: 104, title: "Чек-лист безопасности кода", file: "security_checklist.txt", size: "48 КБ" }
+          ]
+        }
+      ],
+
+      notes: [
+        {
+          id: 1,
+          title: "Сложности с Docker на неделе 3",
+          priority: "Высокий",
+          status: "В работе",
+          material: "Практическое задание №2: REST API",
+          materialFile: "lab_02_api_task.docx",
+          what: "У 7 из 24 студентов не запустился Docker Compose локально, потеряли 40 минут пары.",
+          problem: "Устаревшая инструкция и образ Docker под macOS ARM64 в файле задания.",
+          solution: "Добавить devcontainer и проверить образ за неделю до старта «Запуска 3»."
+        },
+        {
+          id: 2,
+          title: "Парное код-ревью с ИИ",
+          priority: "Средний",
+          status: "Решена",
+          material: "Чек-лист безопасности кода",
+          materialFile: "security_checklist.txt",
+          what: "Команды быстрее находили уязвимости, когда проверяли чужой PR по чек-листу.",
+          problem: "Без чек-листа студенты пропускали проверку валидации входных данных.",
+          solution: "Закрепить чек-лист как обязательный этап перед промежуточным демо."
+        },
+        {
+          id: 3,
+          title: "Уточнить критерии оценки защиты",
+          priority: "Низкий",
+          status: "Открыта",
+          material: "Тематический план модуля",
+          materialFile: "syllabus_ai_2026.pdf",
+          what: "Студенты задавали вопросы о весе автотестов в итоговой оценке.",
+          problem: "В тематическом плане не указана точная разбивка баллов по критериям.",
+          solution: "Добавить таблицу весов критериев в syllabus перед новым запуском."
+        }
+      ],
+
+      reflection: {
+        well: "Командный формат и обязательное парное код-ревью дали 100% доходимость до защиты (24 из 24 студентов).",
+        problems: "Возникли сложности с локальным Docker на 3-й неделе и нехватка времени на написание автотестов.",
+        materials: "Обновить lab_02_api_task.docx под ARM64 и переработать слайды 12–18 в lecture_01_spec.pptx.",
+        keep: "Сохранить промежуточное демо на 4-й неделе, чек-лист безопасности и взаимное ревью между командами."
+      },
+
+      libraryFiles: [
+        { id: 1, name: "draft_rubric_v1.csv", meta: "CSV • 18 КБ", usage: "Не используется", used: false, date: "12.02.2027", launches: [] },
+        { id: 2, name: "scan_prototypes.pdf", meta: "PDF • 4.8 МБ", usage: "1 запуск", used: true, date: "14.09.2026", launches: ["Вайб-кодинг и AI-разработка • Запуск 2"] },
+        { id: 3, name: "security_checklist.txt", meta: "TXT • 48 КБ", usage: "1 запуск", used: true, date: "10.09.2026", launches: ["Вайб-кодинг и AI-разработка • Запуск 2"] },
+        { id: 4, name: "lab_02_api_task.docx", meta: "DOCX • 640 КБ", usage: "2 запуска", used: true, date: "05.09.2026", launches: ["Вайб-кодинг и AI-разработка • Запуск 2", "Вайб-кодинг и AI-разработка • Запуск 3"] },
+        { id: 5, name: "syllabus_ai_2026.pdf", meta: "PDF • 1.4 МБ", usage: "2 запуска", used: true, date: "01.09.2026", launches: ["Вайб-кодинг и AI-разработка • Запуск 2", "Вайб-кодинг и AI-разработка • Запуск 3"] },
+        { id: 6, name: "lecture_01_spec.pptx", meta: "PPTX • 4.2 МБ", usage: "3 запуска", used: true, date: "01.09.2025", launches: ["Вайб-кодинг и AI-разработка • Запуск 1", "Вайб-кодинг и AI-разработка • Запуск 2", "Вайб-кодинг и AI-разработка • Запуск 3"] }
+      ]
+    };
+
+    function esc(s) {
+      return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function activeLaunch() {
+      return state.launches.find(l => l.id === state.activeLaunchId) || state.launches[0];
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      state.toast = msg;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { state.toast = null; render(); }, 2800);
+      render();
+    }
+
+    function setState(patch) {
+      Object.assign(state, patch);
+      render();
+    }
+
+    function renderShell(activeNav, mainHtml, mainClass = "main-content") {
+      const modCls = activeNav === "modules" ? "nav-item is-selected" : "nav-item";
+      const libCls = activeNav === "library" ? "nav-item is-selected" : "nav-item";
+      const astCls = activeNav === "assistant" ? "nav-item is-selected" : "nav-item";
+      const modIc = activeNav === "modules" ? A.folder : A.folder_muted;
+      const libIc = activeNav === "library" ? A.library_active : A.library;
+      const astIc = activeNav === "assistant" ? A.assistant_active : A.assistant;
+      const accMenu = state.openMenuId === "account-menu" ? `
+        <div class="dropdown-menu" style="top:54px;right:24px;">
+          <button type="button" class="dropdown-item" data-action="go" data-route="login">
+            <span>Выйти из аккаунта (на экран входа)</span>
+          </button>
+        </div>` : "";
+
+      return `
+        <div class="app-shell">
+          <header class="app-header">
+            <a class="brand" href="#" data-action="go" data-route="modules">
+              <img class="brand-logo" src="${A.logo}" alt="Модуль" />
+              <span class="brand-name">Модуль</span>
+              <span class="proto-badge">Прототип</span>
+            </a>
+            <div class="action-menu-anchor">
+              <button type="button" class="account-btn" data-action="toggle-menu" data-id="account-menu">
+                <span class="account-name">a_shorokhov</span>
+                <div class="avatar">АШ</div>
+              </button>
+              ${accMenu}
+            </div>
+          </header>
+          <div class="app-body">
+            <aside class="sidebar">
+              <a class="${modCls}" href="#" data-action="go" data-route="modules">
+                <img src="${modIc}" alt="" /><span>Модули</span>
+              </a>
+              <a class="${libCls}" href="#" data-action="go" data-route="library">
+                <img src="${libIc}" alt="" /><span>Библиотека</span>
+              </a>
+              <a class="${astCls}" href="#" data-action="go" data-route="assistant">
+                <img src="${astIc}" alt="" /><span>Ассистент</span>
+              </a>
+            </aside>
+            <main class="${mainClass}">${mainHtml}</main>
+          </div>
+          ${renderModal()}
+          ${state.toast ? `<div class="proto-toast">${esc(state.toast)}</div>` : ""}
+        </div>`;
+    }
+
+    function renderLogin() {
+      return `
+        <main class="auth-page">
+          <section class="auth-panel">
+            <header class="auth-header">
+              <img class="auth-logo" src="${A.logo_lg}" alt="Модуль" />
+              <h1 class="auth-title">С возвращением в Модуль!</h1>
+              <p class="auth-subtitle">Войдите в свой аккаунт</p>
+            </header>
+            <form class="auth-form" data-form="login">
+              <div class="field">
+                <label class="field-label">Имя пользователя или электронная почта</label>
+                <div class="input-box"><input type="text" value="a_shorokhov" /></div>
+              </div>
+              <div class="field">
+                <label class="field-label">Пароль</label>
+                <div class="input-box">
+                  <input type="password" value="••••••••" />
+                  <button type="button" class="password-toggle"><img src="${A.eye}" alt="" /></button>
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary">Войти</button>
+            </form>
+          </section>
+        </main>`;
+    }
+
+    function renderModules() {
+      const q = state.moduleSearch.trim().toLowerCase();
+      const filtered = state.modules.filter(m => !q || m.title.toLowerCase().includes(q) || m.desc.toLowerCase().includes(q));
+      const cards = filtered.map(m => `
+        <article class="module-card" style="cursor:pointer;" data-action="go" data-route="launches">
+          <div class="module-card-body">
+            <div class="module-card-header">
+              <div class="module-icon-box"><img src="${A.mod_icon}" alt="" /></div>
+              <span class="icon-btn"><img src="${A.more_btn}" alt="" /></span>
+            </div>
+            <h2 class="card-title">${esc(m.title)}</h2>
+            <p class="card-desc">${esc(m.desc)}</p>
+          </div>
+          <div class="card-footer">Запуски: ${m.id === 1 ? state.launches.length : m.launches}</div>
+        </article>`).join("");
+
+      return renderShell("modules", `
+        <h1 class="page-title">Модули</h1>
+        <div class="toolbar-row">
+          <div class="search-input-wrap ${state.moduleSearch ? "is-filled" : ""}">
+            <img src="${state.moduleSearch ? A.search : A.search_muted}" alt="" />
+            <input type="text" placeholder="Поиск..." value="${esc(state.moduleSearch)}" data-input="moduleSearch" />
+            ${state.moduleSearch ? `<button type="button" class="search-clear-btn" data-action="clear-field" data-field="moduleSearch"><img src="${A.close}" alt="" /></button>` : ""}
+          </div>
+          <button type="button" class="btn btn-primary" data-action="toast" data-msg="Экран создания модуля находится в Части 1">
+            <img src="${A.plus_white}" alt="" /><span>Создать модуль</span>
+          </button>
+        </div>
+        <section class="module-grid">${cards || '<p style="color:#8c8c8c;">Модули не найдены</p>'}</section>
+      `);
+    }
+
+    function renderLaunches() {
+      const totalMats = state.sections.reduce((acc, s) => acc + s.materials.length, 0);
+      const isTable = state.launchesView === "table";
+
+      let body = "";
+      if (!isTable) {
+        body = `<section class="launch-grid">${state.launches.map(l => {
+          const menuOpen = state.openMenuId === `launch-menu-${l.id}`;
+          return `
+            <article class="launch-card is-clickable" data-action="open-launch" data-id="${l.id}">
+              <div class="launch-card-body">
+                <div class="launch-card-header">
+                  <span class="badge ${l.badgeCls}">${esc(l.status)}</span>
+                  <div class="action-menu-anchor">
+                    <button type="button" class="icon-btn" data-action="toggle-menu" data-id="launch-menu-${l.id}" data-stop="1">
+                      <img src="${A.more_btn}" alt="" />
+                    </button>
+                    ${menuOpen ? `
+                      <div class="dropdown-menu">
+                        <button type="button" class="dropdown-item" data-action="open-launch" data-id="${l.id}" data-stop="1"><img src="${A.edit}" alt="" /><span>Открыть запуск</span></button>
+                        <button type="button" class="dropdown-item" data-action="start-copy" data-id="${l.id}" data-stop="1"><img src="${A.copy}" alt="" /><span>Скопировать запуск</span></button>
+                        <div class="dropdown-menu-divider"></div>
+                        <button type="button" class="dropdown-item is-danger" data-action="open-modal" data-modal="delete-launch" data-id="${l.id}" data-stop="1"><img src="${A.trash_red}" alt="" /><span>Удалить запуск</span></button>
+                      </div>` : ""}
+                  </div>
+                </div>
+                <div class="launch-meta-stack">
+                  <h3 class="card-title">${esc(l.name)}</h3>
+                  <div class="launch-meta">${esc(l.start)} – ${esc(l.end)} • Участники: ${l.participants}</div>
+                </div>
+                <p class="card-desc">${esc(l.desc)}</p>
+                <div class="badge-row">
+                  <span class="badge badge-meta">Материалы: ${l.materialsCount ?? totalMats}</span>
+                  <span class="badge badge-meta">Заметки: ${l.notesCount ?? state.notes.length}</span>
+                </div>
+              </div>
+              <div class="card-footer">${l.source ? `Из «${esc(l.source)}»` : "Исходный запуск"}</div>
+            </article>`;
+        }).join("")}</section>`;
+      } else {
+        body = `
+          <div class="table-wrap">
+            <table class="launch-table">
+              <thead>
+                <tr>
+                  <th>Название</th>
+                  <th style="width:260px;">Даты</th>
+                  <th style="width:180px;">Статус</th>
+                  <th style="width:130px;">Участники</th>
+                  <th style="width:64px;"></th>
+                </tr>
+              </thead>
+              <tbody>
+                ${state.launches.map(l => {
+                  const menuOpen = state.openMenuId === `launch-tmenu-${l.id}`;
+                  return `
+                  <tr class="clickable-row" data-action="open-launch" data-id="${l.id}">
+                    <td>
+                      <div class="table-row-title">${esc(l.name)}</div>
+                      <div class="table-row-sub">${l.source ? `Из «${esc(l.source)}»` : "Исходный запуск"}</div>
+                    </td>
+                    <td>${esc(l.start)} – ${esc(l.end)}</td>
+                    <td><span class="badge ${l.badgeCls}">${esc(l.status)}</span></td>
+                    <td>${l.participants}</td>
+                    <td>
+                      <div class="action-menu-anchor">
+                        <button type="button" class="icon-btn" data-action="toggle-menu" data-id="launch-tmenu-${l.id}" data-stop="1" aria-label="Меню ${esc(l.name)}">
+                          <img src="${A.more_btn}" alt="" />
+                        </button>
+                        ${menuOpen ? `
+                          <div class="dropdown-menu">
+                            <button type="button" class="dropdown-item" data-action="open-launch" data-id="${l.id}" data-stop="1"><img src="${A.edit}" alt="" /><span>Редактировать</span></button>
+                            <button type="button" class="dropdown-item" data-action="start-copy" data-id="${l.id}" data-stop="1"><img src="${A.copy}" alt="" /><span>Скопировать запуск</span></button>
+                            <div class="dropdown-menu-divider"></div>
+                            <button type="button" class="dropdown-item is-danger" data-action="open-modal" data-modal="delete-launch" data-id="${l.id}" data-stop="1"><img src="${A.trash_red}" alt="" /><span>Удалить запуск</span></button>
+                          </div>` : ""}
+                      </div>
+                    </td>
+                  </tr>`;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>`;
+      }
+
+      return renderShell("modules", `
+        <div class="page-header-block">
+          <a class="back-link" href="#" data-action="go" data-route="modules"><img src="${A.back}" alt="" /><span>Все модули</span></a>
+          <div class="page-header-row">
+            <div class="page-title-stack">
+              <h1 class="page-title">Вайб-кодинг и AI-разработка</h1>
+              <p class="page-description">Создание приложений с помощью ИИ: постановка задач, проверка сгенерированного кода и архитектура.</p>
+            </div>
+          </div>
+        </div>
+        <div class="section-header-block">
+          <div class="section-title-row">
+            <h2 class="section-title">Запуски</h2>
+            <span class="section-count">${state.launches.length}</span>
+          </div>
+          <div class="toolbar">
+            <div class="view-switcher">
+              <button type="button" class="view-segment ${isTable ? "is-active" : ""}" data-action="set-launches-view" data-view="table">
+                <img src="${isTable ? A.table_active : A.table_muted}" alt="" /><span>Таблица</span>
+              </button>
+              <button type="button" class="view-segment ${!isTable ? "is-active" : ""}" data-action="set-launches-view" data-view="cards">
+                <img src="${!isTable ? A.cards_active : A.cards_muted}" alt="" /><span>Карточки</span>
+              </button>
+            </div>
+            <button type="button" class="btn btn-primary" data-action="go" data-route="launch-create">
+              <img src="${A.plus_white}" alt="" /><span>Создать запуск</span>
+            </button>
+          </div>
+        </div>
+        ${body}
+      `);
+    }
+
+    function renderLaunchCreateOrCopy(isCopy) {
+      const title = isCopy ? "Скопировать запуск" : "Новый запуск";
+      const tabKey = isCopy ? state.copyTab : state.createTab;
+      const tabs = isCopy
+        ? [["main","Основные сведения"],["passport","Паспорт"],["concept","Образовательный замысел"],["project","Проект"],["materials","Материалы"]]
+        : [["main","Основные сведения"],["passport","Паспорт"],["concept","Образовательный замысел"],["project","Проект"]];
+
+      let tabBody = "";
+      if (tabKey === "main") {
+        const d = state.copyDraft;
+        tabBody = `
+          <div class="form-columns">
+            <div class="form-col">
+              <div class="field">
+                <label class="field-label">Название запуска</label>
+                <div class="input-box"><input name="name" type="text" value="${isCopy ? esc(d.name) : ""}" placeholder="Введите название запуска..." data-copy-field="${isCopy ? "name" : ""}" /></div>
+              </div>
+              <div class="field">
+                <label class="field-label">Семестр</label>
+                <div class="input-box">
+                  <select name="semester" data-copy-field="${isCopy ? "semester" : ""}"><option value="Весна" ${!isCopy || d.semester==="Весна"?"selected":""}>Весна</option><option value="Осень" ${isCopy && d.semester==="Осень"?"selected":""}>Осень</option></select>
+                  <img src="${A.caret_down}" alt="" />
+                </div>
+              </div>
+              <div class="two-col-row">
+                <div class="field"><label class="field-label">Дата начала</label><div class="input-box"><input name="start" type="text" placeholder="ДД.ММ.ГГГГ" value="${isCopy ? esc(d.start) : ""}" data-copy-field="${isCopy ? "start" : ""}" /><img src="${A.calendar}" alt="" /></div></div>
+                <div class="field"><label class="field-label">Дата окончания</label><div class="input-box"><input name="end" type="text" placeholder="ДД.ММ.ГГГГ" value="${isCopy ? esc(d.end) : ""}" data-copy-field="${isCopy ? "end" : ""}" /><img src="${A.calendar}" alt="" /></div></div>
+              </div>
+              <div class="field">
+                <label class="field-label">Статус</label>
+                <div class="input-box">
+                  <select name="status" data-copy-field="${isCopy ? "status" : ""}"><option value="Черновик" ${!isCopy || d.status==="Черновик"?"selected":""}>Черновик</option><option value="В процессе" ${isCopy && d.status==="В процессе"?"selected":""}>В процессе</option><option value="Завершён" ${isCopy && d.status==="Завершён"?"selected":""}>Завершён</option></select>
+                  <img src="${A.caret_down}" alt="" />
+                </div>
+              </div>
+              <div class="field">
+                <label class="field-label">Участники</label>
+                <div class="input-box"><input name="participants" type="number" value="${isCopy ? esc(d.participants) : ""}" placeholder="Введите число участников..." data-copy-field="${isCopy ? "participants" : ""}" /></div>
+              </div>
+            </div>
+            <div class="form-col">
+              ${isCopy ? `<div class="field"><label class="field-label">Источник копирования</label><div class="input-box is-disabled"><input type="text" value="${esc(activeLaunch().name)}" disabled /></div></div>` : ""}
+              <div class="field"><label class="field-label">Описание запуска</label><textarea name="desc" class="textarea" rows="3" placeholder="Краткое описание особенностей запуска..." data-copy-field="${isCopy ? "desc" : ""}">${isCopy ? esc(d.desc) : ""}</textarea></div>
+              <div class="field"><label class="field-label">Что изменилось</label><textarea name="changes" class="textarea" rows="3" placeholder="Какие темы или задания обновляются..." data-copy-field="${isCopy ? "changes" : ""}">${isCopy ? esc(d.changes) : ""}</textarea></div>
+              <div class="field"><label class="field-label">Причина изменений</label><textarea name="reason" class="textarea" rows="3" placeholder="На основе каких наблюдений внесены правки..." data-copy-field="${isCopy ? "reason" : ""}">${isCopy ? esc(d.reason) : ""}</textarea></div>
+            </div>
+          </div>`;
+      } else if (tabKey === "passport") {
+        const p = state.passport;
+        tabBody = `
+          <div class="edit-form-stack">
+            <div class="three-col-row">
+              <div class="field">
+                <label class="field-label">Категория</label>
+                <div class="input-box"><input name="category" type="text" value="${isCopy ? esc(p.category) : ""}" /></div>
+              </div>
+              <div class="field">
+                <label class="field-label">Тип модуля</label>
+                <div class="input-box">
+                  <select name="moduleType">
+                    <option value="Проектный" selected>Проектный</option>
+                    <option value="Непроектный">Непроектный</option>
+                    <option value="Смешанный">Смешанный</option>
+                  </select>
+                  <img src="${A.caret_down}" alt="" />
+                </div>
+              </div>
+              <div class="field">
+                <label class="field-label">Формат</label>
+                <div class="input-box">
+                  <select name="format">
+                    <option value="Смешанный" selected>Смешанный</option>
+                    <option value="Очный">Очный</option>
+                    <option value="Дистанционный">Дистанционный</option>
+                  </select>
+                  <img src="${A.caret_down}" alt="" />
+                </div>
+              </div>
+            </div>
+            <div class="three-col-row">
+              <div class="field"><label class="field-label">Недель</label><div class="input-box"><input name="weeks" type="number" min="1" value="${isCopy ? esc(p.weeks) : ""}" /></div></div>
+              <div class="field"><label class="field-label">Ак. часов</label><div class="input-box"><input name="hours" type="number" min="1" value="${isCopy ? esc(p.hours) : ""}" /></div></div>
+              <div class="field"><label class="field-label">Вместимость</label><div class="input-box"><input name="capacity" type="number" min="0" value="${isCopy ? esc(p.capacity) : ""}" /></div></div>
+            </div>
+            <div class="field"><label class="field-label">Целевая аудитория</label><div class="input-box"><input name="audience" type="text" value="${isCopy ? esc(p.audience) : ""}" /></div></div>
+            <div class="field"><label class="field-label">Аннотация</label><textarea name="annotation" class="textarea" rows="3">${isCopy ? esc(activeLaunch().desc) : ""}</textarea></div>
+          </div>`;
+      } else if (tabKey === "concept") {
+        tabBody = `
+          <div class="edit-form-stack">
+            <div class="two-col-row">
+              <div class="field"><label class="field-label">Актуальность</label><textarea name="relevance" class="textarea" rows="3">${isCopy ? "AI-инструменты стали стандартом индустрии, но студенты часто принимают код без проверки архитектуры и безопасности." : ""}</textarea></div>
+              <div class="field"><label class="field-label">Образовательная цель</label><textarea name="goal" class="textarea" rows="3">${isCopy ? "Сформировать навык осознанной разработки ПО с ИИ: спецификация, декомпозиция, код-ревью и автотесты." : ""}</textarea></div>
+            </div>
+            <div class="two-col-row">
+              <div class="field"><label class="field-label">Пререквизиты</label><div class="input-box"><input name="prerequisites" type="text" value="${isCopy ? "Базовый Python/JS, Git, понимание HTTP и БД" : ""}" /></div></div>
+              <div class="field"><label class="field-label">Критерии освоения</label><div class="input-box"><input name="criteria" type="text" value="${isCopy ? "Собран работающий MVP, пройдены автотесты (покрытие ≥70%)" : ""}" /></div></div>
+            </div>
+          </div>`;
+      } else if (tabKey === "project") {
+        const pr = state.project;
+        tabBody = `
+          <div class="edit-form-stack">
+            <div class="two-col-row">
+              <div class="field"><label class="field-label">Проектная задача</label><textarea name="task" class="textarea" rows="3">${isCopy ? esc(pr.task) : ""}</textarea></div>
+              <div class="field"><label class="field-label">Ожидаемый продукт</label><textarea name="output" class="textarea" rows="3">${isCopy ? esc(pr.output) : ""}</textarea></div>
+            </div>
+            <div class="two-col-row">
+              <div class="field"><label class="field-label">Партнёр</label><div class="input-box"><input name="partner" type="text" value="${isCopy ? esc(pr.partner) : ""}" /></div></div>
+              <div class="field">
+                <label class="field-label">Формат работы</label>
+                <div class="input-box">
+                  <select name="workFormat">
+                    <option value="Командная" selected>Командная</option>
+                    <option value="Индивидуальная">Индивидуальная</option>
+                    <option value="Смешанная">Смешанная</option>
+                  </select>
+                  <img src="${A.caret_down}" alt="" />
+                </div>
+              </div>
+            </div>
+          </div>`;
+      } else if (tabKey === "materials") {
+        const checkedCount = state.copyMaterials.filter(m => m.checked).length;
+        tabBody = `
+          <section class="materials-card">
+            <div class="materials-header">
+              <h2 class="panel-title">Перенос материалов</h2>
+              <span class="badge badge-neutral">Выбрано ${checkedCount} из ${state.copyMaterials.length}</span>
+            </div>
+            <div class="choice-list">
+              ${state.copyMaterials.map(m => `
+                <label class="choice-row ${m.checked ? "is-checked" : ""}" data-action="toggle-copy-material" data-id="${m.id}">
+                  <input type="checkbox" ${m.checked ? "checked" : ""} />
+                  <span class="checkbox-visual">
+                    <img src="${A.check_white}" alt="" />
+                  </span>
+                  <span>${esc(m.label)}</span>
+                </label>`).join("")}
+            </div>
+          </section>`;
+      }
+
+      return renderShell("modules", `
+        <div class="page-header-block">
+          <a class="back-link" href="#" data-action="go" data-route="launches"><img src="${A.back}" alt="" /><span>Вайб-кодинг и AI-разработка</span></a>
+          <div class="page-title-stack">
+            <h1 class="page-title">${title}</h1>
+            ${isCopy ? '<p class="page-description">Перед созданием копии проверьте перенос данных и исключите устаревшие материалы</p>' : ""}
+          </div>
+        </div>
+        <nav class="tabs">
+          ${tabs.map(([k, lbl]) => `<a class="tab ${tabKey === k ? "is-active" : ""}" href="#" data-action="${isCopy ? "set-copy-tab" : "set-create-tab"}" data-tab="${k}">${lbl}</a>`).join("")}
+        </nav>
+        <form class="form-section" data-form="${isCopy ? "copy-launch" : "create-launch"}">
+          ${tabBody}
+          <div class="form-actions">
+            <button type="button" class="btn btn-ghost" data-action="go" data-route="launches">Отмена</button>
+            <button type="submit" class="btn btn-primary">${isCopy ? "Создать копию" : "Создать запуск"}</button>
+          </div>
+        </form>
+      `);
+    }
+
+    function renderWorkspace() {
+      const l = activeLaunch();
+      const totalMats = state.sections.reduce((acc, s) => acc + s.materials.length, 0);
+      const actionsOpen = state.openMenuId === "launch-actions";
+
+      const header = `
+        <div class="page-header-block">
+          <a class="back-link" href="#" data-action="go" data-route="launches"><img src="${A.back}" alt="" /><span>Вайб-кодинг и AI-разработка</span></a>
+          <div class="launch-header-row">
+            <div class="launch-title-group">
+              <h1 class="page-title">${esc(l.name)}</h1>
+              <span class="badge ${l.badgeCls}">${esc(l.status)}</span>
+            </div>
+            <div class="action-menu-anchor">
+              <button type="button" class="btn btn-secondary" data-action="toggle-menu" data-id="launch-actions">
+                <img src="${A.more}" alt="" /><span>Действия</span>
+              </button>
+              ${actionsOpen ? `
+                <div class="dropdown-menu">
+                  <button type="button" class="dropdown-item" data-action="edit-overview"><img src="${A.edit}" alt="" /><span>Редактировать</span></button>
+                  <button type="button" class="dropdown-item" data-action="start-copy" data-id="${l.id}"><img src="${A.copy}" alt="" /><span>Скопировать запуск</span></button>
+                  <div class="dropdown-menu-divider"></div>
+                  <button type="button" class="dropdown-item is-danger" data-action="open-modal" data-modal="delete-launch" data-id="${l.id}"><img src="${A.trash_red}" alt="" /><span>Удалить запуск</span></button>
+                </div>` : ""}
+            </div>
+          </div>
+        </div>
+        <nav class="tabs">
+          ${[
+            ["overview", "Основные сведения"],
+            ["form", "Форма запуска"],
+            ["materials", "Разделы и материалы"],
+            ["notes", "Заметки"],
+            ["reflection", "Рефлексия"]
+          ].map(([k, lbl]) => `<a class="tab ${state.workspaceTab === k ? "is-active" : ""}" href="#" data-action="set-ws-tab" data-tab="${k}">${lbl}</a>`).join("")}
+        </nav>`;
+
+      let tabContent = "";
+
+      // TAB 1: OVERVIEW
+      if (state.workspaceTab === "overview") {
+        const summary = `
+          <aside class="panel-card-subtle">
+            <div class="panel-header"><h2 class="panel-title">Сводка</h2></div>
+            <div class="summary-list">
+              <a class="summary-row" href="#" data-action="set-ws-tab" data-tab="materials"><span class="summary-label">Материалы</span><span class="summary-value">${totalMats}</span></a>
+              <a class="summary-row" href="#" data-action="set-ws-tab" data-tab="notes"><span class="summary-label">Заметки</span><span class="summary-value">${state.notes.length}</span></a>
+              <a class="summary-row" href="#" data-action="set-ws-tab" data-tab="form"><span class="summary-label">Форма запуска</span><span class="summary-value">Заполнена</span></a>
+              <a class="summary-row" href="#" data-action="set-ws-tab" data-tab="reflection"><span class="summary-label">Рефлексия</span><span class="summary-value">${state.reflection.well ? "Заполнена" : "Не заполнена"}</span></a>
+            </div>
+          </aside>`;
+
+        if (!state.overviewEditing) {
+          tabContent = `
+            <div class="overview-grid">
+              <section class="panel-card">
+                <div class="panel-header">
+                  <h2 class="panel-title">Обзор</h2>
+                  <button type="button" class="btn btn-secondary btn-sm" data-action="edit-overview"><img src="${A.edit}" alt="" /><span>Редактировать</span></button>
+                </div>
+                ${l.source ? `<div class="source-caption">На основе: <a href="#" data-action="open-launch" data-id="2">${esc(l.source)}</a></div>` : ""}
+                <div class="meta-tiles-grid">
+                  <div class="meta-tile"><div class="meta-tile-label">Семестр</div><div class="meta-tile-value">${esc(l.semester)}</div></div>
+                  <div class="meta-tile"><div class="meta-tile-label">Период проведения</div><div class="meta-tile-value">${esc(l.start)} – ${esc(l.end)}</div></div>
+                  <div class="meta-tile"><div class="meta-tile-label">Участники</div><div class="meta-tile-value">${l.participants}</div></div>
+                </div>
+                <div class="panel-divider"></div>
+                <div class="info-stack">
+                  <div><div class="info-field-label">Описание запуска</div><p class="info-field-value">${esc(l.desc)}</p></div>
+                  <div><div class="info-field-label">Что изменилось</div><p class="info-field-value">${esc(l.changes)}</p></div>
+                  <div><div class="info-field-label">Причина изменений</div><p class="info-field-value">${esc(l.reason)}</p></div>
+                </div>
+              </section>
+              ${summary}
+            </div>`;
+        } else {
+          tabContent = `
+            <div class="overview-grid">
+              <form class="panel-card is-editing" data-form="save-overview">
+                <div class="panel-header">
+                  <h2 class="panel-title">Обзор</h2>
+                  <div class="panel-actions">
+                    <button type="button" class="btn btn-ghost btn-sm" data-action="cancel-overview">Отмена</button>
+                    <button type="submit" class="btn btn-primary btn-sm"><img src="${A.check_white}" alt="" /><span>Сохранить</span></button>
+                  </div>
+                </div>
+                <div class="edit-form-stack">
+                  <div class="three-col-row">
+                    <div class="field"><label class="field-label">Название запуска</label><div class="input-box"><input name="name" value="${esc(l.name)}" /></div></div>
+                    <div class="field"><label class="field-label">Участники</label><div class="input-box"><input name="participants" type="number" value="${l.participants}" /></div></div>
+                    <div class="field"><label class="field-label">Статус</label><div class="input-box"><select name="status"><option ${l.status==="Черновик"?"selected":""}>Черновик</option><option ${l.status==="В процессе"?"selected":""}>В процессе</option><option ${l.status==="Завершён"?"selected":""}>Завершён</option></select><img src="${A.caret_down}" alt="" /></div></div>
+                  </div>
+                  <div class="three-col-row">
+                    <div class="field"><label class="field-label">Дата начала</label><div class="input-box"><input name="start" value="${esc(l.start)}" /><img src="${A.calendar}" alt="" /></div></div>
+                    <div class="field"><label class="field-label">Дата окончания</label><div class="input-box"><input name="end" value="${esc(l.end)}" /><img src="${A.calendar}" alt="" /></div></div>
+                    <div class="field"><label class="field-label">Семестр</label><div class="input-box"><select name="semester"><option ${l.semester==="Весна"?"selected":""}>Весна</option><option ${l.semester==="Осень"?"selected":""}>Осень</option></select><img src="${A.caret_down}" alt="" /></div></div>
+                  </div>
+                  <div class="field"><label class="field-label">Описание запуска</label><textarea name="desc" class="textarea" rows="2">${esc(l.desc)}</textarea></div>
+                  <div class="field"><label class="field-label">Что изменилось</label><textarea name="changes" class="textarea" rows="2">${esc(l.changes)}</textarea></div>
+                  <div class="field"><label class="field-label">Причина изменений</label><textarea name="reason" class="textarea" rows="2">${esc(l.reason)}</textarea></div>
+                </div>
+              </form>
+              ${summary}
+            </div>`;
+        }
+      }
+
+      // TAB 2: LAUNCH FORM
+      if (state.workspaceTab === "form") {
+        const subtabs = `
+          <div class="subtabs-toolbar">
+            <div class="segmented-tabs">
+              ${[["passport","1. Паспорт"],["concept","2. Образовательный замысел"],["project","3. Проект"]].map(([k,lbl]) =>
+                `<a class="segmented-tab ${state.formSubtab===k?"is-active":""}" href="#" data-action="set-form-subtab" data-tab="${k}">${lbl}</a>`
+              ).join("")}
+            </div>
+            ${state.formEditing
+              ? `<div class="panel-actions"><button type="button" class="btn btn-ghost btn-sm" data-action="toggle-form-edit" data-val="0">Отмена</button><button type="button" class="btn btn-primary btn-sm" data-action="save-form-edit"><img src="${A.check_white}" alt="" /><span>Сохранить</span></button></div>`
+              : `<button type="button" class="btn btn-secondary btn-sm" data-action="toggle-form-edit" data-val="1"><img src="${A.edit}" alt="" /><span>Редактировать</span></button>`}
+          </div>`;
+
+        let fBody = "";
+        if (state.formSubtab === "passport") {
+          const p = state.passport;
+          fBody = !state.formEditing ? `
+            <section class="panel-card">
+              <div class="passport-grid">
+                <div><div class="info-field-label">Категория</div><p class="info-field-value">${esc(p.category)}</p></div>
+                <div><div class="info-field-label">Тип модуля</div><p class="info-field-value">${esc(p.moduleType)}</p></div>
+                <div><div class="info-field-label">Формат проведения</div><p class="info-field-value">${esc(p.format)}</p></div>
+                <div><div class="info-field-label">Продолжительность</div><p class="info-field-value">${esc(p.weeks)} недель</p></div>
+                <div><div class="info-field-label">Объём</div><p class="info-field-value">${esc(p.hours)} ак. часа / 2 ЗЕТ</p></div>
+                <div><div class="info-field-label">Плановая вместимость</div><p class="info-field-value">${esc(p.capacity)} студентов</p></div>
+                <div><div class="info-field-label">Язык обучения</div><p class="info-field-value">${esc(p.language)}</p></div>
+                <div class="passport-span-2"><div class="info-field-label">Целевая аудитория</div><p class="info-field-value">${esc(p.audience)}</p></div>
+              </div>
+            </section>` : `
+            <section class="panel-card is-editing" id="passportEditForm">
+              <div class="passport-grid">
+                <div class="field"><label class="field-label">Категория</label><div class="input-box"><input name="category" value="${esc(p.category)}" /></div></div>
+                <div class="field"><label class="field-label">Тип модуля</label><div class="input-box"><select name="moduleType"><option ${p.moduleType==="Проектный"?"selected":""}>Проектный</option><option ${p.moduleType==="Непроектный"?"selected":""}>Непроектный</option><option ${p.moduleType==="Смешанный"?"selected":""}>Смешанный</option></select><img src="${A.caret_down}" alt="" /></div></div>
+                <div class="field"><label class="field-label">Формат проведения</label><div class="input-box"><select name="format"><option ${p.format==="Смешанный"?"selected":""}>Смешанный</option><option ${p.format==="Очный"?"selected":""}>Очный</option><option ${p.format==="Онлайн"?"selected":""}>Онлайн</option></select><img src="${A.caret_down}" alt="" /></div></div>
+                <div class="field"><label class="field-label">Продолжительность, недели</label><div class="input-box"><input name="weeks" type="number" value="${esc(p.weeks)}" /></div></div>
+                <div class="field"><label class="field-label">Объём, ак. часов</label><div class="input-box"><input name="hours" type="number" value="${esc(p.hours)}" /></div></div>
+                <div class="field"><label class="field-label">Плановая вместимость, студенты</label><div class="input-box"><input name="capacity" type="number" value="${esc(p.capacity)}" /></div></div>
+                <div class="field"><label class="field-label">Язык обучения</label><div class="input-box"><input name="language" value="${esc(p.language)}" /></div></div>
+                <div class="field passport-span-2"><label class="field-label">Целевая аудитория</label><div class="input-box"><input name="audience" value="${esc(p.audience)}" /></div></div>
+              </div>
+            </section>`;
+        } else if (state.formSubtab === "concept") {
+          const c = state.concept;
+          fBody = !state.formEditing ? `
+            <div class="two-panel-grid">
+              <section class="panel-card">
+                <div class="info-stack">
+                  <div><div class="info-field-label">Актуальность модуля</div><p class="info-field-value">${esc(c.relevance)}</p></div>
+                  <div><div class="info-field-label">Образовательная цель</div><p class="info-field-value">${esc(c.goal)}</p></div>
+                  <div><div class="info-field-label">Требования к подготовке</div><p class="info-field-value">${esc(c.prerequisites)}</p></div>
+                </div>
+              </section>
+              <section class="panel-card">
+                <div>
+                  <div class="info-field-label">Результаты обучения</div>
+                  <ol class="numbered-list">
+                    ${c.outcomes.map((o, i) => `<li>${i + 1}. ${esc(o)}</li>`).join("")}
+                  </ol>
+                </div>
+                <div class="panel-divider"></div>
+                <div><div class="info-field-label">Критерии успешного освоения</div><p class="info-field-value">${esc(c.criteria)}</p></div>
+              </section>
+            </div>` : `
+            <div class="two-panel-grid" id="conceptEditForm">
+              <section class="panel-card is-editing">
+                <div class="edit-form-stack">
+                  <div class="field"><label class="field-label">Актуальность модуля</label><textarea name="relevance" class="textarea" rows="3">${esc(c.relevance)}</textarea></div>
+                  <div class="field"><label class="field-label">Образовательная цель</label><textarea name="goal" class="textarea" rows="3">${esc(c.goal)}</textarea></div>
+                  <div class="field"><label class="field-label">Требования к подготовке</label><div class="input-box"><input name="prerequisites" value="${esc(c.prerequisites)}" /></div></div>
+                </div>
+              </section>
+              <section class="panel-card is-editing">
+                <div class="edit-form-stack">
+                  <div class="field">
+                    <span class="field-label">Результаты обучения</span>
+                    <div class="edit-form-stack" style="gap:8px;">
+                      ${c.outcomes.map((o, i) => `
+                        <div class="outcome-row">
+                          <div class="input-box"><input data-outcome-idx="${i}" value="${esc(o)}" /></div>
+                          <button type="button" class="icon-btn-bordered" data-action="remove-outcome" data-idx="${i}"><img src="${A.trash_dark}" alt="" /></button>
+                        </div>`).join("")}
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-sm" style="align-self:flex-start;margin-top:8px;" data-action="add-outcome">
+                      <img src="${A.plus_dark}" alt="" /><span>Добавить результат</span>
+                    </button>
+                  </div>
+                  <div class="panel-divider" style="margin:4px 0;"></div>
+                  <div class="field"><label class="field-label">Критерии успешного освоения</label><textarea name="criteria" class="textarea" rows="3">${esc(c.criteria)}</textarea></div>
+                </div>
+              </section>
+            </div>`;
+        } else {
+          const pr = state.project;
+          const stagesHtml = pr.stages.map((st, idx) => {
+            const mOpen = state.openMenuId === `stage-${st.id}`;
+            return `
+              <article class="stage-card">
+                <div class="stage-card-top">
+                  <span class="badge-stage">Этап ${idx + 1}</span>
+                  ${state.formEditing ? `
+                    <div class="action-menu-anchor">
+                      <button type="button" class="icon-btn-bordered" data-action="toggle-menu" data-id="stage-${st.id}"><img src="${A.more_btn}" alt="" /></button>
+                      ${mOpen ? `
+                        <div class="dropdown-menu">
+                          <button type="button" class="dropdown-item" data-action="open-modal" data-modal="new-stage"><img src="${A.edit}" alt="" /><span>Редактировать этап</span></button>
+                          <div class="dropdown-menu-divider"></div>
+                          <button type="button" class="dropdown-item is-danger" data-action="delete-stage" data-id="${st.id}"><img src="${A.trash_red}" alt="" /><span>Удалить этап</span></button>
+                        </div>` : ""}
+                    </div>` : ""}
+                </div>
+                <p class="stage-activity">Деятельность: ${esc(st.activity)}</p>
+                <p class="stage-result">Результат: ${esc(st.result)}</p>
+              </article>`;
+          }).join("");
+
+          fBody = `
+            <div class="project-grid">
+              <section class="panel-card ${state.formEditing ? "is-editing" : ""}">
+                ${!state.formEditing ? `
+                  <div class="info-stack">
+                    <div><div class="info-field-label">Проектная задача</div><p class="info-field-value">${esc(pr.task)}</p></div>
+                    <div><div class="info-field-label">Контекст выполнения</div><p class="info-field-value">${esc(pr.context)}</p></div>
+                    <div class="two-col-row">
+                      <div><div class="info-field-label">Партнёр</div><p class="info-field-value">${esc(pr.partner)}</p></div>
+                      <div><div class="info-field-label">Формат работы</div><p class="info-field-value">${esc(pr.workFormat)}</p></div>
+                    </div>
+                    <div><div class="info-field-label">Ожидаемый продукт</div><p class="info-field-value">${esc(pr.output)}</p></div>
+                  </div>` : `
+                  <div class="edit-form-stack">
+                    <div class="field"><label class="field-label">Проектная задача</label><textarea class="textarea" rows="3">${esc(pr.task)}</textarea></div>
+                    <div class="field"><label class="field-label">Контекст выполнения</label><div class="input-box"><input value="${esc(pr.context)}" /></div></div>
+                    <div class="two-col-row">
+                      <div class="field"><label class="field-label">Партнёр</label><div class="input-box"><input value="${esc(pr.partner)}" /></div></div>
+                      <div class="field"><label class="field-label">Формат работы</label><div class="input-box"><select><option selected>Командная</option><option>Индивидуальная</option><option>Смешанная</option></select><img src="${A.caret_down}" alt="" /></div></div>
+                    </div>
+                    <div class="field"><label class="field-label">Ожидаемый продукт</label><div class="input-box"><input value="${esc(pr.output)}" /></div></div>
+                  </div>`}
+              </section>
+              <section class="panel-card ${state.formEditing ? "is-editing" : ""}">
+                <div class="panel-header">
+                  <h2 class="panel-title">Этапы проекта</h2>
+                  ${state.formEditing ? `<button type="button" class="btn btn-secondary btn-sm" data-action="open-modal" data-modal="new-stage"><img src="${A.plus_dark}" alt="" /><span>Этап</span></button>` : ""}
+                </div>
+                <div class="stage-list">${stagesHtml}</div>
+              </section>
+            </div>`;
+        }
+        tabContent = subtabs + fBody;
+      }
+
+      // TAB 3: MATERIALS
+      if (state.workspaceTab === "materials") {
+        const q = state.materialsSearch.trim().toLowerCase();
+        const filteredSections = state.sections
+          .map(s => ({ ...s, materials: s.materials.filter(m => !q || m.title.toLowerCase().includes(q) || m.file.toLowerCase().includes(q)) }))
+          .filter(s => !q || s.materials.length > 0 || s.title.toLowerCase().includes(q));
+
+        let mBody = "";
+        if (state.sections.length === 0) {
+          mBody = `
+            <section class="empty-state-box">
+              <div class="empty-state-icon"><img src="${A.folder}" alt="" /></div>
+              <h2 class="empty-state-title">Разделов и материалов пока нет</h2>
+              <p class="empty-state-desc">Добавьте разделы по неделям или сразу загрузите файлы для запуска.</p>
+              <div class="empty-state-actions">
+                <button type="button" class="btn btn-secondary" data-action="open-modal" data-modal="new-section"><img src="${A.plus_dark}" alt="" /><span>Добавить раздел</span></button>
+                <button type="button" class="btn btn-primary" data-action="open-modal" data-modal="upload-material"><img src="${A.upload_white}" alt="" /><span>Загрузить материал</span></button>
+              </div>
+            </section>`;
+        } else if (filteredSections.length === 0) {
+          mBody = `
+            <section class="empty-state-box">
+              <div class="empty-state-icon"><img src="${A.search}" alt="" /></div>
+              <h2 class="empty-state-title">Ничего не найдено</h2>
+              <p class="empty-state-desc">По запросу «${esc(state.materialsSearch)}» материалы не найдены.<br />Попробуйте изменить запрос или сбросить поиск.</p>
+              <button type="button" class="btn btn-secondary" data-action="clear-field" data-field="materialsSearch">Сбросить поиск</button>
+            </section>`;
+        } else {
+          mBody = `<div class="sections-stack">${filteredSections.map(s => {
+            const secOpen = state.openMenuId === `sec-${s.id}`;
+            return `
+              <section class="section-group-card">
+                <div class="section-group-header">
+                  <div class="section-group-title"><img src="${A.folder}" alt="" /><span>${esc(s.title)}</span><span class="section-group-count">${s.materials.length}</span></div>
+                  <div class="section-group-actions">
+                    <button type="button" class="btn btn-secondary btn-sm" data-action="open-modal" data-modal="upload-material"><img src="${A.plus_dark}" alt="" /><span>Материал</span></button>
+                    <div class="action-menu-anchor">
+                      <button type="button" class="icon-btn-bordered" data-action="toggle-menu" data-id="sec-${s.id}"><img src="${A.more_btn}" alt="" /></button>
+                      ${secOpen ? `
+                        <div class="dropdown-menu">
+                          <button type="button" class="dropdown-item" data-action="open-modal" data-modal="rename-section" data-id="${s.id}"><img src="${A.edit}" alt="" /><span>Переименовать раздел</span></button>
+                          <div class="dropdown-menu-divider"></div>
+                          <button type="button" class="dropdown-item is-danger" data-action="open-modal" data-modal="delete-section" data-id="${s.id}"><img src="${A.trash_red}" alt="" /><span>Удалить раздел</span></button>
+                        </div>` : ""}
+                    </div>
+                  </div>
+                </div>
+                ${s.materials.map(m => {
+                  const matOpen = state.openMenuId === `mat-${m.id}`;
+                  return `
+                    <div class="material-row">
+                      <div class="material-row-info">
+                        <img src="${A.file}" alt="" />
+                        <span class="material-row-name">${esc(m.title)}</span>
+                        <span class="material-row-meta">${esc(m.file)} • ${esc(m.size)}</span>
+                      </div>
+                      <div class="action-menu-anchor">
+                        <button type="button" class="icon-btn-bordered" data-action="toggle-menu" data-id="mat-${m.id}"><img src="${A.more_btn}" alt="" /></button>
+                        ${matOpen ? `
+                          <div class="dropdown-menu">
+                            <button type="button" class="dropdown-item" data-action="toast" data-msg="Скачивание ${esc(m.file)} (мок)"><img src="${A.download}" alt="" /><span>Скачать</span></button>
+                            <button type="button" class="dropdown-item" data-action="open-modal" data-modal="edit-material" data-sec="${s.id}" data-id="${m.id}"><img src="${A.edit}" alt="" /><span>Редактировать</span></button>
+                            <div class="dropdown-menu-divider"></div>
+                            <button type="button" class="dropdown-item is-danger" data-action="delete-material" data-sec="${s.id}" data-id="${m.id}"><img src="${A.trash_red}" alt="" /><span>Удалить материал</span></button>
+                          </div>` : ""}
+                      </div>
+                    </div>`;
+                }).join("")}
+              </section>`;
+          }).join("")}</div>`;
+        }
+
+        tabContent = `
+          <div class="toolbar-row">
+            <div class="search-input-wrap ${state.materialsSearch ? "is-filled" : ""}">
+              <img src="${state.materialsSearch ? A.search : A.search_muted}" alt="" />
+              <input type="text" placeholder="Поиск..." value="${esc(state.materialsSearch)}" data-input="materialsSearch" />
+              ${state.materialsSearch ? `<button type="button" class="search-clear-btn" data-action="clear-field" data-field="materialsSearch"><img src="${A.close}" alt="" /></button>` : ""}
+            </div>
+            <div class="toolbar-actions">
+              <button type="button" class="btn btn-secondary" data-action="open-modal" data-modal="new-section"><img src="${A.plus_dark}" alt="" /><span>Добавить раздел</span></button>
+              <button type="button" class="btn btn-primary" data-action="open-modal" data-modal="upload-material"><img src="${A.upload_white}" alt="" /><span>Загрузить материал</span></button>
+            </div>
+          </div>
+          ${mBody}`;
+      }
+
+      // TAB 4: NOTES
+      if (state.workspaceTab === "notes") {
+        const filtered = state.notes.filter(n =>
+          (state.notesFilterStatus === "Все" || n.status === state.notesFilterStatus) &&
+          (state.notesFilterPriority === "Все" || n.priority === state.notesFilterPriority)
+        );
+        const selNote = filtered.find(n => n.id === state.selectedNoteId) || filtered[0] || null;
+        const prioBadge = p => p === "Высокий" ? "badge-priority-high" : p === "Средний" ? "badge-priority-medium" : "badge-priority-low";
+        const statBadge = s => s === "В работе" ? "badge-status-progress" : s === "Решена" ? "badge-status-done" : "badge-status-open";
+
+        tabContent = `
+          <div class="toolbar-row">
+            <div class="filter-anchor">
+              <button type="button" class="btn btn-secondary" data-action="toggle-notes-filter">
+                <img src="${A.filter}" alt="" /><span>Фильтры</span>
+              </button>
+              ${state.notesFilterOpen ? `
+                <div class="filter-popover">
+                  <div>
+                    <div class="filter-group-label">Статус</div>
+                    <div class="filter-chips">
+                      ${["Все","Открыта","В работе","Решена"].map(v => `<button type="button" class="filter-chip ${state.notesFilterStatus===v?"is-active":""}" data-action="set-note-status" data-val="${v}">${v}</button>`).join("")}
+                    </div>
+                  </div>
+                  <div>
+                    <div class="filter-group-label">Приоритет</div>
+                    <div class="filter-chips">
+                      ${["Все","Высокий","Средний","Низкий"].map(v => `<button type="button" class="filter-chip ${state.notesFilterPriority===v?"is-active":""}" data-action="set-note-prio" data-val="${v}">${v}</button>`).join("")}
+                    </div>
+                  </div>
+                  <div class="filter-popover-footer">
+                    <button type="button" class="btn btn-ghost btn-sm" data-action="reset-notes-filter">Сбросить</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-action="toggle-notes-filter">Применить</button>
+                  </div>
+                </div>` : ""}
+            </div>
+            <button type="button" class="btn btn-primary" data-action="open-modal" data-modal="create-note">
+              <img src="${A.plus_white}" alt="" /><span>Новая заметка</span>
+            </button>
+          </div>
+          ${state.notes.length === 0 ? `
+            <section class="empty-state-box">
+              <div class="empty-state-icon"><img src="${A.edit}" alt="" /></div>
+              <h2 class="empty-state-title">Заметок пока нет</h2>
+              <p class="empty-state-desc">Фиксируйте наблюдения по ходу запуска, сложности студентов и идеи для доработки материалов.</p>
+              <button type="button" class="btn btn-primary" data-action="open-modal" data-modal="create-note"><img src="${A.plus_white}" alt="" /><span>Новая заметка</span></button>
+            </section>` : filtered.length === 0 ? `
+            <section class="empty-state-box">
+              <div class="empty-state-icon"><img src="${A.filter}" alt="" /></div>
+              <h2 class="empty-state-title">По фильтрам ничего не найдено</h2>
+              <p class="empty-state-desc">Нет заметок, подходящих под выбранные статус и приоритет. Попробуйте изменить условия или сбросить фильтры.</p>
+              <button type="button" class="btn btn-secondary" data-action="reset-notes-filter">Сбросить фильтры</button>
+            </section>` : `
+            <div class="notes-split">
+              <div class="notes-list">
+                ${filtered.map(n => `
+                  <article class="note-list-card ${selNote && selNote.id === n.id ? "is-selected" : ""}" data-action="select-note" data-id="${n.id}">
+                    <div class="note-list-top">
+                      <h3 class="note-list-title">${esc(n.title)}</h3>
+                      <span class="badge ${prioBadge(n.priority)}">${esc(n.priority)}</span>
+                    </div>
+                    <div class="note-list-bottom">
+                      <span class="badge ${statBadge(n.status)}">${esc(n.status)}</span>
+                      <span class="note-list-ref">${esc(n.material)}</span>
+                    </div>
+                  </article>`).join("")}
+              </div>
+              ${selNote ? `
+                <section class="panel-card">
+                  <div class="panel-header">
+                    <h2 class="panel-title">${esc(selNote.title)}</h2>
+                    <div class="panel-actions">
+                      <button type="button" class="btn btn-secondary btn-sm" data-action="open-modal" data-modal="edit-note" data-id="${selNote.id}"><img src="${A.edit}" alt="" /><span>Редактировать</span></button>
+                      <button type="button" class="icon-btn-bordered" data-action="open-modal" data-modal="delete-note" data-id="${selNote.id}"><img src="${A.trash_dark}" alt="" /></button>
+                    </div>
+                  </div>
+                  <div class="note-detail-ref"><img src="${A.file}" alt="" /><span>${esc(selNote.material)} (${esc(selNote.materialFile)})</span></div>
+                  <div class="panel-divider"></div>
+                  <div class="info-stack">
+                    <div><div class="info-field-label">Что произошло</div><p class="info-field-value">${esc(selNote.what)}</p></div>
+                    <div><div class="info-field-label">Проблема</div><p class="info-field-value">${esc(selNote.problem)}</p></div>
+                    <div><div class="info-field-label">Предлагаемое решение</div><p class="info-field-value">${esc(selNote.solution)}</p></div>
+                  </div>
+                </section>` : ""}
+            </div>`}`;
+      }
+
+      // TAB 5: REFLECTION
+      if (state.workspaceTab === "reflection") {
+        const r = state.reflection;
+        const isEmpty = !r.well && !r.problems && !r.materials && !r.keep;
+        tabContent = !state.reflectionEditing ? (isEmpty ? `
+          <section class="empty-state-box">
+            <div class="empty-state-icon"><img src="${A.edit}" alt="" /></div>
+            <h2 class="empty-state-title">Рефлексия ещё не заполнена</h2>
+            <p class="empty-state-desc">Подведите итоги проведения запуска: что прошло хорошо, какие сложности возникли и что стоит изменить в следующий раз.</p>
+            <button type="button" class="btn btn-primary" data-action="toggle-refl-edit" data-val="1"><img src="${A.plus_white}" alt="" /><span>Заполнить рефлексию</span></button>
+          </section>` : `
+          <section class="panel-card">
+            <div class="panel-header">
+              <h2 class="panel-title">Итоговая рефлексия</h2>
+              <button type="button" class="btn btn-secondary btn-sm" data-action="toggle-refl-edit" data-val="1"><img src="${A.edit}" alt="" /><span>Редактировать</span></button>
+            </div>
+            <div class="reflection-grid">
+              <div><div class="info-field-label">Что прошло хорошо</div><p class="info-field-value">${esc(r.well)}</p></div>
+              <div><div class="info-field-label">Проблемы и сложности</div><p class="info-field-value">${esc(r.problems)}</p></div>
+              <div><div class="info-field-label">Материалы для обновления</div><p class="info-field-value">${esc(r.materials)}</p></div>
+              <div><div class="info-field-label">Решения для сохранения</div><p class="info-field-value">${esc(r.keep)}</p></div>
+            </div>
+          </section>`) : `
+          <form class="panel-card is-editing" data-form="save-reflection">
+            <div class="panel-header">
+              <h2 class="panel-title">Итоговая рефлексия</h2>
+              <div class="panel-actions">
+                <button type="button" class="btn btn-ghost btn-sm" data-action="toggle-refl-edit" data-val="0">Отмена</button>
+                <button type="submit" class="btn btn-primary btn-sm"><img src="${A.check_white}" alt="" /><span>Сохранить</span></button>
+              </div>
+            </div>
+            <div class="reflection-grid">
+              <div class="field"><label class="field-label">Что прошло хорошо</label><textarea name="well" class="textarea" rows="3">${esc(r.well)}</textarea></div>
+              <div class="field"><label class="field-label">Проблемы и сложности</label><textarea name="problems" class="textarea" rows="3">${esc(r.problems)}</textarea></div>
+              <div class="field"><label class="field-label">Материалы для обновления</label><textarea name="materials" class="textarea" rows="3">${esc(r.materials)}</textarea></div>
+              <div class="field"><label class="field-label">Решения для сохранения</label><textarea name="keep" class="textarea" rows="3">${esc(r.keep)}</textarea></div>
+            </div>
+          </form>`;
+      }
+
+      return renderShell("modules", header + tabContent);
+    }
+
+    function renderLibrary() {
+      const q = state.librarySearch.trim().toLowerCase();
+      const files = state.libraryFiles.filter(f => {
+        if (state.libraryFilter === "Используются" && !f.used) return false;
+        if (state.libraryFilter === "Не используются" && f.used) return false;
+        if (q && !f.name.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      const body = state.libraryFiles.length === 0 ? `
+        <section class="empty-state-box">
+          <div class="empty-state-icon"><img src="${A.library}" alt="" /></div>
+          <h2 class="empty-state-title">Файлов в библиотеке пока нет</h2>
+          <p class="empty-state-desc">Загруженные материалы запусков автоматически появляются здесь, чтобы их можно было переиспользовать в других запусках.</p>
+          <button type="button" class="btn btn-primary" data-action="go" data-route="modules">Перейти к модулям</button>
+        </section>` : files.length === 0 ? `
+        <section class="empty-state-box">
+          <div class="empty-state-icon"><img src="${A.search}" alt="" /></div>
+          <h2 class="empty-state-title">Ничего не найдено</h2>
+          <p class="empty-state-desc">По запросу «${esc(state.librarySearch)}» файлы не найдены.<br />Попробуйте изменить запрос или сбросить поиск.</p>
+          <button type="button" class="btn btn-secondary" data-action="reset-library">Сбросить поиск</button>
+        </section>` : `
+        <div class="library-table-wrap">
+          <table class="library-table">
+            <thead><tr><th>Файл</th><th>Использование</th><th>Загружен</th><th>Действия</th></tr></thead>
+            <tbody>
+              ${files.map(f => `
+                <tr>
+                  <td><div class="file-cell-name">${esc(f.name)}</div><div class="file-cell-meta">${esc(f.meta)}</div></td>
+                  <td>${esc(f.usage)}</td>
+                  <td>${esc(f.date)}</td>
+                  <td>
+                    <div class="table-actions-cell">
+                      <button type="button" class="icon-btn-bordered" data-action="toast" data-msg="Скачивание ${esc(f.name)} (мок)"><img src="${A.download}" alt="" /></button>
+                      <button type="button" class="icon-btn-bordered" data-action="open-modal" data-modal="delete-file" data-id="${f.id}"><img src="${A.trash_dark}" alt="" /></button>
+                    </div>
+                  </td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>`;
+
+      return renderShell("library", `
+        <div class="page-header-block"><h1 class="page-title">Библиотека</h1></div>
+        <div class="toolbar-row">
+          <div class="filter-chips">
+            ${["Все","Используются","Не используются"].map(v => `<button type="button" class="filter-chip ${state.libraryFilter===v?"is-active":""}" data-action="set-lib-filter" data-val="${v}">${v}</button>`).join("")}
+          </div>
+          <div class="search-input-wrap ${state.librarySearch ? "is-filled" : ""}">
+            <img src="${state.librarySearch ? A.search : A.search_muted}" alt="" />
+            <input type="text" placeholder="Поиск..." value="${esc(state.librarySearch)}" data-input="librarySearch" />
+            ${state.librarySearch ? `<button type="button" class="search-clear-btn" data-action="clear-field" data-field="librarySearch"><img src="${A.close}" alt="" /></button>` : ""}
+          </div>
+        </div>
+        ${body}
+      `);
+    }
+
+    function renderAssistant() {
+      const modulePopover = state.assistantModuleOpen ? `
+        <div class="scope-popover is-module">
+          <div class="scope-popover-title">Модуль</div>
+          ${state.modules.map(m => `
+            <button type="button" class="scope-option ${state.assistantModule===m.title?"is-selected":""}" style="border:none;background:${state.assistantModule===m.title?"#f2f2f2":"transparent"};cursor:pointer;width:100%;" data-action="set-assistant-module" data-val="${esc(m.title)}">
+              <span>${esc(m.title)}</span>${state.assistantModule===m.title?`<img src="${A.check_dark}" alt="" />`:""}
+            </button>`).join("")}
+        </div>` : "";
+
+      const scopePopover = state.assistantScopeOpen ? `
+        <div class="scope-popover">
+          <div class="scope-popover-title">Область поиска</div>
+          <button type="button" class="scope-option ${state.assistantScope==="Все запуски модуля"?"is-selected":""}" style="border:none;background:${state.assistantScope==="Все запуски модуля"?"#f2f2f2":"transparent"};cursor:pointer;width:100%;" data-action="set-scope" data-val="Все запуски модуля"><span>Все запуски модуля</span>${state.assistantScope==="Все запуски модуля"?`<img src="${A.check_dark}" alt="" />`:""}</button>
+          <div class="dropdown-menu-divider"></div>
+          ${["Запуск 3","Запуск 2","Запуск 1"].map(v => `
+            <button type="button" class="scope-option ${state.assistantScope===v?"is-selected":""}" style="border:none;background:${state.assistantScope===v?"#f2f2f2":"transparent"};cursor:pointer;width:100%;" data-action="set-scope" data-val="${v}">
+              <span>${v}</span>${state.assistantScope===v?`<img src="${A.check_dark}" alt="" />`:""}
+            </button>`).join("")}
+        </div>` : "";
+
+      let body = "";
+      if (state.assistantMode === "welcome") {
+        body = `
+          <div class="assistant-center">
+            <div class="assistant-welcome-box">
+              <img class="assistant-welcome-logo" src="${A.logo_lg}" alt="Модуль" />
+              <h1 class="assistant-welcome-title">Чем могу помочь, a_shorokhov?</h1>
+              <div class="assistant-prompts">
+                ${[
+                  "Какие требования к защите MVP и что вызывало трудности у студентов?",
+                  "Какие материалы нужно обновить к «Запуску 3»?",
+                  "Что повторялось в проблемах прошлых запусков модуля?"
+                ].map(p => `<a class="assistant-prompt-link" href="#" data-action="ask-assistant" data-q="${esc(p)}"><img src="${A.assistant}" alt="" /><span>${esc(p)}</span></a>`).join("")}
+              </div>
+            </div>
+          </div>`;
+      } else {
+        body = `
+          <div class="assistant-top-bar">
+            <button type="button" class="btn btn-primary" data-action="new-dialog"><img src="${A.plus_white}" alt="" /><span>Новый диалог</span></button>
+          </div>
+          <div class="assistant-center">
+            <div class="assistant-messages">
+              <div class="user-bubble-row"><div class="user-bubble">${esc(state.assistantQuestion)}</div></div>
+              <div class="assistant-reply">
+                <div class="assistant-reply-header"><img src="${A.logo}" alt="" /><span>Ассистент</span></div>
+                ${state.assistantMode === "searching"
+                  ? `<div class="assistant-searching-text">Ищу по материалам...</div>`
+                  : `
+                    <p class="assistant-answer-text">
+                      Для защиты MVP команды представляют работающий репозиторий, автотесты с покрытием ≥70% и презентацию архитектуры <a class="source-ref-link" href="#src-1">[S1]</a>. Среди основных трудностей отмечены настройка Docker Compose на macOS ARM64 <a class="source-ref-link" href="#src-2">[S2]</a> и нехватка времени на проверку безопасности <a class="source-ref-link" href="#src-3">[S3]</a>.
+                    </p>
+                    <div class="source-cards-grid">
+                      ${[
+                        ["S1","Тематический план модуля","Стр. 4"],
+                        ["S2","Практическое задание №2: REST API","Стр. 2"],
+                        ["S3","Чек-лист безопасности кода","Стр. 1"]
+                      ].map(([code, t, pg]) => `
+                        <article class="source-card">
+                          <div class="source-card-top">
+                            <span class="badge-source">${code}</span>
+                            <button type="button" class="icon-btn-bordered" data-action="toast" data-msg="Скачивание источника ${code} (мок)"><img src="${A.download}" alt="" /></button>
+                          </div>
+                          <div><h3 class="source-card-title">${t}</h3><div class="source-card-page">${pg}</div></div>
+                        </article>`).join("")}
+                    </div>`}
+              </div>
+            </div>
+          </div>`;
+      }
+
+      const composer = `
+        <div class="assistant-composer-wrap">
+          ${modulePopover}
+          ${scopePopover}
+          <form class="assistant-composer" data-form="ask-assistant">
+            <div class="composer-scope-row">
+              <button type="button" class="scope-trigger ${state.assistantModuleOpen?"is-open":""}" data-action="toggle-assistant-module">
+                <img src="${state.assistantModuleOpen?A.folder:A.folder_muted}" alt="" /><span>${esc(state.assistantModule)}</span><img src="${state.assistantModuleOpen?A.caret_down:A.caret_up}" alt="" />
+              </button>
+              <button type="button" class="scope-trigger ${state.assistantScopeOpen?"is-open":""}" data-action="toggle-scope">
+                <img src="${A.layers}" alt="" /><span>${esc(state.assistantScope)}</span><img src="${state.assistantScopeOpen?A.caret_down:A.caret_up}" alt="" />
+              </button>
+            </div>
+            <div class="composer-input-card">
+              <textarea name="q" rows="2" placeholder="${state.assistantMode==="answer"?"Задайте уточняющий вопрос...":"Спросите что-нибудь по содержимому модулей..."}"></textarea>
+              <div class="composer-send-row">
+                <button type="submit" class="composer-send-btn"><img src="${A.arrow_right}" alt="" /></button>
+              </div>
+            </div>
+          </form>
+        </div>`;
+
+      return renderShell("assistant", body + composer, "main-content assistant-shell");
+    }
+
+    function renderModal() {
+      if (!state.modal) return "";
+      const m = state.modal;
+
+      if (m.type === "delete-launch") {
+        const l = state.launches.find(x => x.id === Number(m.id)) || activeLaunch();
+        return `
+          <div class="modal-backdrop">
+            <div class="modal-dialog">
+              <div class="modal-header"><h2 class="modal-title">Удалить запуск?</h2><button type="button" class="modal-close" data-action="close-modal"><img src="${A.close}" alt="" /></button></div>
+              <p class="modal-desc">«${esc(l.name)}» и все его разделы, материалы и заметки будут удалены без возможности восстановления.</p>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-ghost" data-action="close-modal">Отмена</button>
+                <button type="button" class="btn btn-danger-outline" data-action="confirm-delete-launch" data-id="${l.id}"><img src="${A.trash_red}" alt="" /><span>Удалить запуск</span></button>
+              </div>
+            </div>
+          </div>`;
+      }
+
+      if (m.type === "new-stage") {
+        return `
+          <div class="modal-backdrop">
+            <form class="modal-dialog" data-form="add-stage">
+              <div class="modal-header"><h2 class="modal-title">Новый этап</h2><button type="button" class="modal-close" data-action="close-modal"><img src="${A.close}" alt="" /></button></div>
+              <div class="field"><label class="field-label">Деятельность</label><textarea name="activity" class="textarea" rows="3">Интеграция с внешним API и нагрузочное тестирование сервиса</textarea></div>
+              <div class="field"><label class="field-label">Ожидаемый результат</label><div class="input-box"><input name="result" value="Отчёт о тестировании и рабочий стенд" /></div></div>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-ghost" data-action="close-modal">Отмена</button>
+                <button type="submit" class="btn btn-primary">Добавить</button>
+              </div>
+            </form>
+          </div>`;
+      }
+
+      if (m.type === "new-section") {
+        return `
+          <div class="modal-backdrop">
+            <form class="modal-dialog" data-form="add-section">
+              <div class="modal-header"><h2 class="modal-title">Новый раздел</h2><button type="button" class="modal-close" data-action="close-modal"><img src="${A.close}" alt="" /></button></div>
+              <div class="field"><label class="field-label">Название раздела</label><div class="input-box"><input name="title" value="Неделя 6–8. Защита проектов" /></div></div>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-ghost" data-action="close-modal">Отмена</button>
+                <button type="submit" class="btn btn-primary">Создать</button>
+              </div>
+            </form>
+          </div>`;
+      }
+
+      if (m.type === "upload-material") {
+        const pickedFile = state.libraryFiles.find(f => f.id === state.selectedLibraryFileId) || state.libraryFiles[0];
+        const fileSection = state.uploadTab === "computer" ? `
+              <div class="field">
+                <span class="field-label">Файл</span>
+                <div class="uploaded-file-pill">
+                  <div class="uploaded-file-left"><img src="${A.file}" alt="" /><span class="uploaded-file-name">lab_02_api_task.docx</span><span class="uploaded-file-size">640 КБ</span></div>
+                </div>
+                <div class="field-hint">PDF, DOCX, PPTX, XLSX, TXT, CSV, PNG, JPG • до 25 МБ</div>
+              </div>` : `
+              <div class="field">
+                <span class="field-label">Выберите файл из библиотеки</span>
+                <div class="library-pick-list">
+                  ${state.libraryFiles.map(f => `
+                    <button type="button" class="library-pick-item ${pickedFile && pickedFile.id === f.id ? "is-selected" : ""}" data-action="pick-lib-file" data-id="${f.id}">
+                      <div class="uploaded-file-left"><img src="${A.file}" alt="" /><span class="uploaded-file-name">${esc(f.name)}</span><span class="uploaded-file-size">${esc(f.meta)}</span></div>
+                      ${pickedFile && pickedFile.id === f.id ? `<img src="${A.check_dark}" alt="" style="width:15px;height:15px;" />` : ""}
+                    </button>`).join("")}
+                </div>
+              </div>`;
+        return `
+          <div class="modal-backdrop">
+            <form class="modal-dialog is-wide" data-form="add-material">
+              <div class="modal-header"><h2 class="modal-title">Загрузить материал</h2><button type="button" class="modal-close" data-action="close-modal"><img src="${A.close}" alt="" /></button></div>
+              <div class="segmented-tabs" style="align-self:flex-start;">
+                <button type="button" class="segmented-tab ${state.uploadTab==="computer"?"is-active":""}" data-action="set-upload-tab" data-val="computer"><img src="${A.upload_dark}" alt="" /><span>С компьютера</span></button>
+                <button type="button" class="segmented-tab ${state.uploadTab==="library"?"is-active":""}" data-action="set-upload-tab" data-val="library"><img src="${state.uploadTab==="library"?A.library_active:A.library}" alt="" /><span>Из библиотеки</span></button>
+              </div>
+              ${fileSection}
+              <div class="field"><label class="field-label">Название материала</label><div class="input-box"><input name="title" value="Практическое задание №3: Деплой" /></div></div>
+              <div class="field">
+                <label class="field-label">Раздел</label>
+                <div class="input-box">
+                  <select name="secId">${state.sections.map(s => `<option value="${s.id}">${esc(s.title)}</option>`).join("")}</select>
+                  <img src="${A.caret_down}" alt="" />
+                </div>
+              </div>
+              <div class="field"><label class="field-label">Описание</label><div class="input-box"><input name="desc" placeholder="Краткая заметка о материале..." /></div></div>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-ghost" data-action="close-modal">Отмена</button>
+                <button type="submit" class="btn btn-primary">${state.uploadTab === "library" ? "Добавить" : "Загрузить"}</button>
+              </div>
+            </form>
+          </div>`;
+      }
+
+      if (m.type === "edit-material") {
+        const sec = state.sections.find(s => s.id === Number(m.sec)) || state.sections[0];
+        const mat = sec ? (sec.materials.find(x => x.id === Number(m.id)) || sec.materials[0]) : { id: 0, title: "", file: "file.pdf", size: "1 МБ" };
+        return `
+          <div class="modal-backdrop">
+            <form class="modal-dialog is-wide" data-form="save-material" data-sec="${sec.id}" data-id="${mat.id}">
+              <div class="modal-header"><h2 class="modal-title">Редактировать материал</h2><button type="button" class="modal-close" data-action="close-modal"><img src="${A.close}" alt="" /></button></div>
+              <div class="field">
+                <span class="field-label">Текущий файл</span>
+                <div class="uploaded-file-pill">
+                  <div class="uploaded-file-left"><img src="${A.file}" alt="" /><span class="uploaded-file-name">${esc(mat.file)}</span><span class="uploaded-file-size">${esc(mat.size)}</span></div>
+                  <button type="button" class="btn btn-secondary btn-sm" data-action="toast" data-msg="Выбор нового файла для замены (мок)">Заменить файл</button>
+                </div>
+              </div>
+              <div class="field"><label class="field-label">Название материала</label><div class="input-box"><input name="title" value="${esc(mat.title)}" /></div></div>
+              <div class="field">
+                <label class="field-label">Раздел</label>
+                <div class="input-box">
+                  <select name="secId">${state.sections.map(s => `<option value="${s.id}" ${s.id === sec.id ? "selected" : ""}>${esc(s.title)}</option>`).join("")}</select>
+                  <img src="${A.caret_down}" alt="" />
+                </div>
+              </div>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-ghost" data-action="close-modal">Отмена</button>
+                <button type="submit" class="btn btn-primary">Сохранить</button>
+              </div>
+            </form>
+          </div>`;
+      }
+
+      if (m.type === "rename-section") {
+        const sec = state.sections.find(s => s.id === Number(m.id)) || state.sections[0];
+        return `
+          <div class="modal-backdrop">
+            <form class="modal-dialog" data-form="rename-section" data-id="${sec.id}">
+              <div class="modal-header"><h2 class="modal-title">Переименовать раздел</h2><button type="button" class="modal-close" data-action="close-modal"><img src="${A.close}" alt="" /></button></div>
+              <div class="field"><label class="field-label">Название раздела</label><div class="input-box"><input name="title" value="${esc(sec.title)}" /></div></div>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-ghost" data-action="close-modal">Отмена</button>
+                <button type="submit" class="btn btn-primary">Сохранить</button>
+              </div>
+            </form>
+          </div>`;
+      }
+
+      if (m.type === "delete-section") {
+        const sec = state.sections.find(s => s.id === Number(m.id)) || state.sections[0];
+        return `
+          <div class="modal-backdrop">
+            <div class="modal-dialog">
+              <div class="modal-header"><h2 class="modal-title">Удалить раздел?</h2><button type="button" class="modal-close" data-action="close-modal"><img src="${A.close}" alt="" /></button></div>
+              <p class="modal-desc">Раздел «${esc(sec.title)}» и все привязанные к нему материалы (${sec.materials.length}) будут удалены из этого запуска.</p>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-ghost" data-action="close-modal">Отмена</button>
+                <button type="button" class="btn btn-danger-outline" data-action="confirm-delete-section" data-id="${sec.id}"><img src="${A.trash_red}" alt="" /><span>Удалить раздел</span></button>
+              </div>
+            </div>
+          </div>`;
+      }
+
+      if (m.type === "delete-note") {
+        const n = state.notes.find(x => x.id === Number(m.id)) || state.notes[0];
+        return `
+          <div class="modal-backdrop">
+            <div class="modal-dialog">
+              <div class="modal-header"><h2 class="modal-title">Удалить заметку?</h2><button type="button" class="modal-close" data-action="close-modal"><img src="${A.close}" alt="" /></button></div>
+              <p class="modal-desc">Заметка «${esc(n.title)}» будет удалена без возможности восстановления.</p>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-ghost" data-action="close-modal">Отмена</button>
+                <button type="button" class="btn btn-danger-outline" data-action="confirm-delete-note" data-id="${n.id}"><img src="${A.trash_red}" alt="" /><span>Удалить заметку</span></button>
+              </div>
+            </div>
+          </div>`;
+      }
+
+      if (m.type === "create-note" || m.type === "edit-note") {
+        const isEdit = m.type === "edit-note";
+        const n = isEdit ? (state.notes.find(x => x.id === Number(m.id)) || state.notes[0]) : { title: "", priority: "Высокий", status: "В работе", material: "Практическое задание №2: REST API", what: "", problem: "", solution: "" };
+        return `
+          <div class="modal-backdrop">
+            <form class="modal-dialog is-wide" data-form="${isEdit ? "save-note" : "create-note"}" data-id="${n.id || ""}">
+              <div class="modal-header"><h2 class="modal-title">${isEdit ? "Редактировать заметку" : "Создать заметку"}</h2><button type="button" class="modal-close" data-action="close-modal"><img src="${A.close}" alt="" /></button></div>
+              <div class="field"><label class="field-label">Заголовок</label><div class="input-box"><input name="title" value="${esc(n.title)}" placeholder="Введите заголовок..." /></div></div>
+              <div class="two-col-row">
+                <div class="field"><label class="field-label">Приоритет</label><div class="input-box"><select name="priority"><option ${n.priority==="Высокий"?"selected":""}>Высокий</option><option ${n.priority==="Средний"?"selected":""}>Средний</option><option ${n.priority==="Низкий"?"selected":""}>Низкий</option></select><img src="${A.caret_down}" alt="" /></div></div>
+                <div class="field"><label class="field-label">Статус</label><div class="input-box"><select name="status"><option ${n.status==="Открыта"?"selected":""}>Открыта</option><option ${n.status==="В работе"?"selected":""}>В работе</option><option ${n.status==="Решена"?"selected":""}>Решена</option></select><img src="${A.caret_down}" alt="" /></div></div>
+              </div>
+              <div class="field"><label class="field-label">Материал</label><div class="input-box"><select name="material"><option>Практическое задание №2: REST API</option><option>Чек-лист безопасности кода</option><option>Тематический план модуля</option></select><img src="${A.caret_down}" alt="" /></div></div>
+              <div class="field"><label class="field-label">Что произошло</label><textarea name="what" class="textarea" rows="2">${esc(n.what)}</textarea></div>
+              <div class="two-col-row">
+                <div class="field"><label class="field-label">Проблема</label><textarea name="problem" class="textarea" rows="3">${esc(n.problem)}</textarea></div>
+                <div class="field"><label class="field-label">Предлагаемое решение</label><textarea name="solution" class="textarea" rows="3">${esc(n.solution)}</textarea></div>
+              </div>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-ghost" data-action="close-modal">Отмена</button>
+                <button type="submit" class="btn btn-primary">Сохранить</button>
+              </div>
+            </form>
+          </div>`;
+      }
+
+      if (m.type === "delete-file") {
+        const f = state.libraryFiles.find(x => x.id === Number(m.id)) || state.libraryFiles[5];
+        return `
+          <div class="modal-backdrop">
+            <div class="modal-dialog">
+              <div class="modal-header"><h2 class="modal-title">Удалить файл?</h2><button type="button" class="modal-close" data-action="close-modal"><img src="${A.close}" alt="" /></button></div>
+              <p class="modal-desc">Файл <strong>${esc(f.name)}</strong> будет удалён из библиотеки${f.launches.length ? " и из материалов следующих запусков:" : "."}</p>
+              ${f.launches.length ? `<div class="affected-launches-box">${f.launches.map(x => `<div>${esc(x)}</div>`).join("")}</div>` : ""}
+              <div class="modal-footer">
+                <button type="button" class="btn btn-ghost" data-action="close-modal">Отмена</button>
+                <button type="button" class="btn btn-danger-outline" data-action="confirm-delete-file" data-id="${f.id}"><img src="${A.trash_red}" alt="" /><span>Удалить файл</span></button>
+              </div>
+            </div>
+          </div>`;
+      }
+      return "";
+    }
+
+    function render() {
+      const root = document.getElementById("app");
+      let html = "";
+      if (state.route === "login") html = renderLogin();
+      else if (state.route === "modules") html = renderModules();
+      else if (state.route === "launches") html = renderLaunches();
+      else if (state.route === "launch-create") html = renderLaunchCreateOrCopy(false);
+      else if (state.route === "launch-copy") html = renderLaunchCreateOrCopy(true);
+      else if (state.route === "launch-workspace") html = renderWorkspace();
+      else if (state.route === "library") html = renderLibrary();
+      else if (state.route === "assistant") html = renderAssistant();
+      root.innerHTML = html;
+    }
+
+    // Delegated click handler
+    document.addEventListener("click", (e) => {
+      const el = e.target.closest("[data-action]");
+      if (!el) {
+        if (state.openMenuId) { state.openMenuId = null; render(); }
+        return;
+      }
+      if (el.tagName === "A") e.preventDefault();
+      if (el.dataset.stop) e.stopPropagation();
+
+      const act = el.dataset.action;
+      if (act === "go") {
+        setState({ route: el.dataset.route, openMenuId: null, modal: null, overviewEditing: false, formEditing: false, reflectionEditing: false });
+      } else if (act === "toggle-menu") {
+        e.stopPropagation();
+        const id = el.dataset.id;
+        setState({ openMenuId: state.openMenuId === id ? null : id });
+      } else if (act === "set-launches-view") {
+        setState({ launchesView: el.dataset.view, openMenuId: null });
+      } else if (act === "open-launch") {
+        setState({ route: "launch-workspace", activeLaunchId: Number(el.dataset.id), workspaceTab: "overview", overviewEditing: false, formEditing: false, reflectionEditing: false, openMenuId: null });
+      } else if (act === "start-copy") {
+        setState({ route: "launch-copy", activeLaunchId: Number(el.dataset.id), copyTab: "main", openMenuId: null });
+      } else if (act === "set-copy-tab") {
+        setState({ copyTab: el.dataset.tab });
+      } else if (act === "set-create-tab") {
+        setState({ createTab: el.dataset.tab });
+      } else if (act === "toggle-copy-material") {
+        e.preventDefault();
+        const item = state.copyMaterials.find(m => m.id === Number(el.dataset.id));
+        if (item) { item.checked = !item.checked; render(); }
+      } else if (act === "set-ws-tab") {
+        setState({ workspaceTab: el.dataset.tab, openMenuId: null, overviewEditing: false, formEditing: false, reflectionEditing: false, notesFilterOpen: false });
+      } else if (act === "edit-overview") {
+        setState({ workspaceTab: "overview", overviewEditing: true, openMenuId: null });
+      } else if (act === "cancel-overview") {
+        setState({ overviewEditing: false });
+      } else if (act === "set-form-subtab") {
+        setState({ formSubtab: el.dataset.tab, formEditing: false, openMenuId: null });
+      } else if (act === "toggle-form-edit") {
+        setState({ formEditing: el.dataset.val === "1", openMenuId: null });
+      } else if (act === "save-form-edit") {
+        const box = document.getElementById("passportEditForm");
+        if (box) {
+          box.querySelectorAll("[name]").forEach(inp => { state.passport[inp.name] = inp.value; });
+        }
+        const cbox = document.getElementById("conceptEditForm");
+        if (cbox) {
+          cbox.querySelectorAll("[name]").forEach(inp => { state.concept[inp.name] = inp.value; });
+          const outs = Array.from(cbox.querySelectorAll("[data-outcome-idx]")).map(i => i.value.trim()).filter(Boolean);
+          if (outs.length) state.concept.outcomes = outs;
+        }
+        state.formEditing = false;
+        showToast("Изменения формы запуска сохранены (локально)");
+      } else if (act === "add-outcome") {
+        state.concept.outcomes.push("");
+        render();
+      } else if (act === "remove-outcome") {
+        state.concept.outcomes.splice(Number(el.dataset.idx), 1);
+        render();
+      } else if (act === "delete-stage") {
+        state.project.stages = state.project.stages.filter(s => s.id !== Number(el.dataset.id));
+        state.openMenuId = null;
+        showToast("Этап удалён");
+      } else if (act === "delete-section") {
+        state.sections = state.sections.filter(s => s.id !== Number(el.dataset.id));
+        state.openMenuId = null;
+        showToast("Раздел удалён");
+      } else if (act === "delete-material") {
+        const sec = state.sections.find(s => s.id === Number(el.dataset.sec));
+        if (sec) sec.materials = sec.materials.filter(m => m.id !== Number(el.dataset.id));
+        state.openMenuId = null;
+        showToast("Материал удалён");
+      } else if (act === "toggle-notes-filter") {
+        setState({ notesFilterOpen: !state.notesFilterOpen });
+      } else if (act === "set-note-status") {
+        setState({ notesFilterStatus: el.dataset.val });
+      } else if (act === "set-note-prio") {
+        setState({ notesFilterPriority: el.dataset.val });
+      } else if (act === "reset-notes-filter") {
+        setState({ notesFilterStatus: "Все", notesFilterPriority: "Все", notesFilterOpen: false });
+      } else if (act === "select-note") {
+        setState({ selectedNoteId: Number(el.dataset.id) });
+      } else if (act === "delete-note") {
+        state.notes = state.notes.filter(n => n.id !== Number(el.dataset.id));
+        showToast("Заметка удалена");
+      } else if (act === "toggle-refl-edit") {
+        setState({ reflectionEditing: el.dataset.val === "1" });
+      } else if (act === "set-lib-filter") {
+        setState({ libraryFilter: el.dataset.val });
+      } else if (act === "reset-library") {
+        setState({ libraryFilter: "Все", librarySearch: "" });
+      } else if (act === "clear-field") {
+        state[el.dataset.field] = "";
+        render();
+      } else if (act === "open-modal") {
+        setState({ modal: { type: el.dataset.modal, id: el.dataset.id, sec: el.dataset.sec }, openMenuId: null });
+      } else if (act === "close-modal") {
+        setState({ modal: null });
+      } else if (act === "set-upload-tab") {
+        setState({ uploadTab: el.dataset.val });
+      } else if (act === "pick-lib-file") {
+        setState({ selectedLibraryFileId: Number(el.dataset.id) });
+      } else if (act === "confirm-delete-section") {
+        state.sections = state.sections.filter(s => s.id !== Number(el.dataset.id));
+        state.modal = null;
+        showToast("Раздел и его материалы удалены");
+      } else if (act === "confirm-delete-note") {
+        state.notes = state.notes.filter(n => n.id !== Number(el.dataset.id));
+        state.modal = null;
+        showToast("Заметка удалена");
+      } else if (act === "confirm-delete-launch") {
+        state.launches = state.launches.filter(l => l.id !== Number(el.dataset.id));
+        state.modal = null;
+        state.route = "launches";
+        showToast("Запуск удалён");
+      } else if (act === "confirm-delete-file") {
+        state.libraryFiles = state.libraryFiles.filter(f => f.id !== Number(el.dataset.id));
+        state.modal = null;
+        showToast("Файл удалён из библиотеки");
+      } else if (act === "toggle-assistant-module") {
+        setState({ assistantModuleOpen: !state.assistantModuleOpen, assistantScopeOpen: false });
+      } else if (act === "set-assistant-module") {
+        setState({ assistantModule: el.dataset.val, assistantScope: "Все запуски модуля", assistantModuleOpen: false });
+      } else if (act === "toggle-scope") {
+        setState({ assistantScopeOpen: !state.assistantScopeOpen, assistantModuleOpen: false });
+      } else if (act === "set-scope") {
+        setState({ assistantScope: el.dataset.val, assistantScopeOpen: false });
+      } else if (act === "ask-assistant") {
+        state.assistantQuestion = el.dataset.q;
+        state.assistantMode = "searching";
+        state.assistantScopeOpen = false;
+        render();
+        setTimeout(() => { state.assistantMode = "answer"; render(); }, 600);
+      } else if (act === "new-dialog") {
+        setState({ assistantMode: "welcome", assistantScopeOpen: false });
+      } else if (act === "toast") {
+        state.openMenuId = null;
+        showToast(el.dataset.msg);
+      }
+    });
+
+    // Live search inputs & copy draft persistence (preserve focus)
+    document.addEventListener("input", (e) => {
+      if (e.target.dataset.copyField) {
+        state.copyDraft[e.target.dataset.copyField] = e.target.value;
+        return;
+      }
+      const key = e.target.dataset.input;
+      if (!key) return;
+      const pos = e.target.selectionStart;
+      state[key] = e.target.value;
+      render();
+      const next = document.querySelector(`[data-input="${key}"]`);
+      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+    });
+
+    document.addEventListener("change", (e) => {
+      if (e.target.dataset.copyField) {
+        state.copyDraft[e.target.dataset.copyField] = e.target.value;
+      }
+    });
+
+    // Delegated form submissions
+    document.addEventListener("submit", (e) => {
+      const formType = e.target.dataset.form;
+      if (!formType) return;
+      e.preventDefault();
+      const fd = new FormData(e.target);
+
+      if (formType === "login") {
+        setState({ route: "modules" });
+      } else if (formType === "create-launch" || formType === "copy-launch") {
+        const isCopy = formType === "copy-launch";
+        const newId = Math.max(0, ...state.launches.map(l => l.id)) + 1;
+        const src = isCopy ? state.copyDraft : null;
+        const name = (fd.get("name") || (src && src.name) || `Запуск ${newId}`).trim();
+        const st = fd.get("status") || (src && src.status) || "Черновик";
+        const copiedMatsCount = isCopy ? state.copyMaterials.filter(m => m.checked).length : 0;
+        state.launches.unshift({
+          id: newId,
+          name,
+          status: st,
+          badgeCls: st === "В процессе" ? "badge-in-progress-dark" : st === "Завершён" ? "badge-completed" : "badge-draft",
+          semester: fd.get("semester") || (src && src.semester) || "Весна",
+          start: fd.get("start") || (src && src.start) || "01.04.2027",
+          end: fd.get("end") || (src && src.end) || "31.05.2027",
+          participants: Number(fd.get("participants") || (src && src.participants)) || 30,
+          source: isCopy ? activeLaunch().name : null,
+          materialsCount: copiedMatsCount,
+          notesCount: 0,
+          desc: fd.get("desc") || (src && src.desc) || "Новый запуск модуля.",
+          changes: fd.get("changes") || (src && src.changes) || "—",
+          reason: fd.get("reason") || (src && src.reason) || "—"
+        });
+        state.activeLaunchId = newId;
+        state.route = "launches";
+        showToast(isCopy ? `«${name}» успешно создан!` : `«${name}» создан`);
+      } else if (formType === "save-overview") {
+        const l = activeLaunch();
+        l.name = fd.get("name") || l.name;
+        l.participants = Number(fd.get("participants")) || l.participants;
+        l.status = fd.get("status") || l.status;
+        l.badgeCls = l.status === "В процессе" ? "badge-in-progress-dark" : l.status === "Завершён" ? "badge-completed" : "badge-draft";
+        l.start = fd.get("start") || l.start;
+        l.end = fd.get("end") || l.end;
+        l.semester = fd.get("semester") || l.semester;
+        l.desc = fd.get("desc") || "";
+        l.changes = fd.get("changes") || "";
+        l.reason = fd.get("reason") || "";
+        state.overviewEditing = false;
+        showToast("Основные сведения обновлены");
+      } else if (formType === "add-stage") {
+        state.project.stages.push({ id: Date.now(), activity: fd.get("activity") || "Новый этап", result: fd.get("result") || "Результат" });
+        state.modal = null;
+        showToast("Этап добавлен");
+      } else if (formType === "add-section") {
+        state.sections.push({ id: Date.now(), title: fd.get("title") || "Новый раздел", materials: [] });
+        state.modal = null;
+        showToast("Раздел создан");
+      } else if (formType === "add-material") {
+        const sec = state.sections.find(s => s.id === Number(fd.get("secId"))) || state.sections[0];
+        const picked = state.uploadTab === "library" ? (state.libraryFiles.find(f => f.id === state.selectedLibraryFileId) || state.libraryFiles[0]) : null;
+        if (sec) sec.materials.push({ id: Date.now(), title: fd.get("title") || "Новый материал", file: picked ? picked.name : "lab_02_api_task.docx", size: picked ? picked.meta.split("•")[1]?.trim() || "1 МБ" : "640 КБ" });
+        state.modal = null;
+        showToast(state.uploadTab === "library" ? "Материал добавлен из библиотеки" : "Материал загружен");
+      } else if (formType === "save-material") {
+        const oldSec = state.sections.find(s => s.id === Number(e.target.dataset.sec));
+        const newSecId = Number(fd.get("secId"));
+        const matId = Number(e.target.dataset.id);
+        if (oldSec) {
+          const mat = oldSec.materials.find(x => x.id === matId);
+          if (mat) {
+            mat.title = fd.get("title") || mat.title;
+            if (oldSec.id !== newSecId) {
+              oldSec.materials = oldSec.materials.filter(x => x.id !== matId);
+              const targetSec = state.sections.find(s => s.id === newSecId);
+              if (targetSec) targetSec.materials.push(mat);
+            }
+          }
+        }
+        state.modal = null;
+        showToast("Материал обновлён");
+      } else if (formType === "rename-section") {
+        const sec = state.sections.find(s => s.id === Number(e.target.dataset.id));
+        if (sec) sec.title = fd.get("title") || sec.title;
+        state.modal = null;
+        showToast("Раздел переименован");
+      } else if (formType === "create-note") {
+        const nid = Date.now();
+        state.notes.unshift({
+          id: nid,
+          title: fd.get("title") || "Новая заметка",
+          priority: fd.get("priority") || "Высокий",
+          status: fd.get("status") || "В работе",
+          material: fd.get("material") || "Практическое задание №2: REST API",
+          materialFile: "lab_02_api_task.docx",
+          what: fd.get("what") || "—",
+          problem: fd.get("problem") || "—",
+          solution: fd.get("solution") || "—"
+        });
+        state.selectedNoteId = nid;
+        state.modal = null;
+        showToast("Заметка создана");
+      } else if (formType === "save-note") {
+        const n = state.notes.find(x => x.id === Number(e.target.dataset.id));
+        if (n) {
+          n.title = fd.get("title") || n.title;
+          n.priority = fd.get("priority") || n.priority;
+          n.status = fd.get("status") || n.status;
+          n.material = fd.get("material") || n.material;
+          n.what = fd.get("what") || "";
+          n.problem = fd.get("problem") || "";
+          n.solution = fd.get("solution") || "";
+        }
+        state.modal = null;
+        showToast("Заметка обновлена");
+      } else if (formType === "save-reflection") {
+        state.reflection = {
+          well: fd.get("well") || "",
+          problems: fd.get("problems") || "",
+          materials: fd.get("materials") || "",
+          keep: fd.get("keep") || ""
+        };
+        state.reflectionEditing = false;
+        showToast("Рефлексия сохранена");
+      } else if (formType === "ask-assistant") {
+        const q = (fd.get("q") || "").trim() || "Какие требования к защите MVP и какие были трудности?";
+        state.assistantQuestion = q;
+        state.assistantMode = "searching";
+        state.assistantScopeOpen = false;
+        render();
+        setTimeout(() => { state.assistantMode = "answer"; render(); }, 600);
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>

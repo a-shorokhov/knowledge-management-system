@@ -1,5 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 
+import addIcon from '../../assets/icon-add.svg';
+import editIcon from '../../assets/icon-edit.svg';
+import fileIcon from '../../assets/icon-file.svg';
+import filterIcon from '../../assets/icon-filter.svg';
+import trashIcon from '../../assets/icon-trash-dark.svg';
 import { useAppDispatch } from '../../hooks';
 import {
   kmsApi,
@@ -18,20 +23,31 @@ import {
 import { normalizeApiError } from '../../utils/errors';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { useLaunchWorkspace } from '../LaunchWorkspace';
-import { ResourceActions } from '../ResourceActions';
 import { StatusNotice } from '../StatusNotice';
-import { Button, SelectField, TextAreaField, TextField } from '../ui';
 import {
   NOTE_PRIORITY_LABELS,
-  NOTE_PRIORITY_OPTIONS,
   NOTE_STATUS_LABELS,
-  NOTE_STATUS_OPTIONS,
   sortByPosition,
 } from './contentLabels';
 import { WorkspaceDialog } from './WorkspaceDialog';
-import styles from './WorkspaceContent.module.scss';
+import styles from './NotesWorkspace.module.scss';
 
 type NoteFormState = { mode: 'create' } | { mode: 'edit'; note: NoteResponse };
+
+const PRIORITY_ORDER: ReadonlyArray<NoteResponse['priority']> = ['high', 'medium', 'low'];
+const STATUS_ORDER: ReadonlyArray<NoteResponse['status']> = ['open', 'in_progress', 'done'];
+
+const PRIORITY_BADGE_CLASS: Record<NoteResponse['priority'], string | undefined> = {
+  high: styles.badgePriorityHigh,
+  medium: styles.badgePriorityMedium,
+  low: styles.badgePriorityLow,
+};
+
+const STATUS_BADGE_CLASS: Record<NoteResponse['status'], string | undefined> = {
+  open: styles.badgeStatusOpen,
+  in_progress: styles.badgeStatusProgress,
+  done: styles.badgeStatusDone,
+};
 
 function createNoteFallback(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[data-testid="create-note"]');
@@ -47,6 +63,16 @@ interface NoteFormDialogProps {
 
 function NoteFormDialog({ state, launchId, materials, onClose, fallbackFocus }: NoteFormDialogProps) {
   const dispatch = useAppDispatch();
+  const idBase = useId();
+  const titleId = `${idBase}-title`;
+  const titleErrorId = `${idBase}-title-error`;
+  const contentId = `${idBase}-content`;
+  const contentErrorId = `${idBase}-content-error`;
+  const problemId = `${idBase}-problem`;
+  const solutionId = `${idBase}-solution`;
+  const priorityId = `${idBase}-priority`;
+  const statusId = `${idBase}-status`;
+  const materialIdField = `${idBase}-material`;
   const editing = state.mode === 'edit' ? state.note : null;
   const initialMaterialValue =
     editing && editing.material_id !== null && materials.some((material) => material.id === editing.material_id)
@@ -187,11 +213,6 @@ function NoteFormDialog({ state, launchId, materials, onClose, fallbackFocus }: 
     onClose();
   }
 
-  const materialOptions = materials.map((material) => ({
-    value: String(material.id),
-    label: material.title,
-  }));
-
   return (
     <WorkspaceDialog
       title={editing ? 'Редактировать заметку' : 'Создать заметку'}
@@ -199,81 +220,178 @@ function NoteFormDialog({ state, launchId, materials, onClose, fallbackFocus }: 
       onClose={handleClose}
       fallbackFocus={fallbackFocus}
       focusInvalidToken={invalidAttempt > 0 ? invalidAttempt : formError}
+      wide
     >
       <form className={styles.form} onSubmit={(event) => void handleSubmit(event)} noValidate>
-        <TextField
-          label="Заголовок"
-          name="noteTitle"
-          value={title}
-          onChange={(event) => {
-            setTitle(event.target.value);
-            setErrors((previous) => ({ ...previous, title: undefined }));
-          }}
-          error={errors.title}
-          required
-        />
-        <div className={styles.formGrid}>
-          <SelectField
-            label="Приоритет"
-            name="priority"
-            options={NOTE_PRIORITY_OPTIONS}
-            value={priority}
-            onChange={(event) => setPriority(event.target.value as NoteResponse['priority'])}
-          />
-          <SelectField
-            label="Статус"
-            name="status"
-            options={NOTE_STATUS_OPTIONS}
-            value={status}
-            onChange={(event) => setStatus(event.target.value as NoteResponse['status'])}
-          />
+        <div className={styles.field}>
+          <label className={styles.fieldLabel} htmlFor={titleId}>
+            Заголовок
+          </label>
+          <div
+            className={
+              errors.title ? `${styles.inputBox} ${styles.invalidControl}` : styles.inputBox
+            }
+          >
+            <input
+              id={titleId}
+              name="noteTitle"
+              type="text"
+              className={styles.input}
+              value={title}
+              placeholder="Введите заголовок..."
+              required
+              aria-invalid={errors.title ? true : undefined}
+              aria-describedby={errors.title ? titleErrorId : undefined}
+              onChange={(event) => {
+                setTitle(event.target.value);
+                setErrors((previous) => ({ ...previous, title: undefined }));
+              }}
+            />
+          </div>
+          {errors.title ? (
+            <p id={titleErrorId} className={styles.fieldError} role="alert">
+              {errors.title}
+            </p>
+          ) : null}
         </div>
-        <SelectField
-          label="Материал"
-          name="materialId"
-          options={materialOptions}
-          placeholder="Без материала"
-          value={materialId}
-          onChange={(event) => setMaterialId(event.target.value)}
-        />
-        <TextAreaField
-          label="Содержание"
-          name="content"
-          rows={3}
-          value={content}
-          onChange={(event) => {
-            setContent(event.target.value);
-            setErrors((previous) => ({ ...previous, content: undefined }));
-          }}
-          error={errors.content}
-          required
-        />
-        <TextAreaField
-          label="Проблема"
-          name="problem"
-          rows={2}
-          value={problem}
-          onChange={(event) => setProblem(event.target.value)}
-        />
-        <TextAreaField
-          label="Предлагаемое решение"
-          name="solution"
-          rows={2}
-          value={solution}
-          onChange={(event) => setSolution(event.target.value)}
-        />
+
+        <div className={styles.twoColRow}>
+          <div className={styles.field}>
+            <label className={styles.fieldLabel} htmlFor={priorityId}>
+              Приоритет
+            </label>
+            <select
+              id={priorityId}
+              name="priority"
+              className={styles.selectBox}
+              value={priority}
+              onChange={(event) =>
+                setPriority(event.target.value as NoteResponse['priority'])
+              }
+            >
+              {PRIORITY_ORDER.map((value) => (
+                <option key={value} value={value}>
+                  {NOTE_PRIORITY_LABELS[value]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className={styles.field}>
+            <label className={styles.fieldLabel} htmlFor={statusId}>
+              Статус
+            </label>
+            <select
+              id={statusId}
+              name="status"
+              className={styles.selectBox}
+              value={status}
+              onChange={(event) =>
+                setStatus(event.target.value as NoteResponse['status'])
+              }
+            >
+              {STATUS_ORDER.map((value) => (
+                <option key={value} value={value}>
+                  {NOTE_STATUS_LABELS[value]}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className={styles.field}>
+          <label className={styles.fieldLabel} htmlFor={materialIdField}>
+            Материал
+          </label>
+          <select
+            id={materialIdField}
+            name="materialId"
+            className={styles.selectBox}
+            value={materialId}
+            onChange={(event) => setMaterialId(event.target.value)}
+          >
+            <option value="">Без материала</option>
+            {materials.map((material) => (
+              <option key={material.id} value={String(material.id)}>
+                {material.title}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className={styles.field}>
+          <label className={styles.fieldLabel} htmlFor={contentId}>
+            Что произошло
+          </label>
+          <textarea
+            id={contentId}
+            name="content"
+            rows={2}
+            className={
+              errors.content ? `${styles.textarea} ${styles.invalidControl}` : styles.textarea
+            }
+            value={content}
+            required
+            aria-invalid={errors.content ? true : undefined}
+            aria-describedby={errors.content ? contentErrorId : undefined}
+            onChange={(event) => {
+              setContent(event.target.value);
+              setErrors((previous) => ({ ...previous, content: undefined }));
+            }}
+          />
+          {errors.content ? (
+            <p id={contentErrorId} className={styles.fieldError} role="alert">
+              {errors.content}
+            </p>
+          ) : null}
+        </div>
+
+        <div className={styles.twoColRow}>
+          <div className={styles.field}>
+            <label className={styles.fieldLabel} htmlFor={problemId}>
+              Проблема
+            </label>
+            <textarea
+              id={problemId}
+              name="problem"
+              rows={3}
+              className={styles.textarea}
+              value={problem}
+              onChange={(event) => setProblem(event.target.value)}
+            />
+          </div>
+          <div className={styles.field}>
+            <label className={styles.fieldLabel} htmlFor={solutionId}>
+              Предлагаемое решение
+            </label>
+            <textarea
+              id={solutionId}
+              name="solution"
+              rows={3}
+              className={styles.textarea}
+              value={solution}
+              onChange={(event) => setSolution(event.target.value)}
+            />
+          </div>
+        </div>
+
         {formError ? (
           <p className={styles.formError} role="alert">
             {formError}
           </p>
         ) : null}
-        <div className={styles.actions}>
-          <Button variant="ghost" onClick={handleClose} disabled={submitting}>
+
+        <div className={styles.modalFooter}>
+          <button
+            type="button"
+            className={`${styles.btn} ${styles.btnGhost}`}
+            onClick={handleClose}
+            disabled={submitting}
+          >
             Отмена
-          </Button>
-          <Button type="submit" disabled={submitting}>
-            {editing ? 'Сохранить' : 'Создать'}
-          </Button>
+          </button>
+          <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`} disabled={submitting}>
+            Сохранить
+          </button>
         </div>
       </form>
     </WorkspaceDialog>
@@ -362,7 +480,7 @@ function linkedSection(
   return sections.find((section) => section.id === note.section_id) ?? null;
 }
 
-/** Screens 20–25: notes list/detail, editor dialog, filters and safe link handling. */
+/** Screens 21–25: notes list/detail, editor dialog, filters and safe link handling. */
 export function NotesWorkspace() {
   const { launch } = useLaunchWorkspace();
   const launchId = launch.id;
@@ -380,7 +498,6 @@ export function NotesWorkspace() {
   const materials = sortByPosition(Object.values(materialsQuery.data ?? {}));
   const sections = sortByPosition(Object.values(sectionsQuery.data ?? {}));
   const notesError = notesQuery.error ? normalizeApiError(notesQuery.error) : null;
-  const hasFilters = statusFilter !== '' || priorityFilter !== '';
   const visibleNotes = notes.filter(
     (note) =>
       (statusFilter === '' || note.status === statusFilter) &&
@@ -417,14 +534,23 @@ export function NotesWorkspace() {
     setPriorityFilter('');
   }
 
+  function closeFilters() {
+    setFiltersOpen(false);
+    document.querySelector<HTMLElement>('[data-testid="notes-filters-toggle"]')?.focus();
+  }
+
+  function resetAndCloseFilters() {
+    resetFilters();
+    closeFilters();
+  }
+
+  const hasVisibleNotes = visibleNotes.length > 0;
+  const selectedMaterial = selectedNote ? linkedMaterial(selectedNote, materials) : null;
+  const selectedSection = selectedNote ? linkedSection(selectedNote, sections) : null;
+
   return (
     <div className={styles.page} data-testid="launch-notes-page">
-      <div className={styles.pageHeader}>
-        <h2 className={styles.pageTitle}>Заметки</h2>
-        <Button data-testid="create-note" onClick={() => setNoteDialog({ mode: 'create' })}>
-          Новая заметка<span className="visually-hidden"> — Создать заметку</span>
-        </Button>
-      </div>
+      <h2 className="visually-hidden">Заметки</h2>
 
       {notesQuery.isLoading ? <StatusNotice title="Загрузка заметок…" /> : null}
 
@@ -442,215 +568,281 @@ export function NotesWorkspace() {
 
       {notesQuery.data !== undefined ? (
         <>
-          <div className={styles.filterBar}>
-            <div className={styles.toolbarGroup}>
-              <span className={styles.meta}>Всего: {notes.length}</span>
-              {hasFilters ? <span className={styles.meta}>Показано: {visibleNotes.length}</span> : null}
-            </div>
-            <div className={styles.filterSelect}>
-              <SelectField
-                label="Статус"
-                name="statusFilter"
-                options={NOTE_STATUS_OPTIONS}
-                placeholder="Все статусы"
-                value={statusFilter}
-                onChange={(event) =>
-                  setStatusFilter(event.target.value as '' | NoteResponse['status'])
-                }
-              />
-            </div>
-            <div className={styles.filterSelect}>
-              <SelectField
-                label="Приоритет"
-                name="priorityFilter"
-                options={NOTE_PRIORITY_OPTIONS}
-                placeholder="Все приоритеты"
-                value={priorityFilter}
-                onChange={(event) =>
-                  setPriorityFilter(event.target.value as '' | NoteResponse['priority'])
-                }
-              />
-            </div>
-            <div className={styles.toolbarGroup}>
-              <Button
-                variant="secondary"
-                data-testid="notes-filters-toggle"
-                aria-expanded={filtersOpen}
-                onClick={() => setFiltersOpen((open) => !open)}
-              >
-                Фильтры
-              </Button>
-              {hasFilters ? (
-                <Button variant="ghost" onClick={resetFilters}>
-                  Сбросить фильтры
-                </Button>
-              ) : null}
-            </div>
-          </div>
-
-          {filtersOpen ? (
-            <div className={styles.filterPanel} role="group" aria-label="Фильтры заметок">
-              <div className={styles.filterGroup}>
-                <p className={styles.filterGroupLabel}>Статус</p>
-                {(Object.entries(NOTE_STATUS_LABELS) as Array<[NoteResponse['status'], string]>).map(
-                  ([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      className={styles.filterChip}
-                      aria-pressed={statusFilter === value}
-                      onClick={() => setStatusFilter(value)}
-                    >
-                      {label}
-                    </button>
-                  ),
-                )}
-              </div>
-              <div className={styles.filterGroup}>
-                <p className={styles.filterGroupLabel}>Приоритет</p>
-                {(Object.entries(NOTE_PRIORITY_LABELS) as Array<[NoteResponse['priority'], string]>).map(
-                  ([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      className={styles.filterChip}
-                      aria-pressed={priorityFilter === value}
-                      onClick={() => setPriorityFilter(value)}
-                    >
-                      {label}
-                    </button>
-                  ),
-                )}
-              </div>
-              <div className={styles.actions}>
-                <Button
-                  variant="secondary"
+          <div className={styles.toolbarRow}>
+            {(() => {
+              const filterButton = (
+                <button
+                  type="button"
+                  className={`${styles.btn} ${styles.btnSecondary}`}
+                  data-testid="notes-filters-toggle"
+                  aria-expanded={notes.length === 0 ? undefined : filtersOpen}
                   onClick={() => {
-                    setFiltersOpen(false);
-                    document
-                      .querySelector<HTMLElement>('[data-testid="notes-filters-toggle"]')
-                      ?.focus();
+                    if (notes.length > 0) {
+                      setFiltersOpen((open) => !open);
+                    }
                   }}
                 >
-                  Применить
-                </Button>
-              </div>
-            </div>
-          ) : null}
+                  <img src={filterIcon} alt="" />
+                  <span>Фильтры</span>
+                </button>
+              );
+
+              if (notes.length === 0) {
+                return filterButton;
+              }
+
+              return (
+                <div className={styles.filterAnchor}>
+                  {filterButton}
+                  {filtersOpen ? (
+                    <div className={styles.filterPopover}>
+                  <div>
+                    <div className={styles.filterGroupLabel}>Статус</div>
+                    <div className={styles.filterChips}>
+                      <button
+                        type="button"
+                        className={
+                          statusFilter === ''
+                            ? `${styles.filterChip} ${styles.filterChipActive}`
+                            : styles.filterChip
+                        }
+                        aria-pressed={statusFilter === ''}
+                        onClick={() => setStatusFilter('')}
+                      >
+                        Все
+                      </button>
+                      {STATUS_ORDER.map((value) => (
+                        <button
+                          key={value}
+                          type="button"
+                          className={
+                            statusFilter === value
+                              ? `${styles.filterChip} ${styles.filterChipActive}`
+                              : styles.filterChip
+                          }
+                          aria-pressed={statusFilter === value}
+                          onClick={() => setStatusFilter(value)}
+                        >
+                          {NOTE_STATUS_LABELS[value]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <div className={styles.filterGroupLabel}>Приоритет</div>
+                    <div className={styles.filterChips}>
+                      <button
+                        type="button"
+                        className={
+                          priorityFilter === ''
+                            ? `${styles.filterChip} ${styles.filterChipActive}`
+                            : styles.filterChip
+                        }
+                        aria-pressed={priorityFilter === ''}
+                        onClick={() => setPriorityFilter('')}
+                      >
+                        Все
+                      </button>
+                      {PRIORITY_ORDER.map((value) => (
+                        <button
+                          key={value}
+                          type="button"
+                          className={
+                            priorityFilter === value
+                              ? `${styles.filterChip} ${styles.filterChipActive}`
+                              : styles.filterChip
+                          }
+                          aria-pressed={priorityFilter === value}
+                          onClick={() => setPriorityFilter(value)}
+                        >
+                          {NOTE_PRIORITY_LABELS[value]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className={styles.filterPopoverFooter}>
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.btnGhost} ${styles.btnSm}`}
+                      onClick={resetAndCloseFilters}
+                    >
+                      Сбросить
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.btnPrimary} ${styles.btnSm}`}
+                      onClick={closeFilters}
+                    >
+                      Применить
+                    </button>
+                  </div>
+                </div>
+                  ) : null}
+                </div>
+              );
+            })()}
+
+            <button
+              type="button"
+              className={`${styles.btn} ${styles.btnPrimary}`}
+              data-testid="create-note"
+              onClick={() => setNoteDialog({ mode: 'create' })}
+            >
+              <img src={addIcon} alt="" />
+              <span>Новая заметка</span>
+            </button>
+          </div>
 
           {notes.length === 0 ? (
-            <div className={styles.emptyState}>
-              <p className={styles.emptyText}>Пока нет заметок. Создайте первую заметку запуска.</p>
-            </div>
-          ) : visibleNotes.length === 0 ? (
-            <div className={styles.emptyState}>
-              <p className={styles.emptyText}>Ничего не найдено по выбранным фильтрам.</p>
-            </div>
+            <section className={styles.emptyStateBox}>
+              <div className={styles.emptyStateIcon}>
+                <img src={editIcon} alt="" />
+              </div>
+              <h2 className={styles.emptyStateTitle}>Заметок пока нет</h2>
+              <p className={styles.emptyStateDesc}>
+                Фиксируйте наблюдения по ходу запуска, сложности студентов и идеи для доработки
+                материалов.
+              </p>
+              <button
+                type="button"
+                className={`${styles.btn} ${styles.btnPrimary}`}
+                onClick={() => setNoteDialog({ mode: 'create' })}
+              >
+                <img src={addIcon} alt="" />
+                <span>Новая заметка</span>
+              </button>
+            </section>
+          ) : !hasVisibleNotes ? (
+            <section className={styles.emptyStateBox}>
+              <div className={styles.emptyStateIcon}>
+                <img src={filterIcon} alt="" />
+              </div>
+              <h2 className={styles.emptyStateTitle}>По фильтрам ничего не найдено</h2>
+              <p className={styles.emptyStateDesc}>
+                Нет заметок, подходящих под выбранные статус и приоритет. Попробуйте изменить
+                условия или сбросить фильтры.
+              </p>
+              <button
+                type="button"
+                className={`${styles.btn} ${styles.btnSecondary}`}
+                onClick={resetFilters}
+              >
+                Сбросить фильтры
+              </button>
+            </section>
           ) : (
-            <ul className={styles.noteList}>
-              {visibleNotes.map((note) => {
-                const material = linkedMaterial(note, materials);
-                const section = linkedSection(note, sections);
+            <div className={styles.notesSplit}>
+              <div className={styles.notesList}>
+                {visibleNotes.map((note) => {
+                  const material = linkedMaterial(note, materials);
+                  const selected = selectedNoteId === note.id;
 
-                return (
-                  <li key={note.id} className={styles.noteItem} data-testid={`note-row-${String(note.id)}`}>
-                    <div className={styles.rowBody}>
+                  return (
+                    <article
+                      key={note.id}
+                      className={
+                        selected
+                          ? `${styles.noteListCard} ${styles.noteListCardSelected}`
+                          : styles.noteListCard
+                      }
+                      data-testid={`note-row-${String(note.id)}`}
+                      onClick={() => setSelectedNoteId(note.id)}
+                    >
+                      <div className={styles.noteListTop}>
+                        <h3
+                          className={styles.noteListTitle}
+                          role="button"
+                          tabIndex={0}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setSelectedNoteId(note.id);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              setSelectedNoteId(note.id);
+                            }
+                          }}
+                        >
+                          {note.title}
+                        </h3>
+                        <span className={`${styles.badge} ${PRIORITY_BADGE_CLASS[note.priority] ?? ''}`}>
+                          {NOTE_PRIORITY_LABELS[note.priority]}
+                        </span>
+                      </div>
+                      <div className={styles.noteListBottom}>
+                        <span className={`${styles.badge} ${STATUS_BADGE_CLASS[note.status] ?? ''}`}>
+                          {NOTE_STATUS_LABELS[note.status]}
+                        </span>
+                        {material ? (
+                          <span className={styles.noteListRef}>{material.title}</span>
+                        ) : null}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+
+              {selectedNote ? (
+                <section className={styles.panelCard}>
+                  <div className={styles.panelHeader}>
+                    <h2 className={styles.panelTitle}>{selectedNote.title}</h2>
+                    <div className={styles.panelActions}>
                       <button
                         type="button"
-                        className={styles.titleButton}
-                        onClick={() => setSelectedNoteId(note.id)}
+                        className={`${styles.btn} ${styles.btnSecondary} ${styles.btnSm}`}
+                        onClick={() => setNoteDialog({ mode: 'edit', note: selectedNote })}
                       >
-                        {note.title}
+                        <img src={editIcon} alt="" />
+                        <span>Редактировать</span>
                       </button>
-                      {note.problem_or_practice ? (
-                        <div>
-                          <span className={styles.meta}>Проблема</span>
-                          <p className={styles.rowText}>{note.problem_or_practice}</p>
-                        </div>
-                      ) : null}
-                      {note.proposed_solution ? (
-                        <div>
-                          <span className={styles.meta}>Предлагаемое решение</span>
-                          <p className={styles.rowText}>{note.proposed_solution}</p>
-                        </div>
-                      ) : null}
-                      <p className={styles.meta}>
-                        <span>{NOTE_PRIORITY_LABELS[note.priority]}</span>
-                        <span>{NOTE_STATUS_LABELS[note.status]}</span>
-                        {material ? <span>{material.title}</span> : null}
-                        {section ? <span>{section.title}</span> : null}
+                      <button
+                        type="button"
+                        className={styles.iconBtnBordered}
+                        aria-label="Удалить заметку"
+                        onClick={() => setDeleteTarget(selectedNote)}
+                      >
+                        <img src={trashIcon} alt="" />
+                      </button>
+                    </div>
+                  </div>
+                  {selectedMaterial ? (
+                    <div className={styles.noteDetailRef}>
+                      <img src={fileIcon} alt="" />
+                      <span>
+                        {selectedMaterial.title} ({selectedMaterial.file.original_filename})
+                      </span>
+                    </div>
+                  ) : selectedSection ? (
+                    <div className={styles.noteDetailRef}>
+                      <img src={fileIcon} alt="" />
+                      <span>{selectedSection.title}</span>
+                    </div>
+                  ) : null}
+                  <div className={styles.panelDivider} />
+                  <div className={styles.infoStack}>
+                    <div>
+                      <div className={styles.infoFieldLabel}>Что произошло</div>
+                      <p className={styles.infoFieldValue}>{selectedNote.content}</p>
+                    </div>
+                    <div>
+                      <div className={styles.infoFieldLabel}>Проблема</div>
+                      <p className={styles.infoFieldValue}>
+                        {selectedNote.problem_or_practice ?? '—'}
                       </p>
                     </div>
-                    <ResourceActions
-                      triggerLabel={`Меню заметки ${note.title}`}
-                      testId={`note-menu-${String(note.id)}`}
-                    >
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className={styles.menuItem}
-                        onClick={() => setNoteDialog({ mode: 'edit', note })}
-                      >
-                        Редактировать
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className={styles.menuItemDanger}
-                        onClick={() => setDeleteTarget(note)}
-                      >
-                        Удалить заметку
-                      </button>
-                    </ResourceActions>
-                  </li>
-                );
-              })}
-            </ul>
+                    <div>
+                      <div className={styles.infoFieldLabel}>Предлагаемое решение</div>
+                      <p className={styles.infoFieldValue}>
+                        {selectedNote.proposed_solution ?? '—'}
+                      </p>
+                    </div>
+                  </div>
+                </section>
+              ) : null}
+            </div>
           )}
         </>
-      ) : null}
-
-      {selectedNote ? (
-        <section className={styles.detailPanel} aria-label="Просмотр заметки">
-          <div className={styles.detailHeader}>
-            <h3 className={styles.detailTitle}>Заметка: {selectedNote.title}</h3>
-            <div className={styles.detailActions}>
-              <Button
-                variant="secondary"
-                onClick={() => setNoteDialog({ mode: 'edit', note: selectedNote })}
-              >
-                Редактировать
-              </Button>
-              <Button variant="ghost" onClick={() => setDeleteTarget(selectedNote)}>
-                Удалить заметку
-              </Button>
-            </div>
-          </div>
-          <dl className={styles.detailFields}>
-            <dt>Содержание</dt>
-            <dd>{selectedNote.content}</dd>
-            <dt>Проблема</dt>
-            <dd>{selectedNote.problem_or_practice ?? '—'}</dd>
-            <dt>Предлагаемое решение</dt>
-            <dd>{selectedNote.proposed_solution ?? '—'}</dd>
-            <dt>Приоритет</dt>
-            <dd>{NOTE_PRIORITY_LABELS[selectedNote.priority]}</dd>
-            <dt>Статус</dt>
-            <dd>{NOTE_STATUS_LABELS[selectedNote.status]}</dd>
-            {linkedMaterial(selectedNote, materials) ? (
-              <>
-                <dt>Материал</dt>
-                <dd>{linkedMaterial(selectedNote, materials)?.title}</dd>
-              </>
-            ) : null}
-            {linkedSection(selectedNote, sections) ? (
-              <>
-                <dt>Раздел</dt>
-                <dd>{linkedSection(selectedNote, sections)?.title}</dd>
-              </>
-            ) : null}
-          </dl>
-        </section>
       ) : null}
 
       {noteDialog ? (
@@ -659,14 +851,7 @@ export function NotesWorkspace() {
           launchId={launchId}
           materials={materials}
           onClose={() => setNoteDialog(null)}
-          fallbackFocus={
-            noteDialog.mode === 'edit'
-              ? () =>
-                  document.querySelector<HTMLElement>(
-                    `[data-testid="note-menu-${String(noteDialog.note.id)}"]`,
-                  ) ?? createNoteFallback()
-              : createNoteFallback
-          }
+          fallbackFocus={createNoteFallback}
         />
       ) : null}
 
@@ -675,12 +860,7 @@ export function NotesWorkspace() {
           note={deleteTarget}
           launchId={launchId}
           onClose={() => setDeleteTarget(null)}
-          fallbackFocus={
-            () =>
-              document.querySelector<HTMLElement>(
-                `[data-testid="note-menu-${String(deleteTarget.id)}"]`,
-              ) ?? createNoteFallback()
-          }
+          fallbackFocus={createNoteFallback}
         />
       ) : null}
     </div>

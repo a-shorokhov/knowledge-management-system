@@ -718,35 +718,43 @@ export function fieldValue(label: string): string {
   return field(label).value;
 }
 
+export type Season = 'spring' | 'autumn';
+
+export const SEASON_LABELS: Record<Season, string> = {
+  spring: 'Весна',
+  autumn: 'Осень',
+};
+
 export interface SeasonChoice {
+  /** Canonical value submitted to the API. */
   value: string;
+  season: Season;
   year: string;
+  label: string;
 }
 
-/** Semester options the wizard actually offers, read from the rendered select. */
-export function seasonChoices(): SeasonChoice[] {
-  const select = field(SEMESTER_LABEL) as HTMLSelectElement;
-
-  return Array.from(select.options)
-    .map((option) => ({ value: option.value, label: (option.textContent ?? '').trim() }))
-    .filter(
-      (option) =>
-        /^(spring|autumn)-\d{4}$/.test(option.value) && /^(Весна|Осень) \d{4}$/.test(option.label),
-    )
-    .map((option) => ({ value: option.value, year: option.value.split('-')[1] ?? '' }));
+/** Default independent season + year pair used when a test only needs a valid draft. */
+export function seasonChoice(preferredYear: number = 2026, season: Season = 'spring'): SeasonChoice {
+  return {
+    value: `${season}-${String(preferredYear)}`,
+    season,
+    year: String(preferredYear),
+    label: `${String(preferredYear)} ${SEASON_LABELS[season]}`,
+  };
 }
 
-/** Prefers the source year, then the first offered season code. */
-export function seasonChoice(preferredYear: number = 2026): SeasonChoice {
-  const choices = seasonChoices();
-  const preferred = choices.find((choice) => choice.year === String(preferredYear));
-
-  return preferred ?? choices[0] ?? { value: 'spring-2026', year: '2026' };
+/** Chooses the independent year and season controls through the rendered UI. */
+export async function selectSeasonChoice(user: UserEvent, choice: SeasonChoice): Promise<void> {
+  await user.selectOptions(field(SEMESTER_LABEL), choice.season);
+  await user.clear(field(YEAR_LABEL));
+  await user.type(field(YEAR_LABEL), choice.year);
 }
 
 export interface DraftFieldInput {
   title?: string;
   semester?: string;
+  season?: Season;
+  year?: string;
   startsOn?: string;
   endsOn?: string;
 }
@@ -763,8 +771,23 @@ export interface FilledDraft {
 
 /** Fills step 07 through the user-facing controls only and reports the draft values. */
 export async function fillCopyFields(user: UserEvent, values: DraftFieldInput = {}): Promise<FilledDraft> {
+  const fallback = seasonChoice();
+  let season: Season = values.season ?? fallback.season;
+  let year = values.year ?? fallback.year;
+
+  if (values.semester) {
+    const match = /^(spring|autumn)-(\d{4})$/.exec(values.semester);
+
+    if (match) {
+      season = match[1] as Season;
+      year = match[2] ?? year;
+    }
+  }
+
   await user.type(field(TITLE_LABEL), values.title ?? DRAFT_TITLE);
-  await user.selectOptions(field(SEMESTER_LABEL), values.semester ?? seasonChoice().value);
+  await user.selectOptions(field(SEMESTER_LABEL), season);
+  await user.clear(field(YEAR_LABEL));
+  await user.type(field(YEAR_LABEL), year);
 
   if (values.startsOn) {
     setFieldValue(STARTS_LABEL, values.startsOn);
@@ -774,7 +797,10 @@ export async function fillCopyFields(user: UserEvent, values: DraftFieldInput = 
     setFieldValue(ENDS_LABEL, values.endsOn);
   }
 
-  return { semester: fieldValue(SEMESTER_LABEL), year: fieldValue(YEAR_LABEL) };
+  return {
+    semester: `${fieldValue(SEMESTER_LABEL)}-${fieldValue(YEAR_LABEL)}`,
+    year: fieldValue(YEAR_LABEL),
+  };
 }
 
 /** Advances from step 07 to step 08 through the wizard's own submit button. */

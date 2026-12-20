@@ -292,6 +292,12 @@ test('core_workspace_at_360px_has_no_page_overflow_and_keeps_controls_reachable'
   await expectContainedHorizontalScrollers(page);
   await expectLabelledNavigation(page);
   await workspaceTabControl(page, /Проект/).click();
+  const editModeButton = page
+    .getByRole('button', { name: /^Редактировать$/ })
+    .or(page.getByRole('link', { name: /^Редактировать$/ }))
+    .first();
+  await expect(editModeButton).toBeVisible();
+  await editModeButton.click();
   const addStage = page
     .getByRole('button', { name: /^(Этап|Добавить этап)$/ })
     .or(page.getByRole('link', { name: /^(Этап|Добавить этап)$/ }))

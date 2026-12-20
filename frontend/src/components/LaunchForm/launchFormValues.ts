@@ -7,7 +7,13 @@ import type {
 import type { LaunchStatus } from '../../redux/slices/copyWizardSlice';
 import { isDateOnly } from '../../utils/date';
 import type { NormalizedApiError } from '../../utils/errors';
-import { semesterYear } from '../../utils/launch';
+import {
+  LAUNCH_SEASON_LABELS,
+  composeSemester,
+  seasonFromSemester,
+  semesterYear,
+  type LaunchSeason,
+} from '../../utils/launch';
 import type { SelectOption } from '../ui';
 
 /** Every control the shared create/edit/copy form owns. */
@@ -42,39 +48,36 @@ export const EMPTY_LAUNCH_FORM_VALUES: LaunchFormValues = {
 
 const SEASONAL_SEMESTER_PATTERN = /^(spring|autumn)-\d{4}$/;
 
-/**
- * Canonical «Весна YYYY» / «Осень YYYY» choices backed by `spring-YYYY` /
- * `autumn-YYYY`. Years are derived from the runtime reference year without a
- * hard-coded one; an existing canonical semester/year can be included too.
- */
-export function semesterOptions(
-  referenceYear: number = new Date().getFullYear(),
-  includeSemester?: string | null,
-): SelectOption[] {
-  const years = new Set<number>();
+/** The season selector always offers just these two choices; year is separate. */
+export function seasonOptions(year: string): SelectOption[] {
+  const prefix = /^\d{4}$/.test(year) ? `${year} ` : '';
 
-  for (let year = referenceYear - 2; year <= referenceYear + 2; year += 1) {
-    if (year >= 1000 && year <= 9999) {
-      years.add(year);
-    }
+  return (['spring', 'autumn'] as const).map((season) => ({
+    value: season,
+    label: `${prefix}${LAUNCH_SEASON_LABELS[season]}`,
+  }));
+}
+
+export function selectedSeason(semester: string): LaunchSeason | '' {
+  return seasonFromSemester(semester) ?? '';
+}
+
+export function nextSemesterForYear(semester: string, year: string): string {
+  const season = seasonFromSemester(semester);
+
+  return season === null ? semester : composeSemester(season, year);
+}
+
+export function nextSemesterForSeason(
+  semester: string,
+  season: string,
+  year: string,
+): string {
+  if (season !== 'spring' && season !== 'autumn') {
+    return semester;
   }
 
-  if (includeSemester) {
-    const included = semesterYear(includeSemester);
-
-    if (included !== null) {
-      years.add(included);
-    }
-  }
-
-  const options: SelectOption[] = [];
-
-  for (const year of [...years].sort((left, right) => left - right)) {
-    options.push({ value: `spring-${String(year)}`, label: `Весна ${String(year)}` });
-    options.push({ value: `autumn-${String(year)}`, label: `Осень ${String(year)}` });
-  }
-
-  return options;
+  return composeSemester(season, year);
 }
 
 export function isCanonicalSemester(semester: string): boolean {
@@ -129,12 +132,10 @@ export function validateLaunchForm(values: LaunchFormValues): LaunchFormErrors |
     errors.title = `Название не должно превышать ${String(TITLE_MAX_LENGTH)} символов`;
   }
 
-  if (values.semester.trim() === '') {
+  const season = seasonFromSemester(values.semester);
+
+  if (season === null) {
     errors.semester = 'Выберите семестр';
-  } else if (!SEASONAL_SEMESTER_PATTERN.test(values.semester)) {
-    errors.semester = 'Выберите семестр из списка';
-  } else if (semesterYear(values.semester) === null) {
-    errors.semester = 'Год семестра должен быть от 1000 до 9999';
   }
 
   const year = Number(values.year);
@@ -143,12 +144,8 @@ export function validateLaunchForm(values: LaunchFormValues): LaunchFormErrors |
     errors.year = 'Год должен быть целым числом от 1000 до 9999';
   } else if (!Number.isSafeInteger(year) || year < 1000 || year > 9999) {
     errors.year = 'Год должен быть целым числом от 1000 до 9999';
-  } else {
-    const encoded = semesterYear(values.semester);
-
-    if (encoded !== null && encoded !== year) {
-      errors.year = 'Год не соответствует семестру';
-    }
+  } else if (season !== null && values.semester !== `${season}-${values.year}`) {
+    errors.year = 'Год не соответствует семестру';
   }
 
   if (values.startsOn !== '' && !isDateOnly(values.startsOn)) {
