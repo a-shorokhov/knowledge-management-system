@@ -438,72 +438,112 @@ test.describe('design contract — design-system', () => {
       },
     );
 
-    for (const label of ['Библиотека', 'Ассистент']) {
-      const appDisabledNav = appSidebar
-        .getByRole('button', { name: label, exact: true })
-        .or(appSidebar.getByRole('link', { name: label, exact: true }));
-      const designDisabledNav = designSidebar
-        .locator('.nav-item')
-        .filter({ has: designPage.getByText(label, { exact: true }) });
+    const navItemStyleProps = [
+      'height',
+      'paddingTop',
+      'paddingRight',
+      'paddingBottom',
+      'paddingLeft',
+      'borderTopLeftRadius',
+      'borderTopRightRadius',
+      'borderBottomRightRadius',
+      'borderBottomLeftRadius',
+      'display',
+      'alignItems',
+      'gap',
+      'fontSize',
+      'fontWeight',
+      'lineHeight',
+      'backgroundColor',
+      'borderTopWidth',
+      'borderRightWidth',
+      'borderBottomWidth',
+      'borderLeftWidth',
+      'borderTopStyle',
+      'borderRightStyle',
+      'borderBottomStyle',
+      'borderLeftStyle',
+    ] as const;
 
-      await expect(appDisabledNav, `disabled sidebar entry ${label}`).toBeVisible();
-      await expect(appDisabledNav, `disabled sidebar entry ${label}`).toHaveAttribute(
-        'aria-disabled',
-        'true',
-      );
-      expect(
-        await appDisabledNav.evaluate((element) =>
-          element instanceof HTMLButtonElement
-            ? element.disabled
-            : element.getAttribute('aria-disabled') === 'true',
-        ),
-        `disabled sidebar entry ${label} is non-interactive`,
-      ).toBe(true);
-      await expectStyleParity(appDisabledNav, designDisabledNav, {
-        props: [
-          'height',
-          'paddingTop',
-          'paddingRight',
-          'paddingBottom',
-          'paddingLeft',
-          'borderTopLeftRadius',
-          'borderTopRightRadius',
-          'borderBottomRightRadius',
-          'borderBottomLeftRadius',
-          'display',
-          'alignItems',
-          'gap',
-          'fontSize',
-          'fontWeight',
-          'lineHeight',
-          'backgroundColor',
-          'borderTopWidth',
-          'borderRightWidth',
-          'borderBottomWidth',
-          'borderLeftWidth',
-          'borderTopStyle',
-          'borderRightStyle',
-          'borderBottomStyle',
-          'borderLeftStyle',
-        ],
-        label: `disabled ${label} nav item style/geometry`,
-      });
-      await expectBoxParity(appDisabledNav, designDisabledNav, {
-        width: false,
-        height: true,
-        label: `disabled ${label} nav item height`,
-      });
-      await expectVisualOrderParity(
-        appDisabledNav.locator('img'),
-        appDisabledNav.locator('span'),
-        designDisabledNav.locator('img'),
-        designDisabledNav.locator('span'),
-        {
-          axis: 'horizontal',
-          label: `sidebar nav item ${label} icon before label`,
-        },
-      );
-    }
+    const appLibraryNav = appSidebar.getByRole('link', { name: 'Библиотека', exact: true });
+    const designLibraryNav = designSidebar
+      .locator('.nav-item')
+      .filter({ has: designPage.getByText('Библиотека', { exact: true }) });
+
+    await expect(appLibraryNav, 'library sidebar link').toBeVisible();
+    await expect(appLibraryNav, 'library sidebar link target').toHaveAttribute('href', '/library');
+    await expect(appLibraryNav, 'library sidebar link is enabled').not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(
+      await appLibraryNav.evaluate((element) =>
+        element instanceof HTMLButtonElement
+          ? element.disabled
+          : element.getAttribute('aria-disabled') === 'true',
+      ),
+      'library sidebar entry is interactive',
+    ).toBe(false);
+    await expectStyleParity(appLibraryNav, designLibraryNav, {
+      props: navItemStyleProps,
+      label: 'library nav item style/geometry',
+    });
+    await expectBoxParity(appLibraryNav, designLibraryNav, {
+      width: false,
+      height: true,
+      label: 'library nav item height',
+    });
+    await expectVisualOrderParity(
+      appLibraryNav.locator('img'),
+      appLibraryNav.locator('span'),
+      designLibraryNav.locator('img'),
+      designLibraryNav.locator('span'),
+      {
+        axis: 'horizontal',
+        label: 'sidebar nav item Библиотека icon before label',
+      },
+    );
+
+    const label = 'Ассистент';
+    const appDisabledNav = appSidebar
+      .getByRole('button', { name: label, exact: true })
+      .or(appSidebar.getByRole('link', { name: label, exact: true }));
+    const designDisabledNav = designSidebar
+      .locator('.nav-item')
+      .filter({ has: designPage.getByText(label, { exact: true }) });
+
+    await expect(appDisabledNav, `disabled sidebar entry ${label}`).toBeVisible();
+    await expect(appDisabledNav, `disabled sidebar entry ${label}`).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(
+      await appDisabledNav.evaluate((element) =>
+        element instanceof HTMLButtonElement
+          ? element.disabled
+          : element.getAttribute('aria-disabled') === 'true',
+      ),
+      `disabled sidebar entry ${label} is non-interactive`,
+    ).toBe(true);
+    await expectStyleParity(appDisabledNav, designDisabledNav, {
+      props: navItemStyleProps,
+      label: `disabled ${label} nav item style/geometry`,
+    });
+    await expectBoxParity(appDisabledNav, designDisabledNav, {
+      width: false,
+      height: true,
+      label: `disabled ${label} nav item height`,
+    });
+    await expectVisualOrderParity(
+      appDisabledNav.locator('img'),
+      appDisabledNav.locator('span'),
+      designDisabledNav.locator('img'),
+      designDisabledNav.locator('span'),
+      {
+        axis: 'horizontal',
+        label: `sidebar nav item ${label} icon before label`,
+      },
+    );
 
     await expectStyleParity(appMain, designMain, {
       props: [

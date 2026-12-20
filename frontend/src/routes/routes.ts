@@ -18,6 +18,7 @@ export const ROUTES = {
   launchReflection: '/modules/:moduleId/launches/:launchId/reflection',
   copyFields: '/modules/:moduleId/launches/:launchId/copy/fields',
   copyMaterials: '/modules/:moduleId/launches/:launchId/copy/materials',
+  library: '/library',
   profile: '/profile',
 } as const;
 
@@ -47,6 +48,7 @@ export const paths = {
     `/modules/${String(moduleId)}/launches/${String(launchId)}/copy/fields`,
   copyMaterials: (moduleId: number | string, launchId: number | string) =>
     `/modules/${String(moduleId)}/launches/${String(launchId)}/copy/materials`,
+  library: () => ROUTES.library,
   profile: () => ROUTES.profile,
 };
 
