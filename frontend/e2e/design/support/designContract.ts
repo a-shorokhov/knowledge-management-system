@@ -549,6 +549,7 @@ function visualOrderRelation(
   first: Box,
   second: Box,
   tolerancePx: number,
+  axis?: 'horizontal' | 'vertical',
 ): VisualOrderRelation {
   const firstCenterX = first.x + first.width / 2;
   const firstCenterY = first.y + first.height / 2;
@@ -556,6 +557,14 @@ function visualOrderRelation(
   const secondCenterY = second.y + second.height / 2;
   const dx = secondCenterX - firstCenterX;
   const dy = secondCenterY - firstCenterY;
+
+  if (axis === 'horizontal') {
+    return Math.abs(dx) <= tolerancePx ? 'overlap' : dx > 0 ? 'right' : 'left';
+  }
+
+  if (axis === 'vertical') {
+    return Math.abs(dy) <= tolerancePx ? 'overlap' : dy > 0 ? 'below' : 'above';
+  }
 
   if (Math.abs(dx) <= tolerancePx && Math.abs(dy) <= tolerancePx) {
     return 'overlap';
@@ -594,8 +603,8 @@ export async function expectVisualOrderParity(
   ]);
   const tolerance = options.tolerancePx ?? 2;
   const label = options.label ?? 'visual order parity';
-  const appRelation = visualOrderRelation(appFirstBox, appSecondBox, tolerance);
-  const designRelation = visualOrderRelation(designFirstBox, designSecondBox, tolerance);
+  const appRelation = visualOrderRelation(appFirstBox, appSecondBox, tolerance, options.axis);
+  const designRelation = visualOrderRelation(designFirstBox, designSecondBox, tolerance, options.axis);
 
   expect(
     designRelation,

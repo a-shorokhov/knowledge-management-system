@@ -25,6 +25,7 @@ describe('route table', () => {
       copyFields: '/modules/:moduleId/launches/:launchId/copy/fields',
       copyMaterials: '/modules/:moduleId/launches/:launchId/copy/materials',
       library: '/library',
+      assistant: '/assistant',
       profile: '/profile',
     });
     expect(DEFAULT_LAUNCH_VIEW).toBe('cards');
@@ -34,6 +35,7 @@ describe('route table', () => {
     expect(paths.modules()).toBe('/modules');
     expect(paths.login()).toBe('/login');
     expect(paths.library()).toBe('/library');
+    expect(paths.assistant()).toBe('/assistant');
     expect(paths.profile()).toBe('/profile');
     expect(paths.module(12)).toBe('/modules/12');
     expect(paths.launches(12)).toBe('/modules/12?view=cards');

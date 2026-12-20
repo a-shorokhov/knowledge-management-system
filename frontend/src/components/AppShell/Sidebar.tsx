@@ -40,10 +40,17 @@ export function Sidebar() {
           </>
         )}
       </NavLink>
-      <button type="button" className={styles.navItem} disabled aria-disabled="true">
-        <Icon name="assistant" className={styles.navIcon} />
-        <span>Ассистент</span>
-      </button>
+      <NavLink
+        to={paths.assistant()}
+        className={({ isActive }) => classNames(styles.navItem, isActive ? styles.navItemSelected : undefined)}
+      >
+        {({ isActive }) => (
+          <>
+            <Icon name={isActive ? 'assistantActive' : 'assistant'} className={styles.navIcon} />
+            <span>Ассистент</span>
+          </>
+        )}
+      </NavLink>
     </nav>
   );
 }

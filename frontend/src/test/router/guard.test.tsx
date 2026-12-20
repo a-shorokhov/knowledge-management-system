@@ -260,20 +260,10 @@ describe('route guard', () => {
     expect(currentRouterLocation()).toBe(`${paths.module(MODULE_ID)}?view=unknown`);
   });
 
-  it('routes Library while keeping Assistant disabled without AI requests', async () => {
-    const user = userEvent.setup();
+  it('routes Library and Assistant as protected screens with their own data requests', async () => {
     const controller = serveWorkspace();
 
-    const assistantView = renderGuarded('/assistant');
-
-    expect(await screen.findByText('Не найдено')).toBeInTheDocument();
-    expect(currentRouterLocation()).toBe('/assistant');
-    expect(
-      controller.log.requests.some((entry) => /^\/(ai|assistant)/.test(entry.path)),
-    ).toBe(false);
-    assistantView.unmount();
-
-    const libraryView = renderGuarded(paths.library());
+    const libraryView = renderGuarded('/library');
 
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Библиотека' }),
@@ -285,22 +275,36 @@ describe('route guard', () => {
       controller.log.requests.some((entry) => /^\/(ai|assistant)/.test(entry.path)),
     ).toBe(false);
     libraryView.unmount();
+    const beforeAssistant = controller.log.requests.length;
+    const assistantView = renderGuarded(paths.assistant());
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: `Чем могу помочь, ${teacher.username}?` }),
+    ).toBeInTheDocument();
+    expect(currentRouterLocation()).toBe(paths.assistant());
+    expect(controller.log.paths('GET')).toContain('/modules');
+    expect(
+      controller.log.requests
+        .slice(beforeAssistant)
+        .some((entry) => /^\/(library|stored-files)/.test(entry.path)),
+    ).toBe(false);
+    assistantView.unmount();
+  });
+
+  it('exposes Library and Assistant in the sidebar and navigates through both enabled links', async () => {
+    const user = userEvent.setup();
+    const controller = serveWorkspace();
 
     renderGuarded(paths.modules());
 
     const navigation = await screen.findByRole('navigation', { name: 'Основная навигация' });
     const library = within(navigation).getByRole('link', { name: 'Библиотека' });
-    const assistant = within(navigation).getByRole('button', { name: 'Ассистент' });
+    const assistant = within(navigation).getByRole('link', { name: 'Ассистент' });
 
     expect(library).toHaveAttribute('href', paths.library());
     expect(library).not.toHaveAttribute('aria-disabled', 'true');
-    expect(assistant).toBeDisabled();
-    expect(assistant).toHaveAttribute('aria-disabled', 'true');
-
-    await user.click(assistant);
-    assistant.focus();
-    await user.keyboard(' ');
-    expect(currentRouterLocation()).toBe(paths.modules());
+    expect(assistant).toHaveAttribute('href', paths.assistant());
+    expect(assistant).not.toHaveAttribute('aria-disabled');
 
     await user.click(library);
 
@@ -311,6 +315,14 @@ describe('route guard', () => {
     expect(
       controller.log.requests.some((entry) => /^\/(ai|assistant)/.test(entry.path)),
     ).toBe(false);
+
+    await user.click(assistant);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: `Чем могу помочь, ${teacher.username}?` }),
+    ).toBeInTheDocument();
+    expect(currentRouterLocation()).toBe(paths.assistant());
+    expect(assistant).toHaveAttribute('aria-current', 'page');
   });
 
   it('keeps the phase 1 copy routes stable and protected', async () => {

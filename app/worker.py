@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
 import models
-from adapters.ai.yandex import YandexAIAdapter
+from adapters.ai.factory import create_ai_adapter
 from adapters.file_storage.s3 import S3FileStorageAdapter
 from core.config import DB_URL, settings
 from repositories.indexing import IndexingRepository
@@ -24,7 +24,7 @@ def main():
             if not settings.AI_ENABLED:
                 time.sleep(5)
                 continue
-            ai = YandexAIAdapter(settings)
+            ai = create_ai_adapter(settings)
             storage = S3FileStorageAdapter(settings.S3_BUCKET, settings.S3_ACCESS_KEY,
                 settings.S3_SECRET_KEY.get_secret_value(), settings.S3_REGION, settings.S3_ENDPOINT)
             try:
@@ -34,7 +34,7 @@ def main():
                 if not processed:
                     time.sleep(2)
             except Exception:
-                logger.error('worker_iteration_failed; retry in 5 seconds')
+                logger.exception('worker_iteration_failed; retry in 5 seconds')
                 time.sleep(5)
             finally:
                 ai.close()
