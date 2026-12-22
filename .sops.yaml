@@ -1,0 +1,3 @@
+creation_rules:
+  - path_regex: ^secrets/prod\.yaml$
+    age: age1vjf5jcxujwtazkxtz0ugapg2jgpp462ssyp8me2s48kqwn2ucpnq2fs4yy,age145u0zcm2vvjy2tmzn66xfv5858mg0vzcpee9lhpc68533lcll3tsxy44y3

@@ -1,0 +1,76 @@
+name: Deploy production
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and evaluate without activating the host
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and deploy kms-prod with deploy-rs
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4.2.2 # v4.2.2
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@2126ae7fc54c9df00dd18f7f18754393182c73cd # v31.9.1
+        with:
+          install_url: https://releases.nixos.org/nix/nix-2.35.6/install
+          enable_kvm: false
+          extra_nix_config: experimental-features = nix-command flakes
+
+      - name: Configure deploy SSH access
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/kms_deploy
+          chmod 600 ~/.ssh/kms_deploy
+          cat > ~/.ssh/known_hosts <<'KNOWN_HOSTS'
+          kms-origin ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIARQ7wdDOwO9o0k6xtU9EN5Sz7LPbiIimtd5sYk9u/YZ
+          KNOWN_HOSTS
+          cat > ~/.ssh/config <<SSH_CONFIG
+          Host kms-origin
+            HostName ${DEPLOY_HOST}
+            User deploy
+            Port 22
+            IdentityFile ~/.ssh/kms_deploy
+            IdentitiesOnly yes
+            HostKeyAlias kms-origin
+          SSH_CONFIG
+          chmod 600 ~/.ssh/config ~/.ssh/known_hosts
+          ssh kms-origin 'echo ssh-ok'
+
+      - name: Build NixOS closure
+        run: nix build --no-link --no-update-lock-file .#nixosConfigurations.kms-prod.config.system.build.toplevel
+
+      - name: Deploy with deploy-rs
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            nix run --no-update-lock-file .#deploy -- .#kms-prod --dry-activate
+          else
+            nix run --no-update-lock-file .#deploy -- .#kms-prod
+          fi
+
+      - name: Post-deploy smoke test
+        run: |
+          set -euo pipefail
+          ssh kms-origin 'systemctl is-active kms-api kms-worker garage postgresql caddy'
+          curl -fsS --retry 5 --retry-delay 2 https://xn--d1aobi0ai8c.xn--80aimiggg3a.xn--p1ai/ >/dev/null
